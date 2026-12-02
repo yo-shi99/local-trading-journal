@@ -45,14 +45,21 @@ function newEntryImportProof() {
 }
 function previewNewEntryImport(text) {
   const parsed = parseAnalysisText(text);
+  if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
   if (parsed.classification.kind !== 'entry') throw new Error('新規TradeではNew Entryだけを受け付けます。更新は対象の既存Tradeを開いて貼り付けてください。');
   if (updateImportEntryAppliedText !== text) {
+    const feeField = 'crypto-entry-fee';
+    if (updateImportEntryAppliedText && !Object.hasOwn(parsed.fields, 'entryFee') &&
+        !analysisEditedFields.has(feeField) && Object.hasOwn(parseAnalysisText(updateImportEntryAppliedText).fields, 'entryFee')) {
+      document.getElementById(feeField).value = '';
+    }
     cryptoFormActive = true;
     document.getElementById('crypto-fields').hidden = false;
     document.getElementById('legacy-trade-fields').hidden = true;
     document.getElementById('legacy-notes').hidden = true;
     document.getElementById('crypto-analysis-text').value = text;
     applyAnalysisText({ confirmOverwrite: false });
+    if (Object.hasOwn(parsed.fields, 'entryFee')) analysisEditedFields.delete(feeField);
     updateImportEntryAppliedText = text;
   }
   const c = readCryptoJournalDraft(null);
@@ -64,7 +71,7 @@ function renderImportPreview(preview) {
   if (preview.kind === 'new') {
     const c = preview.c;
     lines.push('更新種別: New Entry', `銘柄: ${selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset')}`,
-      `方向: ${c.direction}`, `Entry日時: ${c.entryAt}`, `Entry価格: ${c.entryPrice}`, `数量: ${c.positionSize}`, `SL: ${fmt(c.stopLossPrice)}`, `TP: ${fmt(c.takeProfitPrice)}`,
+      `方向: ${c.direction}`, `Entry日時: ${c.entryAt}`, `Entry価格: ${c.entryPrice}`, `数量: ${c.positionSize}`, `SL: ${fmt(c.stopLossPrice)}`, `TP: ${fmt(c.takeProfitPrice)}`, `手数料: ${fmt(c.entryFee)}`,
       `戦略: ${c.strategy === 'その他' ? c.strategyOther : c.strategy}`, `Entry理由: ${c.entryReason}`, `Entry時メモ: ${c.review}`,
       ...ENTRY_ANALYSIS_FIELDS.map(([key,label]) => `${label}: ${c.entryAnalysis?.[key] || ''}`), ...CRYPTO_FLOW_FIELDS.map(([key,label]) => `${label}: ${c.orderFlow[key]}`));
     if (preview.parsed.unknown.length) lines.push('未認識項目（原文に保持）: '+preview.parsed.unknown.join('、'));
@@ -73,7 +80,11 @@ function renderImportPreview(preview) {
     const e = preview.summary ? { type: 'Final Summary', ...preview.summary } : preview.event;
     lines.push(`更新種別: ${fmt(e.type)}`, `日時: ${fmt(e.datetime)}`, `価格: ${fmt(e.price)} ${preview.units.price || ''}`,
       `数量: ${preview.summary ? '履歴未記録・推測しません' : fmt(e.quantity)}`, `実現損益: ${fmt(e.realizedPnl)}`, `結果: ${preview.after?.result || (preview.after?.status==='Invalid'?'Invalid':'未確定')}`);
-    if (!preview.summary) {const f=getEventFinancials(e);if(['Partial TP','Partial SL','Final Exit'].includes(e.type))lines.push(`手数料: ${fmt(f.fee)}`,`Net P&L: ${fmt(f.netRealizedPnl)}`,`手数料率: ${f.feeRate===null?'—':f.feeRate.toFixed(2)+'%'}`);}
+    if (!preview.summary) {
+      const f = getEventFinancials(e);
+      lines.push(`手数料: ${fmt(f.fee)}`);
+      if (e.type !== 'Add Entry') lines.push(`Net P&L: ${fmt(f.netRealizedPnl)}`, `手数料率: ${f.feeRate === null ? '—' : f.feeRate.toFixed(2) + '%'}`);
+    }
     if (!preview.summary) lines.push(`理由: ${e.reason}`, `メモ: ${e.memo}`);
     const labels = { review: 'Exitレビュー', reason: 'Exit理由', memo: 'Exit時メモ', result: '原文の結果（参考）' };
     for (const [key,value] of Object.entries(preview.exitUpdate)) {

@@ -1,6 +1,6 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const ctx = vm.createContext({ structuredClone });
-for (const file of ['crypto-journal', 'trade-events', 'trade-state', 'calc', 'update-import-parser']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', file + '.js'), 'utf8'), ctx);
+for (const file of ['crypto-journal', 'trade-events', 'trade-state', 'calc', 'trade-import-format','update-import-parser']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', file + '.js'), 'utf8'), ctx);
 const base = { id: 'test', symbol: 'BTC', type: 'stock', cryptoJournal: { version: 1, direction: 'Short', entryAt: '2026-10-26T16:00', entryPrice: 80000, positionSize: .01, exitAt: '', realizedPnl: null } };
 const text = (type = 'Partial TP', quantity = '.005', pnl = '7.05 USDT', datetime = '2026-10-27 10:15') => `更新種別: ${type}\n日時: ${datetime}\n価格: 78800\n数量: ${quantity} BTC\n実現損益: ${pnl}\n理由: 第一利確\nメモ: 第1TP到達`;
 function parse(raw) { ctx.raw = raw; return vm.runInContext('parseUpdateImportText(raw)', ctx); }

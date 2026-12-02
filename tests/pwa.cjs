@@ -127,7 +127,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     console.log('PASS offline reload, trade list, edit, persisted screenshot thumbnail and enlargement');
 
     await page.locator('.header-add-btn').click();
-    await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nEntry: 2500\nSize: 0.1\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
+    await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nEntry: 2500\nSize: 0.1\n手数料: 0\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
     await page.locator('#update-import-analyse').click();
     await page.setInputFiles('#screenshot-input', { name: 'offline.png', mimeType: 'image/png', buffer: image });
     await page.waitForFunction(() => !screenshotsBusy && screenshotDraft.length === 1);

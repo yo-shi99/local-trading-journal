@@ -2,7 +2,7 @@
 
 > 現行1.12.0では[統一ワークフロー](unified-trade-workflow.md)が入力導線・表示集計・Summary・navigationの仕様を更新しています。以下は各段階の保存／計算基盤の記録です。
 
-既存取引の編集画面に、独立した「ChatGPT更新テキストを貼り付け」欄を追加した。新規取引には表示しない。新規Entry用の `js/analysis-import.js`、解析フォーマット、Entry項目は変更しない。
+既存取引の編集画面に、独立した「ChatGPT更新テキストを貼り付け」欄を追加した。新規取引には表示しない。現行の各種別は[共通の正式テンプレート](chatgpt-format.md)を参照。
 
 ## 操作
 
@@ -16,34 +16,18 @@
 
 ## 種別・別名
 
-`更新種別:` は次の正式値に正規化する。空白・大文字小文字の違いは許容するが、曖昧な複数候補を推測しない。
-
-| 正式type | 対応別名 |
-| --- | --- |
-| Add Entry | AddEntry、追加エントリー |
-| Partial TP | PartialTP、部分利確 |
-| Partial SL | PartialSL、部分損切り |
-| Final Exit | FinalExit、Exit、全決済、最終決済 |
-
-| 項目 | 対応ラベル |
-| --- | --- |
-| datetime | 日時、約定日時、決済日時、Entry日時、Exit日時 |
-| price | 価格、約定価格、エントリー価格、Entry価格、決済価格、Exit価格、TP価格、SL価格 |
-| quantity | 数量、決済数量、Entry数量、ポジションサイズ、Qty、Size |
-| realizedPnl | 実現損益、Realized P&L、Realized PnL、P&L、PnL |
-| reason | 理由、Exit理由、Entry理由、利確理由、損切り理由 |
-| memo | メモ、コメント、振り返り |
+[正式テンプレート](chatgpt-format.md)に種別ごとのラベル、必須項目と表示順を掲載しています。パーサーの[更新用別名](../js/update-import-parser.js)は従来どおり利用できます。大小文字や空白の違いは許容します。
 
 項目順は自由。全角コロン、一般的なMarkdownラベル、複数行メモに対応する。既知項目が重複する場合は値を選ばず保存を止める。
 数値は桁区切り・符号・BTC/USDT等の単位付きに対応する。価格・数量は正数必須。PnLは省略・空欄・`null`を未記録として扱い、0・正数・負数はそのまま保持する。種別や結果から符号を補正しない。`ROE: -3.96%` は未知項目として保持し、金額のPnLへ変換しない。
 
-日時は `YYYY-MM-DD HH:mm` または秒付き形式を受け付ける。区切りの `/`・`.`、空白の代わりの `T` も対応する。保存は `YYYY-MM-DDTHH:mm[:ss]`。秒を切り捨てず、タイムゾーンを推測・変換しない。旧Entryの日時解析・検証は従来の分単位のまま。
+日時は `YYYY-MM-DD HH:mm` または秒付き形式を受け付ける。区切りの `/`・`.`、空白の代わりの `T` も対応する。保存は `YYYY-MM-DDTHH:mm[:ss]`。秒を切り捨てず、タイムゾーンを推測・変換しない。New Entryでも秒を保持する。
 
 ## 検証と重複防止
 
 `previewUpdateImport(trade, text)` は `getTradeState()` で更新前後を計算する。
 
-- 全種別でtype・日時・正の価格・正の数量が必須。
+- Add Entry・Partial TP・Partial SL・Final Exitではtype・日時・正の価格・正の数量が必須。
 - 現在または反映後がInvalidなら保存しない。
 - Partial TP/SLは現在残数量以下。
 - Final Exitは現在残数量との一致が必須。自動補正や警告無視での強行保存は設けない。
@@ -74,6 +58,5 @@ PWAは1.10.0。新JSを静的キャッシュへ追加し、IndexedDBと画像Blo
 `tests/update-import-unit.cjs` はパーサー・別名・数量・重複・実例等の77項目。`tests/update-import.cjs` はUI・保存・Entry保護・失敗・復元・モバイル等の18項目。既存テストを継続し、PWAでオフラインのUpdate Import（画像付き）・再読込・オンライン復帰を検証する。
 
 実例のFinal Exitは秒付き日時 `2026-10-26T17:41:04`、価格80339.3、数量0.01、PnL -3.1737、理由SL到達、Lossとレビューを保存し、Closedになる。SLトリガー価格・ROEは原文に残る。
-第5段階では新規Entryと更新テキストの正式テンプレートを同期できる。現段階では既存Entryフォーマットは変えていない。
 
 第5段階の正式Entry／Update書式とExit分析の保存先は[ChatGPT正式フォーマット](chatgpt-format.md)を参照。第4段階の数量検証・重複防止・原子的保存は継続する。

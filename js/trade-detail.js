@@ -63,14 +63,19 @@ const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
-  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||''}:trade.events?.find(e=>e.id===target);if(!event)return;
+  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||''}:trade.events?.find(e=>e.id===target);if(!event)return;
   eventEditDraft={tradeId:trade.id,target,type:summary?'Final Summary':event.type,revision:updateImportRevision(trade),
     entryFields:{},entrySymbol:null,event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',preview:null};
   history.pushState({...history.state,tjEventEditor:true},'',location.href);renderEventEditor();
 }
+function eventEditorFields(type) {
+  return EVENT_EDIT_FIELDS.filter(([key]) =>
+    (type !== 'Final Summary' || !['quantity', 'fee'].includes(key)) &&
+    (!['Entry', 'Add Entry'].includes(type) || key !== 'realizedPnl'));
+}
 function renderEventEditor(){
   const d=eventEditDraft,summary=d.target==='summary',v=x=>escHtml(String(x??''));
-  const fields=EVENT_EDIT_FIELDS.filter(([k])=>(!summary||k!=='quantity')&&(k!=='fee'||['Partial TP','Partial SL','Final Exit'].includes(d.type)));
+  const fields=eventEditorFields(d.type);
   document.getElementById('event-editor-host').innerHTML=`<section id="event-editor" class="event-editor"><h3>${v(d.type)}を編集（既存IDを更新）</h3>
     <label>ChatGPT取引テキスト<textarea id="event-edit-text" rows="8">${v(d.rawText)}</textarea></label><button id="event-edit-analyse">解析して確認</button>
     ${fields.map(([key,label,type])=>`<label>${label}<input id="event-edit-${key}" type="${type}" step="any" value="${v(summary&&['reason','memo'].includes(key)?d.exitUpdate[key]:d.event[key])}"></label>`).join('')}
@@ -88,9 +93,10 @@ function analyseEventEdit(){
   try{
     let e,exit={},notices=[];
     if(d.type==='Entry'){
-      const p=parseAnalysisText(raw);if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
+      const p=parseAnalysisText(raw);if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
       d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,load().find(t=>t.id===d.tradeId),d.target);
       e={type:'Entry',datetime:p.fields.entryAt,price:p.fields.entryPrice,quantity:p.fields.positionSize,realizedPnl:d.event.realizedPnl,reason:p.fields.entryReason??d.event.reason,memo:p.fields.review??d.event.memo};
+      if(Object.hasOwn(p.fields,'entryFee'))e.fee=p.fields.entryFee;
       if(!e.datetime||!e.price||!e.quantity)throw new Error('Entry日時・価格・数量が必要です。');
     }else{
       const p=parseUpdateImportText(raw);notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
@@ -104,17 +110,18 @@ function analyseEventEdit(){
 function readEventEditPatch(){
   const d=eventEditDraft,summary=d.target==='summary',event={...d.event};
   if(document.getElementById('event-edit-text').value!==d.rawText)throw new Error('貼り付けテキストを先に解析してください。');
-  for(const [key] of EVENT_EDIT_FIELDS){
-    if(summary&&['quantity','reason','memo'].includes(key))continue;
-    if(key==='fee'&&!['Partial TP','Partial SL','Final Exit'].includes(d.type))continue;
+  for(const [key] of eventEditorFields(d.type)){
+    if(summary&&['reason','memo'].includes(key))continue;
     const field=document.getElementById('event-edit-'+key);
     if(key==='fee'&&field.validity.badInput)throw new Error('手数料を正しい数値で入力してください。');
     const value=field.value;
+    // datetime-local can omit zero seconds from an otherwise unchanged timestamp.
+    if(key==='datetime'&&value&&tradeEventTimeKey(value)===tradeEventTimeKey(event.datetime))continue;
     event[key]=['price','quantity','realizedPnl','fee'].includes(key)?value===''?null:Number(value):value;
   }
   event.rawText=d.rawText;
   const patch=summary?{summary:event}:{event};
-  if(d.type==='Entry'&&isCryptoTrade(load().find(t=>t.id===d.tradeId))){patch.entryFields={...d.entryFields};if(d.entrySymbol)patch.entrySymbol=d.entrySymbol;if(d.target==='legacy-entry')Object.assign(patch.entryFields,{entryAt:event.datetime,entryPrice:event.price,positionSize:event.quantity,entryReason:event.reason,review:event.memo});}
+  if(d.type==='Entry'&&isCryptoTrade(load().find(t=>t.id===d.tradeId))){patch.entryFields={...d.entryFields};if(d.entrySymbol)patch.entrySymbol=d.entrySymbol;if(d.target==='legacy-entry')Object.assign(patch.entryFields,{entryAt:event.datetime,entryPrice:event.price,positionSize:event.quantity,entryFee:event.fee,entryReason:event.reason,review:event.memo});}
   if(['Final Exit','Final Summary'].includes(d.type)){
     patch.exitUpdate={...d.exitUpdate,review:document.getElementById('event-edit-review').value,
       reason:document.getElementById('event-edit-reason').value,memo:document.getElementById('event-edit-memo').value,

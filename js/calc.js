@@ -1,8 +1,12 @@
 // FIFO match buy legs against sell legs.
-// Returns { 'YYYY-MM-DD': realizedPnl, ... } keyed by each sell leg's date.
+// Returns P&L by settlement day, including execution-day fees for Net accounting.
 function getRealizationsByDate(t) {
   if (hasResolvedTradeState(t)) return getResolvedRealizations(t);
-  if (isCryptoTrade(t)) { const date = cryptoRealizationDate(t); return date ? { [date]: t.cryptoJournal.realizedPnl } : {}; }
+  if (isCryptoTrade(t)) {
+    const date = cryptoRealizationDate(t);
+    if (date) return { [date]: t.cryptoJournal.realizedPnl };
+    return t.cryptoJournal.entryFee == null ? {} : getResolvedRealizations(t);
+  }
   if (!t.legs || !t.legs.length) {
     // Legacy format — attribute to trade date
     return { [t.date]: _getPnlLegacy(t) };
@@ -87,8 +91,10 @@ function getOpenQty(t) {
 }
 
 function getPnl(t) {
-  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t); return s.isValid ? s.realizedPnl : 0; }
-  if (isCryptoTrade(t)) return cryptoRealizationDate(t) ? t.cryptoJournal.realizedPnl : 0;
+  if (hasResolvedTradeState(t) || isCryptoTrade(t)) {
+    const state = getResolvedTradeState(t);
+    return state.isValid ? state.realizedPnl : 0;
+  }
   if (t.legs && t.legs.length) {
     const total = Object.values(getRealizationsByDate(t)).reduce((s, p) => s + p, 0);
     return Math.round(total * 100) / 100;

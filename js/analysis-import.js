@@ -15,43 +15,51 @@ function classifyChatgptText(text) {
   const types = [];
   for (const line of text.split(/\r?\n/)) {
     const match = line.trim().replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '').match(/^([^:：]{1,80})[:：]\s*(.*)$/);
-    if (match && ['更新種別', 'updatetype'].includes(normalizeAnalysisKey(match[1]))) types.push(match[2].replace(/[*`]/g, '').trim());
+    if (match && entryImportKey(match[1]) === 'type') types.push(match[2].replace(/[*`]/g, '').trim());
   }
   if (!types.length) return { kind: 'entry', explicit: false };
   if (types.length !== 1) return { kind: 'invalid', explicit: true };
-  const type = types[0].normalize('NFKC').toLowerCase().replace(/\s/g, '');
-  if (type === 'newentry') return { kind: 'entry', explicit: true };
-  if (['addentry', '追加エントリー', 'partialtp', '部分利確', 'partialsl', '部分損切り', 'finalexit', 'exit', '全決済', '最終決済', 'finalsummary'].includes(type)) return { kind: 'update', explicit: true };
+  const type = tradeImportType(types[0]);
+  if (type === 'New Entry') return { kind: 'entry', explicit: true };
+  if (type) return { kind: 'update', explicit: true };
   return { kind: 'invalid', explicit: true };
 }
 function normalizeAnalysisKey(key) {
   return key.normalize('NFKC').toLowerCase().replace(/[\s_\-/／・&＆().（）*`]/g, '');
 }
+const ENTRY_IMPORT_FIELDS = TRADE_IMPORT_FORMAT_SPEC['New Entry'];
+const ENTRY_IMPORT_KEYS = new Map(ENTRY_IMPORT_FIELDS.map(([label, key]) => [normalizeAnalysisKey(label), key]));
 const ANALYSIS_ALIASES = new Map();
 for (const [key, aliases] of Object.entries({
-  symbol: ['銘柄', '通貨', 'symbol', 'ticker', 'asset', 'coin'],
-  direction: ['方向', '売買方向', '取引方向', 'Long/Short', 'direction', 'side'],
-  entryAt: ['エントリー日時', 'エントリー時間', 'entry datetime', 'entry date', 'entry time', 'entryAt'],
+  symbol: ['通貨', 'symbol', 'ticker', 'asset', 'coin'],
+  direction: ['売買方向', '取引方向', 'Long/Short', 'direction', 'side'],
+  entryAt: ['エントリー時間', 'entry datetime', 'entry date', 'entry time', 'entryAt'],
   exitAt: ['決済日時', '決済時間', 'exit datetime', 'exit time', 'exitAt'],
-  entryPrice: ['エントリー価格', 'entry price', 'entry'],
-  stopLossPrice: ['SL', '損切り', '損切り価格', 'stop loss', 'stop loss price'],
-  takeProfitPrice: ['TP', '利確', '利確価格', 'take profit', 'take profit price'],
-  positionSize: ['ポジションサイズ', '数量', 'size', 'position size', 'quantity', 'qty'],
+  entryPrice: ['entry price', 'entry'],
+  stopLossPrice: ['損切り', '損切り価格', 'stop loss', 'stop loss price'],
+  takeProfitPrice: ['利確', '利確価格', 'take profit', 'take profit price'],
+  positionSize: ['数量', 'size', 'position size', 'quantity', 'qty'],
   realizedPnl: ['実現損益', '損益', 'PnL', 'P&L', 'realized pnl', 'realised pnl'],
   result: ['結果', '勝敗', 'result', 'outcome', 'Win/Loss/BE'],
-  strategy: ['戦略', '戦略タグ', 'strategy', 'strategy tag'],
-  priceStructure: ['Price Structure'], keyLevelZone: ['Key Level / Zone', 'Key Level', 'Zone'],
-  futuresCvd: ['Futures CVD'], spotCvd: ['Spot CVD'], volume: ['Volume', '出来高'],
-  futuresBidAskDelta: ['Futures Bid & Ask Delta'], invalidation: ['Invalidation条件', 'Invalidation'],
-  cvd: ['CVD', 'cumulative volume delta'], oi: ['OI', 'open interest', '建玉'],
-  fundingRate: ['Funding', 'FR', 'Funding Rate', 'ファンディング', '資金調達率'],
-  footprint: ['Footprint', 'フットプリント'],
-  imbalance: ['Imbalance', 'Stacked Imbalance', 'Imbalance / Stacked Imbalance', 'インバランス'],
-  orderBook: ['Heatmap', 'Order Book', 'Order Book Heatmap', 'Order Book / Heatmap', '板', 'ヒートマップ'],
-  marketProfile: ['TPO', 'Market Profile', 'TPO / Market Profile', 'マーケットプロファイル'],
-  entryReason: ['エントリー根拠', '根拠', 'entry reason', 'rationale', 'reason'],
-  review: ['振り返り', '反省', 'review', 'reflection'],
+  strategy: ['戦略タグ', 'strategy', 'strategy tag'],
+  keyLevelZone: ['Key Level', 'Zone'],
+  volume: ['出来高'],
+  invalidation: ['Invalidation'],
+  cvd: ['CVD', 'cumulative volume delta'], oi: ['open interest', '建玉'],
+  fundingRate: ['Funding', 'FR', 'ファンディング', '資金調達率'],
+  footprint: ['フットプリント'],
+  imbalance: ['Imbalance', 'Stacked Imbalance', 'インバランス'],
+  orderBook: ['Heatmap', 'Order Book', 'Order Book Heatmap', '板', 'ヒートマップ'],
+  marketProfile: ['TPO', 'Market Profile', 'マーケットプロファイル'],
+  entryReason: ['根拠', 'entry reason', 'rationale', 'reason'],
+  review: ['反省', 'review', 'reflection'],
 })) for (const alias of aliases) ANALYSIS_ALIASES.set(normalizeAnalysisKey(alias), key);
+ANALYSIS_ALIASES.set(normalizeAnalysisKey('Update Type'), 'type');
+for (const alias of ['Fee', 'Fees', 'Commission']) ANALYSIS_ALIASES.set(normalizeAnalysisKey(alias), 'entryFee');
+function entryImportKey(label) {
+  const key = normalizeAnalysisKey(label);
+  return ENTRY_IMPORT_KEYS.get(key) ?? ANALYSIS_ALIASES.get(key);
+}
 function analysisNumber(raw) {
   const value = raw.normalize('NFKC').trim().replace(/−/g, '-');
   const match = value.match(/^(?:[$¥]\s*)?([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*(?:USDT|USDC|USD|JPY|BTC|ETH|SOL|枚))?$/i);
@@ -69,9 +77,9 @@ function analysisDate(raw) {
   return validCryptoDateTime(date) ? date : undefined;
 }
 function parseAnalysisText(text) {
-  const fields = {}, warnings = [], unknown = [];
+  const fields = {}, warnings = [], unknown = [], errors = [];
   const classification = classifyChatgptText(text);
-  if (classification.kind !== 'entry') return { fields, warnings: [classification.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : '更新種別が不明または重複しています。'], unknown, classification };
+  if (classification.kind !== 'entry') return { fields, warnings: [classification.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : '更新種別が不明または重複しています。'], unknown, errors, classification };
   let current = null;
   const blocks = [];
   for (const line of text.split(/\r?\n/)) {
@@ -79,14 +87,21 @@ function parseAnalysisText(text) {
     const match = cleaned.match(/^([^:：]{1,80})[:：]\s*(.*)$/);
     if (match) {
       const label = match[1].replace(/[*`]/g, '').trim();
-      const key = ANALYSIS_ALIASES.get(normalizeAnalysisKey(label));
-      if (['更新種別', 'updatetype'].includes(normalizeAnalysisKey(label))) { current = null; continue; }
+      const key = entryImportKey(label);
+      if (key === 'type') { current = null; continue; }
       current = key ? { key, label, value: match[2].replace(/^\*\*\s*/, '') } : null;
       if (current) blocks.push(current); else unknown.push(label);
     } else if (current && !/^```/.test(cleaned)) current.value += '\n' + line;
   }
   for (const { key, label, value: body } of blocks) {
     const value = body.trim();
+    if (key === 'entryFee') {
+      const fee = !value || /^null$/i.test(value) ? null : analysisNumber(value);
+      if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の0以上の数値を入力してください）`);
+      else if (Object.hasOwn(fields, key)) errors.push(`${label}（重複）`);
+      else fields[key] = fee;
+      continue;
+    }
     if (!value) { warnings.push(`${label}（空欄）`); continue; }
     let parsed = value;
     if (['entryPrice', 'stopLossPrice', 'takeProfitPrice', 'positionSize', 'realizedPnl'].includes(key)) {
@@ -108,11 +123,11 @@ function parseAnalysisText(text) {
     if (Object.hasOwn(fields, key)) warnings.push(`${label}（重複・後の有効な値を採用）`);
     fields[key] = parsed;
   }
-  return { fields, warnings, unknown, classification };
+  return { fields, warnings, unknown, errors, classification };
 }
 function analysisOperations(fields) {
   const ops = [];
-  const input = (id, value) => ops.push({ key: id, value: String(value), old: document.getElementById(id).value, set: () => { document.getElementById(id).value = value; } });
+  const input = (id, value) => ops.push({ key: id, value: String(value ?? ''), old: document.getElementById(id).value, set: () => { document.getElementById(id).value = value ?? ''; } });
   const choice = (name, value) => ops.push({ key: name, value, old: selectedCryptoChoice(name), set: () => selectCryptoChoice(name, value) });
   if (fields.symbol !== undefined) {
     const known = ['BTC', 'ETH', 'SOL'].includes(fields.symbol);
@@ -121,7 +136,7 @@ function analysisOperations(fields) {
   }
   if (fields.direction !== undefined) choice('crypto-direction', fields.direction);
   const ids = { entryAt: 'crypto-entry-at', exitAt: 'crypto-exit-at', entryPrice: 'crypto-entry-price', stopLossPrice: 'crypto-sl',
-    takeProfitPrice: 'crypto-tp', positionSize: 'crypto-size', realizedPnl: 'crypto-pnl', entryReason: 'crypto-reason', review: 'crypto-review' };
+    takeProfitPrice: 'crypto-tp', positionSize: 'crypto-size', entryFee: 'crypto-entry-fee', realizedPnl: 'crypto-pnl', entryReason: 'crypto-reason', review: 'crypto-review' };
   for (const [key, id] of Object.entries(ids)) if (fields[key] !== undefined) input(id, fields[key]);
   if (fields.result !== undefined) choice('crypto-result', fields.result);
   if (fields.strategy !== undefined) {
@@ -138,6 +153,10 @@ function applyAnalysisText(options = {}) {
   const text = document.getElementById('crypto-analysis-text').value;
   const parsed = parseAnalysisText(text);
   const { fields } = parsed;
+  if (parsed.errors.length) {
+    document.getElementById('analysis-status').textContent = parsed.errors.join('\n');
+    return;
+  }
   if (parsed.classification.kind !== 'entry' || (editingId && parsed.classification.explicit)) {
     document.getElementById('analysis-status').textContent = parsed.classification.kind === 'entry' ? 'New Entryは新規取引画面で登録してください。既存取引には反映しません。' : parsed.warnings.join('\n');
     return;

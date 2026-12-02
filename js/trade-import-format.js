@@ -1,0 +1,66 @@
+// Ordered rows: [canonical label, parser key, required = false, section break = false].
+const IMPORT_TYPE_FIELD = ['更新種別', 'type', true];
+const IMPORT_FEE_FIELD = ['手数料', 'fee'];
+const IMPORT_EXIT_FIELDS = [
+  ['決済日時', 'datetime', true],
+  ['決済価格', 'price', true],
+  ['決済数量', 'quantity', true],
+  ['実現損益', 'realizedPnl'],
+  IMPORT_FEE_FIELD,
+];
+const IMPORT_PARTIAL_FIELDS = [...IMPORT_EXIT_FIELDS, ['理由', 'reason'], ['メモ', 'memo']];
+const TRADE_IMPORT_FORMAT_SPEC = {
+  'New Entry': [
+    IMPORT_TYPE_FIELD,
+    ['銘柄', 'symbol', true], ['方向', 'direction', true],
+    ['エントリー日時', 'entryAt', true], ['エントリー価格', 'entryPrice', true],
+    ['SL', 'stopLossPrice'], ['TP', 'takeProfitPrice'], ['ポジションサイズ', 'positionSize', true],
+    ['手数料', 'entryFee'], ['戦略', 'strategy'],
+    ['Price Structure', 'priceStructure', false, true], ['Key Level / Zone', 'keyLevelZone'],
+    ['Futures CVD', 'futuresCvd', false, true], ['Spot CVD', 'spotCvd'], ['OI', 'oi'],
+    ['Funding Rate', 'fundingRate'], ['Volume', 'volume'], ['Futures Bid & Ask Delta', 'futuresBidAskDelta'],
+    ['Footprint', 'footprint', false, true], ['Imbalance / Stacked Imbalance', 'imbalance'],
+    ['Order Book / Heatmap', 'orderBook'], ['TPO / Market Profile', 'marketProfile'],
+    ['エントリー根拠', 'entryReason', false, true], ['Invalidation条件', 'invalidation'], ['振り返り', 'review'],
+  ],
+  'Add Entry': [
+    IMPORT_TYPE_FIELD, ['日時', 'datetime', true], ['価格', 'price', true], ['数量', 'quantity', true],
+    IMPORT_FEE_FIELD, ['理由', 'reason'], ['メモ', 'memo'],
+  ],
+  'Partial TP': [IMPORT_TYPE_FIELD, ...IMPORT_PARTIAL_FIELDS],
+  'Partial SL': [IMPORT_TYPE_FIELD, ...IMPORT_PARTIAL_FIELDS],
+  'Final Exit': [
+    IMPORT_TYPE_FIELD, IMPORT_EXIT_FIELDS[0], ['Exit価格', 'price', true], ...IMPORT_EXIT_FIELDS.slice(2),
+    ['結果', 'result'], ['Exit理由', 'reason'],
+    ['Exit時Price Structure', 'exitPriceStructure', false, true], ['Exit時Futures CVD', 'exitFuturesCvd'],
+    ['Exit時Spot CVD', 'exitSpotCvd'], ['Exit時OI', 'exitOi'], ['Exit時Funding Rate', 'exitFundingRate'],
+    ['Exit時Volume', 'exitVolume'], ['Exit時Futures Bid & Ask Delta', 'exitFuturesBidAskDelta'],
+    ['Exit時Footprint', 'exitFootprint'], ['Exit時Order Book / Heatmap', 'exitOrderBookHeatmap'],
+    ['振り返り', 'review', false, true],
+  ],
+  'Final Summary': [
+    IMPORT_TYPE_FIELD, ['決済日時', 'datetime', true], ['Exit価格', 'price'],
+    ['実現損益', 'realizedPnl', true], ['結果', 'result', true], ['Exit理由', 'reason'], ['メモ', 'memo'], ['振り返り', 'review'],
+  ],
+};
+
+function normalizeTradeImportType(value) {
+  return value.normalize('NFKC').toLowerCase().replace(/\s/g, '');
+}
+const TRADE_IMPORT_TYPES = new Map(Object.keys(TRADE_IMPORT_FORMAT_SPEC).map(type => [normalizeTradeImportType(type), type]));
+for (const [type, names] of Object.entries({
+  'Add Entry': ['追加エントリー'],
+  'Partial TP': ['部分利確'],
+  'Partial SL': ['部分損切り'],
+  'Final Exit': ['Exit', '全決済', '最終決済'],
+})) for (const name of names) TRADE_IMPORT_TYPES.set(normalizeTradeImportType(name), type);
+
+function tradeImportType(value) {
+  return TRADE_IMPORT_TYPES.get(normalizeTradeImportType(value));
+}
+
+function tradeImportTemplate(type) {
+  return TRADE_IMPORT_FORMAT_SPEC[type].map(([label, key, , sectionBreak], index) =>
+    (sectionBreak || index === 1 ? '\n' : '') + label + ':' + (key === 'type' ? ' ' + type : '')
+  ).join('\n');
+}

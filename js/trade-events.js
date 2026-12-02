@@ -14,13 +14,13 @@ function validateTradeEvents(events) {
     if (!event || typeof event !== 'object' || Array.isArray(event) ||
         typeof event.id !== 'string' || !event.id.trim() || ids.has(event.id) ||
         !TRADE_EVENT_TYPES.includes(event.type) || !validTradeEventDateTime(event.datetime) ||
-        (event.fee !== undefined && event.fee !== null && (!['Partial TP','Partial SL','Final Exit'].includes(event.type) || !Number.isFinite(event.fee) || event.fee < 0)) ||
+        !validOptionalTradeFee(event.fee) ||
         (event.rawText !== undefined && typeof event.rawText !== 'string') ||
         !Number.isFinite(event.price) || event.price <= 0 ||
         !Number.isFinite(event.quantity) || event.quantity <= 0 ||
         !(event.realizedPnl === null || Number.isFinite(event.realizedPnl)) ||
         typeof event.reason !== 'string' || typeof event.memo !== 'string') {
-      throw new Error('売買イベントの種別・日時・価格・数量・損益・メモを確認してください。');
+      throw new Error('売買イベントの種別・日時・価格・数量・損益・手数料・メモを確認してください。');
     }
     ids.add(event.id);
   }

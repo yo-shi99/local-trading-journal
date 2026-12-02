@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {entry,exit,expectedEntry,expectedExit}=require('./chatgpt-format-fixtures.cjs');
 const ctx=vm.createContext({structuredClone});
-for(const file of ['crypto-journal','trade-events','trade-state','calc','analysis-import','update-import-parser'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js',file+'.js'),'utf8'),ctx);
+for(const file of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','analysis-import','update-import-parser'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js',file+'.js'),'utf8'),ctx);
 const evaluate=(expression,data={})=>{Object.assign(ctx,data);return JSON.parse(JSON.stringify(vm.runInContext(expression,ctx)));};
 let count=0;const test=(name,fn)=>{fn();count++;console.log('PASS',name);};
 const parsed=evaluate('parseAnalysisText(raw)',{raw:entry});
