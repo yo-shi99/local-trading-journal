@@ -63,6 +63,11 @@ function cryptoNumber(id) {
   if (!Number.isFinite(n)) throw new Error('数値を正しく入力してください。');
   return n;
 }
+function readTradeMoney(value, label) {
+  const money = parseTradeMoney(value);
+  if (money === undefined) throw new Error(label + 'は数値またはUSD・USDC・USDT・ドル記号で入力してください。');
+  return money;
+}
 function cryptoChoices(name, values, title) {
   return `<fieldset class="crypto-choices"><legend>${title}</legend>${values.map(value =>
     `<label><input type="radio" name="${name}" value="${value}"><span>${value}</span></label>`).join('')}</fieldset>`;
@@ -88,9 +93,9 @@ function initCryptoFields() {
     ${cryptoInput('crypto-sl', '損切り価格（SL・任意）', 'number', 'min="0"')}
     ${cryptoInput('crypto-tp', '利確価格（TP・任意）', 'number', 'min="0"')}
     ${cryptoInput('crypto-size', 'ポジションサイズ（銘柄の数量）', 'number', 'min="0"')}
-    ${cryptoInput('crypto-entry-fee', '初回Entry手数料（未登録は空欄）', 'number', 'min="0"')}
+    ${cryptoInput('crypto-entry-fee', '初回Entry手数料', 'text', 'inputmode="decimal"')}
     <p class="crypto-hint">価格と損益は同じ決済通貨で入力してください（例：USDT）。レバレッジ・契約枚数の換算は行いません。</p>
-    ${cryptoInput('crypto-pnl', '実現損益（手数料等を含む確定額・未決済は空欄）')}
+    ${cryptoInput('crypto-pnl', '実現損益（手数料等を含む確定額・未決済は空欄）', 'text', 'inputmode="decimal"')}
     ${cryptoChoices('crypto-result', ['Win', 'Loss', 'BE'], '保存ラベル（参考・Closedの結果は損益から自動判定）')}
     <button type="button" id="crypto-result-auto">損益から結果を再判定</button>
     <p class="crypto-hint">保存ラベルは参考値です。Closedの表示・集計は最終実現損益からWin / Loss / BEを自動判定します。Openでは結果を確定しません。</p>
@@ -110,7 +115,8 @@ function initCryptoFields() {
   root.querySelectorAll('input[name="crypto-asset"], input[name="crypto-strategy"]').forEach(input => input.addEventListener('change', updateCryptoChoices));
   const suggestResult = () => {
     const raw = document.getElementById('crypto-pnl').value;
-    selectCryptoChoice('crypto-result', raw === '' ? '' : cryptoOutcome(Number(raw)));
+    const amount = parseTradeMoney(raw);
+    selectCryptoChoice('crypto-result', Number.isFinite(amount) ? cryptoOutcome(amount) : '');
   };
   document.getElementById('crypto-pnl').addEventListener('input', () => {
     if (!cryptoResultManual) suggestResult();
@@ -199,11 +205,12 @@ async function saveCryptoJournalTrade(options = {}) {
     }
     const asset = selectedCryptoChoice('crypto-asset');
     const symbol = asset === 'その他' ? document.getElementById('crypto-symbol-other').value.trim().toUpperCase() : asset;
-    if (!symbol) throw new Error('銘柄を入力してください。');
-    if ((!old || entryRawText !== old.cryptoJournal?.analysisText) && parseAnalysisText(entryRawText).errors.length) {
-      throw new Error('貼り付けた手数料を確認してください。');
+    if (entryRawText && (!old || entryRawText !== old.cryptoJournal?.analysisText)) {
+      const parsed = parseAnalysisText(entryRawText, { registration: !old });
+      if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
     }
-    const c = readCryptoJournalDraft(old);
+    const c = readCryptoJournalDraft(old, symbol);
+    if (!symbol) throw new Error('銘柄を入力してください。');
     const trade = { ...(old || {}), id: old?.id || uid(), symbol, type: old?.type || 'stock', date: c.entryAt.split('T')[0],
       screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages || [])]),
       side: c.direction.toLowerCase(), cryptoJournal: c, notes: old?.notes || '',
@@ -267,12 +274,19 @@ function entryDatetimeDraft(old) {
   }
   return value;
 }
-function readCryptoJournalDraft(old) {
+function readCryptoJournalDraft(old, symbol) {
+  const errors = [];
+  const read = (label, getValue) => {
+    try { return getValue(); }
+    catch (error) { errors.push(label + '（' + error.message + '）'); return null; }
+  };
+  const numeric = (id, label) => read(label, () => cryptoNumber(id));
+  const money = (id, label) => read(label, () => readTradeMoney(document.getElementById(id).value, label));
   const c = { ...(old?.cryptoJournal || {}), version: 1, direction: selectedCryptoChoice('crypto-direction'),
     entryAt: entryDatetimeDraft(old), exitAt: document.getElementById('crypto-exit-at').value,
-    resultMode: cryptoResultManual ? 'manual' : 'auto', entryPrice: cryptoNumber('crypto-entry-price'),
-    stopLossPrice: cryptoNumber('crypto-sl'), takeProfitPrice: cryptoNumber('crypto-tp'), positionSize: cryptoNumber('crypto-size'),
-    realizedPnl: cryptoNumber('crypto-pnl'), result: selectedCryptoChoice('crypto-result'), strategy: selectedCryptoChoice('crypto-strategy'),
+    resultMode: cryptoResultManual ? 'manual' : 'auto', entryPrice: numeric('crypto-entry-price', 'エントリー価格'),
+    stopLossPrice: numeric('crypto-sl', 'SL'), takeProfitPrice: numeric('crypto-tp', 'TP'), positionSize: numeric('crypto-size', 'ポジションサイズ'),
+    realizedPnl: money('crypto-pnl', '実現損益'), result: selectedCryptoChoice('crypto-result'), strategy: selectedCryptoChoice('crypto-strategy'),
     strategyOther: document.getElementById('crypto-strategy-other').value.trim(),
     analysisText: document.getElementById('crypto-analysis-text').value,
     entryReason: document.getElementById('crypto-reason').value, review: document.getElementById('crypto-review').value,
@@ -280,9 +294,20 @@ function readCryptoJournalDraft(old) {
     [key, document.getElementById('crypto-flow-' + key).value])) } };
   const entryAnalysis = Object.fromEntries(ENTRY_ANALYSIS_FIELDS.map(([key]) => [key, document.getElementById('crypto-analysis-' + key).value]));
   if (old?.cryptoJournal?.entryAnalysis !== undefined || Object.values(entryAnalysis).some(Boolean)) c.entryAnalysis = { ...old?.cryptoJournal?.entryAnalysis, ...entryAnalysis };
-  const entryFee = cryptoNumber('crypto-entry-fee');
-  if (entryFee === null) delete c.entryFee;
-  else c.entryFee = entryFee;
+  const entryFee = money('crypto-entry-fee', '手数料');
+  if (entryFee !== null) c.entryFee = entryFee;
+  if (!old) {
+    const missing = missingTradeImportFields(TRADE_IMPORT_FORMAT_SPEC['New Entry'], {
+      ...c, type: 'New Entry', symbol: (symbol ?? selectedCryptoChoice('crypto-asset')) || null,
+      direction: c.direction || null, entryAt: validCryptoDateTime(c.entryAt) ? c.entryAt : null,
+      entryFee: entryFee >= 0 ? entryFee : null,
+      entryPrice: c.entryPrice > 0 ? c.entryPrice : null,
+      positionSize: c.positionSize > 0 ? c.positionSize : null,
+    });
+    if (missing.length) errors.push('必須項目が不足、または無効です: ' + missing.join('、'));
+  }
+  if (errors.length) throw new Error(errors.join('\n'));
+  if (old?.cryptoJournal?.entryFee != null && entryFee === null) throw new Error('登録済みの手数料は空欄にできません。');
   validateCryptoJournal(c);
   return c;
 }

@@ -44,22 +44,16 @@ function newEntryImportProof() {
     screenshots: screenshotDraft.map(({ blob, dataUrl, ...metadata }) => metadata), tags: getCheckedTagIds(), mistakes: getCheckedMistakeIds(), rules: getCheckedRuleIds() });
 }
 function previewNewEntryImport(text) {
-  const parsed = parseAnalysisText(text);
+  const parsed = parseAnalysisText(text, { registration: true });
   if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
   if (parsed.classification.kind !== 'entry') throw new Error('新規TradeではNew Entryだけを受け付けます。更新は対象の既存Tradeを開いて貼り付けてください。');
   if (updateImportEntryAppliedText !== text) {
-    const feeField = 'crypto-entry-fee';
-    if (updateImportEntryAppliedText && !Object.hasOwn(parsed.fields, 'entryFee') &&
-        !analysisEditedFields.has(feeField) && Object.hasOwn(parseAnalysisText(updateImportEntryAppliedText).fields, 'entryFee')) {
-      document.getElementById(feeField).value = '';
-    }
     cryptoFormActive = true;
     document.getElementById('crypto-fields').hidden = false;
     document.getElementById('legacy-trade-fields').hidden = true;
     document.getElementById('legacy-notes').hidden = true;
     document.getElementById('crypto-analysis-text').value = text;
     applyAnalysisText({ confirmOverwrite: false });
-    if (Object.hasOwn(parsed.fields, 'entryFee')) analysisEditedFields.delete(feeField);
     updateImportEntryAppliedText = text;
   }
   const c = readCryptoJournalDraft(null);
@@ -92,7 +86,7 @@ function renderImportPreview(preview) {
       else lines.push(`${labels[key]}: ${value}`);
     }
     if (preview.after) lines.push('\n反映後:', `残数量 ${fmt(preview.before.remainingQuantity)} → ${fmt(preview.after.remainingQuantity)}`,
-      `累計実現損益 ${fmt(preview.before.realizedPnl)} → ${fmt(preview.after.realizedPnl)}`,`Gross ${fmt(preview.after.grossRealizedPnl)} / Fees ${fmt(preview.after.totalFees)} / Net ${fmt(preview.after.netRealizedPnl)}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${fmt(preview.after.averageEntryPrice)}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
+      `累計実現損益 ${fmt(preview.before.realizedPnl)} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl, formatFinancialNumber)}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl, formatFinancialNumber)} / Fees ${fmt(preview.after.totalFees)} / Net ${fmt(preview.after.netRealizedPnl)}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${fmt(preview.after.averageEntryPrice)}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
     if (preview.unknown.length) lines.push('\n未認識項目（原文に保持）:', ...preview.unknown.map(item => `${item.label}: ${item.value}`));
     if (preview.warnings.length) lines.push('\n注意:', ...preview.warnings);
   }

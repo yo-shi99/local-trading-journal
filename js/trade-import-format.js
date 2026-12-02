@@ -1,11 +1,11 @@
 // Ordered rows: [canonical label, parser key, required = false, section break = false].
 const IMPORT_TYPE_FIELD = ['更新種別', 'type', true];
-const IMPORT_FEE_FIELD = ['手数料', 'fee'];
+const IMPORT_FEE_FIELD = ['手数料', 'fee', true];
 const IMPORT_EXIT_FIELDS = [
   ['決済日時', 'datetime', true],
   ['決済価格', 'price', true],
   ['決済数量', 'quantity', true],
-  ['実現損益', 'realizedPnl'],
+  ['実現損益', 'realizedPnl', true],
   IMPORT_FEE_FIELD,
 ];
 const IMPORT_PARTIAL_FIELDS = [...IMPORT_EXIT_FIELDS, ['理由', 'reason'], ['メモ', 'memo']];
@@ -15,7 +15,7 @@ const TRADE_IMPORT_FORMAT_SPEC = {
     ['銘柄', 'symbol', true], ['方向', 'direction', true],
     ['エントリー日時', 'entryAt', true], ['エントリー価格', 'entryPrice', true],
     ['SL', 'stopLossPrice'], ['TP', 'takeProfitPrice'], ['ポジションサイズ', 'positionSize', true],
-    ['手数料', 'entryFee'], ['戦略', 'strategy'],
+    ['手数料', 'entryFee', true], ['戦略', 'strategy'],
     ['Price Structure', 'priceStructure', false, true], ['Key Level / Zone', 'keyLevelZone'],
     ['Futures CVD', 'futuresCvd', false, true], ['Spot CVD', 'spotCvd'], ['OI', 'oi'],
     ['Funding Rate', 'fundingRate'], ['Volume', 'volume'], ['Futures Bid & Ask Delta', 'futuresBidAskDelta'],
@@ -31,7 +31,7 @@ const TRADE_IMPORT_FORMAT_SPEC = {
   'Partial SL': [IMPORT_TYPE_FIELD, ...IMPORT_PARTIAL_FIELDS],
   'Final Exit': [
     IMPORT_TYPE_FIELD, IMPORT_EXIT_FIELDS[0], ['Exit価格', 'price', true], ...IMPORT_EXIT_FIELDS.slice(2),
-    ['結果', 'result'], ['Exit理由', 'reason'],
+    ['Exit理由', 'reason'],
     ['Exit時Price Structure', 'exitPriceStructure', false, true], ['Exit時Futures CVD', 'exitFuturesCvd'],
     ['Exit時Spot CVD', 'exitSpotCvd'], ['Exit時OI', 'exitOi'], ['Exit時Funding Rate', 'exitFundingRate'],
     ['Exit時Volume', 'exitVolume'], ['Exit時Futures Bid & Ask Delta', 'exitFuturesBidAskDelta'],
@@ -63,4 +63,20 @@ function tradeImportTemplate(type) {
   return TRADE_IMPORT_FORMAT_SPEC[type].map(([label, key, , sectionBreak], index) =>
     (sectionBreak || index === 1 ? '\n' : '') + label + ':' + (key === 'type' ? ' ' + type : '')
   ).join('\n');
+}
+
+const TRADE_MONEY_UNITS = ['USD', 'USDC', 'USDT'];
+
+function parseTradeMoney(raw) {
+  const text = raw.normalize('NFKC').trim().replace(/−/g, '-')
+    .replace(/^([+-])\s*\$/, (_, sign) => '$' + sign);
+  if (!text) return null;
+  const match = text.match(/^\$?\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*([a-z]+))?$/i);
+  if (!match || (match[2] && !TRADE_MONEY_UNITS.includes(match[2].toUpperCase()))) return undefined;
+  const number = Number(match[1].replace(/,/g, ''));
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function missingTradeImportFields(format, fields) {
+  return format.filter(([, key, required]) => required && fields[key] == null).map(([label]) => label);
 }

@@ -3,6 +3,7 @@ function updateImportKey(value) { return value.normalize('NFKC').toLowerCase().r
 const UPDATE_IMPORT_ALIASES = new Map();
 for (const [key, names] of Object.entries({
   type: ['Update Type'],
+  result: ['結果'],
   datetime: ['約定日時', 'Entry日時', 'Exit日時'],
   price: ['約定価格', 'エントリー価格', 'Entry価格', 'TP価格', 'SL価格'],
   quantity: ['Entry数量', 'ポジションサイズ', 'Qty', 'Size'],
@@ -37,7 +38,7 @@ function updateImportDatetime(raw) {
   return validTradeEventDateTime(result) ? result : undefined;
 }
 
-function parseUpdateImportText(rawText) {
+function parseUpdateImportText(rawText, { editing = false } = {}) {
   const fields = {}, units = {}, errors = [], warnings = [], unknown = [], blocks = [];
   let current = null;
   for (const line of rawText.split(/\r?\n/)) {
@@ -66,25 +67,27 @@ function parseUpdateImportText(rawText) {
     else if (key === 'datetime') parsed = updateImportDatetime(value);
     else if (['price', 'quantity', 'realizedPnl','fee'].includes(key)) {
       if (summaryInput && key === 'price' && value === '') parsed = null;
-      else if (['realizedPnl','fee'].includes(key) && (value === '' || value.toLowerCase() === 'null')) parsed = null;
-      else {
+      else if (['realizedPnl','fee'].includes(key)) {
+        parsed = /^null$/i.test(value) ? null : parseTradeMoney(value);
+        if (key === 'fee' && parsed < 0) parsed = undefined;
+      } else {
         const numeric = updateImportNumber(value);
         parsed = numeric && numeric.unit !== '%' ? numeric.number : undefined;
         if (numeric) units[key] = numeric.unit;
-        if (key === 'fee' ? !(parsed >= 0) : key !== 'realizedPnl' && !(parsed > 0)) parsed = undefined;
+        if (!(parsed > 0)) parsed = undefined;
       }
-    } else if (key === 'result') parsed = ({ win: 'Win', loss: 'Loss', be: 'BE', '勝ち': 'Win', '負け': 'Loss', '建値': 'BE' })[updateImportKey(value)];
+    } else if (key === 'result' && !value && !summaryInput) continue;
+    else if (key === 'result') parsed = ({ win: 'Win', loss: 'Loss', be: 'BE', '勝ち': 'Win', '負け': 'Loss', '建値': 'BE' })[updateImportKey(value)];
     if (key === 'type' && tradeImportType(value) === 'New Entry') errors.push('New Entryは新規取引画面へ貼り付けてください。既存取引へは適用できません。');
     if (parsed === undefined) errors.push(`${label}: 形式または値を確認してください。`);
     else fields[key] = parsed;
   }
-  const requiredNames = { datetime: 'datetime（日時）', price: 'price（価格）', quantity: 'quantity（数量）' };
+  const executionKeys = ['datetime', 'price', 'quantity'];
   for (const [label, key, required] of format) {
-    if (required && !Object.hasOwn(fields, key)) {
-      errors.push(`${requiredNames[key] ?? label}が不足、または無効です。`);
+    if (required && fields[key] == null && !(editing && !summaryInput && ['fee', 'realizedPnl'].includes(key))) {
+      errors.push(`${executionKeys.includes(key) ? key + '（' + label + '）' : label}が不足、または無効です。`);
     }
   }
-  if(feeAllowed && fields.fee!==null && units.fee && units.realizedPnl && units.fee.toUpperCase()!==units.realizedPnl.toUpperCase())errors.push('手数料と実現損益の通貨が一致していません。換算は行いません。');
   if (summaryInput && !Number.isFinite(fields.realizedPnl)) errors.push('Final Summaryでは実現損益の確定値が必須です（0は有効）。');
   if (summaryInput && fields.quantity !== undefined) warnings.push('Final Summaryの数量は原文にだけ保持し、残数量や決済数量の履歴を推測しません。');
   const event = { type: fields.type, datetime: fields.datetime, price: fields.price, quantity: fields.quantity,
@@ -92,8 +95,8 @@ function parseUpdateImportText(rawText) {
     memo: [fields.memo, fields.review].filter(value => value !== undefined && value !== '').join('\n'), rawText };
   if(Object.hasOwn(fields,'fee'))event.fee=fields.fee;
   const exitUpdate = {};
-  if (['Final Exit', 'Final Summary'].includes(fields.type)) for (const key of ['review', 'reason', 'memo', 'result']) {
-    if (Object.hasOwn(fields, key) && !(summaryInput && key === 'result')) exitUpdate[key] = fields[key];
+  if (['Final Exit', 'Final Summary'].includes(fields.type)) for (const key of ['review', 'reason', 'memo']) {
+    if (Object.hasOwn(fields, key)) exitUpdate[key] = fields[key];
   }
   const analysis = Object.fromEntries(EXIT_ANALYSIS_FIELDS.filter(([key]) => Object.hasOwn(fields, key)).map(([key]) => [key, fields[key]]));
   if (Object.keys(analysis).length) {
@@ -101,7 +104,7 @@ function parseUpdateImportText(rawText) {
     else warnings.push('Exit分析は原文に保持します。分析の反映はFinal Exitのみです。');
   }
   if (type !== 'Add Entry' && event.realizedPnl === null) warnings.push('実現損益は未記録（null）で保存します。');
-  if (fields.result && !['Final Exit', 'Final Summary'].includes(fields.type)) warnings.push('結果は原文に保持します。Exit情報への反映はFinal Exitのみです。');
+  if (fields.result && !summaryInput) warnings.push('旧形式の結果は原文に保持します。');
   const summary = summaryInput ? { datetime: fields.datetime, price: fields.price ?? null, realizedPnl: fields.realizedPnl, result: fields.result, rawText } : null;
   return { event, summary, exitUpdate, fields, units, errors, warnings, unknown };
 }

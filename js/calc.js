@@ -117,14 +117,16 @@ function computeStats(trades) {
   const invalid = trades.filter(t => hasResolvedTradeState(t) && !getResolvedTradeState(t).isValid).length;
   trades = trades.filter(t => !hasResolvedTradeState(t) || getResolvedTradeState(t).isValid);
   let totalPnl = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
-  const byDate = {};
+  const byDate = {}, incompleteDates = new Set();
   let positivePnlCount = 0, negativePnlCount = 0;
   for (const t of trades) {
     const p = getPnl(t);
     totalPnl += p;
     if (tradeOutcome(t) === 'Win') wins++;
     if (tradeOutcome(t) === 'Loss') losses++;
-    const settled = getResolvedTradeState(t).status === 'Closed';
+    const resolved = getResolvedTradeState(t);
+    for (const date of getIncompleteTradePnlDates(t, resolved)) incompleteDates.add(date);
+    const settled = resolved.status === 'Closed' && !hasIncompleteTradePnl(resolved);
     if (settled && p > 0) { positivePnlCount++; grossWin += p; }
     if (settled && p < 0) { negativePnlCount++; grossLoss += Math.abs(p); }
     // Use sell dates for best/worst day calculation
@@ -133,7 +135,7 @@ function computeStats(trades) {
       byDate[date] = (byDate[date] || 0) + dp;
     }
   }
-  const days     = Object.values(byDate);
+  const days     = Object.entries(byDate).filter(([date]) => !incompleteDates.has(date)).map(([, pnl]) => pnl);
   const bestDay  = days.length ? Math.max(...days) : null;
   const worstDay = days.length ? Math.min(...days) : null;
   const classified = trades.filter(t => ['Win', 'Loss', 'BE'].includes(tradeOutcome(t))).length;
@@ -228,6 +230,7 @@ function getRiskByDate(t) {
 // P&L as a percentage of the risk behind the closed portion of the trade.
 // null while nothing is closed yet.
 function getPnlPct(t) {
+  if (hasResolvedTradeState(t) && hasIncompleteTradePnl(getResolvedTradeState(t))) return null;
   const closedRisk = Object.values(getRiskByDate(t)).reduce((s, r) => s + r, 0);
   if (!closedRisk) return null;
   return (getPnl(t) / closedRisk) * 100;

@@ -7,6 +7,7 @@ const entry = `更新種別: New Entry
 SL:
 TP:
 ポジションサイズ: 0.01 BTC
+手数料: 0
 戦略: Pullback Short
 
 Price Structure: 1H下降構造
@@ -33,6 +34,7 @@ const exit = `更新種別: Final Exit
 Exit価格: 80339.3
 決済数量: 0.01 BTC
 実現損益: -3.1737 USDT
+手数料: 0
 結果: Loss
 Exit理由: SL到達
 

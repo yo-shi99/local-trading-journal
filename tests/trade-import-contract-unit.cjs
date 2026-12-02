@@ -35,15 +35,16 @@ vm.runInContext(`
     const expected = Object.fromEntries(rows.map(([, key]) => [key, key === 'type' ? type : values[key] ?? key]));
     const text = template.map((line, index) => line.endsWith(':') ? line + ' ' + expected[rows[index][1]] : line).join('\\n');
     const entry = type === 'New Entry';
-    const parsed = entry ? parseAnalysisText(text) : parseUpdateImportText(text);
+    const parsed = entry ? parseAnalysisText(text, { registration: true }) : parseUpdateImportText(text);
     if (entry) {
       if (parsed.classification.kind !== 'entry' || !parsed.classification.explicit) throw Error('New Entry type was not recognized');
       parsed.fields.type = type;
-    } else {
+    }
+    {
       for (const [index, [, key, required]] of rows.entries()) {
         if (!required || key === 'type') continue;
         const missing = text.split('\\n').filter((_, i) => i !== index).join('\\n');
-        if (!parseUpdateImportText(missing).errors.length) throw Error(type + ' accepted missing ' + key);
+        if (!(entry ? parseAnalysisText(missing, { registration: true }) : parseUpdateImportText(missing)).errors.length) throw Error(type + ' accepted missing ' + key);
       }
     }
     results.push({ type, parsed, expected });

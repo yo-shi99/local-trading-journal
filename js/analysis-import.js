@@ -76,7 +76,7 @@ function analysisDate(raw) {
   const date = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(2, '0')}:${minute}${second===undefined?'':':'+second}`;
   return validCryptoDateTime(date) ? date : undefined;
 }
-function parseAnalysisText(text) {
+function parseAnalysisText(text, { registration = false } = {}) {
   const fields = {}, warnings = [], unknown = [], errors = [];
   const classification = classifyChatgptText(text);
   if (classification.kind !== 'entry') return { fields, warnings: [classification.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : '更新種別が不明または重複しています。'], unknown, errors, classification };
@@ -96,7 +96,7 @@ function parseAnalysisText(text) {
   for (const { key, label, value: body } of blocks) {
     const value = body.trim();
     if (key === 'entryFee') {
-      const fee = !value || /^null$/i.test(value) ? null : analysisNumber(value);
+      const fee = /^null$/i.test(value) ? null : parseTradeMoney(value);
       if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の0以上の数値を入力してください）`);
       else if (Object.hasOwn(fields, key)) errors.push(`${label}（重複）`);
       else fields[key] = fee;
@@ -105,7 +105,7 @@ function parseAnalysisText(text) {
     if (!value) { warnings.push(`${label}（空欄）`); continue; }
     let parsed = value;
     if (['entryPrice', 'stopLossPrice', 'takeProfitPrice', 'positionSize', 'realizedPnl'].includes(key)) {
-      parsed = analysisNumber(value);
+      parsed = key === 'realizedPnl' ? parseTradeMoney(value) : analysisNumber(value);
       if (parsed !== undefined && key !== 'realizedPnl' && parsed <= 0) parsed = undefined;
     } else if (['entryAt', 'exitAt'].includes(key)) parsed = analysisDate(value);
     else if (key === 'direction') {
@@ -119,9 +119,20 @@ function parseAnalysisText(text) {
       parsed = ({ breakout: 'Breakout', 'ブレイクアウト': 'Breakout', sfp: 'SFP', swingfailurepattern: 'SFP',
         absorption: 'Absorption', '吸収': 'Absorption', pullback: 'Pullback', '押し目': 'Pullback', '戻り売り': 'Pullback' })[normalizeAnalysisKey(value)] || value;
     }
-    if (parsed === undefined) { warnings.push(`${label}（形式を確認）`); continue; }
+    if (parsed === undefined) {
+      const messages = registration || key === 'realizedPnl' ? errors : warnings;
+      messages.push(`${label}（形式または値を確認してください）`);
+      continue;
+    }
     if (Object.hasOwn(fields, key)) warnings.push(`${label}（重複・後の有効な値を採用）`);
     fields[key] = parsed;
+  }
+  if (registration) {
+    if (fields.entryAt && fields.exitAt && cryptoDateTimeKey(fields.exitAt) < cryptoDateTimeKey(fields.entryAt)) {
+      errors.push('決済日時はエントリー日時以降にしてください。');
+    }
+    const missing = missingTradeImportFields(ENTRY_IMPORT_FIELDS, { ...fields, type: classification.explicit ? 'New Entry' : null });
+    if (missing.length) errors.push('必須項目が不足、または無効です: ' + missing.join('、'));
   }
   return { fields, warnings, unknown, errors, classification };
 }

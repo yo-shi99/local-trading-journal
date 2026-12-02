@@ -1,9 +1,15 @@
 // Explicit user edits only. No load-time migration, no derived-state persistence.
+function protectRegisteredTradeAmount(previous, next, key, label) {
+  if (previous?.[key] != null && next && Object.hasOwn(next, key) && next[key] == null) {
+    throw new Error('登録済みの' + label + 'は空欄にできません。');
+  }
+}
 function tradeMutationCandidate(trade, targetId, patch, remove = false) {
   const next = structuredClone(trade);
   if (targetId === 'legacy-entry') {
     if(remove)throw new Error('Entryは削除できません。');
     if (!isCryptoTrade(trade)) throw new Error('旧株式取引は従来の手動編集を使用してください。');
+    protectRegisteredTradeAmount(next.cryptoJournal, patch.entryFields, 'entryFee', '手数料');
     next.cryptoJournal = { ...next.cryptoJournal, ...patch.entryFields };
     validateCryptoJournal(next.cryptoJournal);
     next.date = next.cryptoJournal.entryAt.split('T')[0];
@@ -20,8 +26,11 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
       next.events.splice(index, 1);
     } else {
       if (patch.event?.type !== current.type) throw new Error('編集中eventと更新種別が一致しません。');
+      protectRegisteredTradeAmount(current, patch.event, 'fee', '手数料');
+      if (['Partial TP', 'Partial SL', 'Final Exit'].includes(current.type)) {
+        protectRegisteredTradeAmount(current, patch.event, 'realizedPnl', '実現損益');
+      }
       next.events[index] = { ...current, ...patch.event, id: current.id };
-      if(next.events[index].fee===null || next.events[index].fee===undefined)delete next.events[index].fee;
     }
     next.events.sort((a,b) => tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime)));
     validateTradeEvents(next.events);

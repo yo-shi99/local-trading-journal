@@ -1,8 +1,8 @@
 function tradeStateAndEventsHtml(trade) {
 
   const s = getResolvedTradeState(trade), value = v => v === null || v === undefined ? '—' : escHtml(String(v));
-  const metrics = [ ['結果', s.result], ['平均建値', s.averageEntryPrice], ['総Entry数量', s.totalEntryQuantity],
-    ['決済済み数量', s.closedQuantity], ['残数量', s.remainingQuantity], ['累計実現損益', s.realizedPnl], ['Gross P&L',s.grossRealizedPnl],['Total Fees',s.totalFees],['Net P&L',s.netRealizedPnl],['手数料登録',s.feeCoverage==='partial'?'一部未登録・Net未確定':s.feeCoverage==='complete'?'全約定登録済':'未登録／対象外'],
+  const metrics = [ ['結果', s.result || (s.status === 'Closed' && hasIncompleteTradePnl(s) ? '判定保留' : '')], ['平均建値', s.averageEntryPrice], ['総Entry数量', s.totalEntryQuantity],
+    ['決済済み数量', s.closedQuantity], ['残数量', s.remainingQuantity], ['累計実現損益', tradePnlDisplay(s, s.realizedPnl, formatFinancialNumber)], ['Gross P&L', tradePnlDisplay(s, s.grossRealizedPnl, formatFinancialNumber)],['Total Fees',s.totalFees],['Net P&L', hasIncompleteTradePnl(s) ? '未確定' : formatFinancialNumber(s.netRealizedPnl)],['手数料登録',s.feeCoverage==='partial'?'一部未登録・Net未確定':s.feeCoverage==='complete'?'全約定登録済':'未登録／対象外'],
     ['最終Exit日時', s.lastExitDatetime], ['最終Exit価格', s.lastExitPrice], ['Add Entry回数', s.addEntryCount],
     ['Partial TP回数', s.partialTpCount], ['Partial SL回数', s.partialSlCount] ];
   const history = Array.isArray(trade.events) ? trade.events.map((event, index) => ({ event, index }))
@@ -11,7 +11,7 @@ function tradeStateAndEventsHtml(trade) {
     ${s.baselineUsed ? '<p class="crypto-hint">旧Entry情報を計算上の基準に使用しています。Entry eventの書込みは行っていません。</p>' : ''}
     ${trade.finalSummary?.rawText ? `<details><summary>簡易クローズ原文</summary><pre class="analysis-original">${value(trade.finalSummary.rawText)}</pre></details>` : ''}
     ${s.issues.length ? `<ul class="trade-state-warnings" role="status">${s.issues.map(issue => `<li>${value(issue.code)}${issue.message ? ': ' + value(issue.message) : ''}</li>`).join('')}</ul>` : ''}
-    <dl class="trade-state-grid">${metrics.map(([label, v]) => `<div><dt>${label}</dt><dd>${['累計実現損益','Gross P&L','Total Fees','Net P&L'].includes(label)?escHtml(formatFinancialNumber(v)):value(v)}</dd></div>`).join('')}</dl>
+    <dl class="trade-state-grid">${metrics.map(([label, v]) => `<div><dt>${label}</dt><dd>${label === 'Total Fees'?escHtml(formatFinancialNumber(v)):value(v)}</dd></div>`).join('')}</dl>
     <p class="crypto-hint">表示・カレンダー・統計は同じ決済結果を参照します。Entryの保存値は変更しません。</p></section>
     <section class="trade-events-panel" aria-label="売買履歴"><h3>売買履歴 / Trade Events</h3>
       <ol class="trade-event-list">${history.map(({ event: e }) => `<li class="trade-event-card"><strong>${value(e?.type)}</strong>
@@ -34,7 +34,7 @@ function exitUpdateDetailsHtml(trade) {
 function resolvedTradeSummaryHtml(trade) {
   const s = getResolvedTradeState(trade), v = n => n === null || n === undefined ? '—' : escHtml(String(n));
   return `<div class="crypto-summary resolved-trade-summary"><strong>${v(s.status)} · ${s.source === 'summary' ? 'Summary（途中イベント未記録）' : s.source === 'legacy' ? 'Legacy' : 'Full History'}</strong>
-    <span>${v(s.result)} / 実現損益 ${v(s.realizedPnl)}${s.accountingBasis==='net'?'（Net）':''}</span>${s.totalFees!==null?`<span>Gross ${v(s.grossRealizedPnl)} / Fees ${v(s.totalFees)} / Net ${v(s.netRealizedPnl)}${s.feeCoverage==='partial'?'（手数料の一部が未登録）':''}</span>`:''}
+    <span>${v(s.result)} / 実現損益 ${v(tradePnlDisplay(s, s.realizedPnl, String))}${s.accountingBasis==='net'?'（Net）':''}</span>${s.totalFees!==null?`<span>Gross ${v(tradePnlDisplay(s, s.grossRealizedPnl, String))} / Fees ${v(s.totalFees)} / Net ${v(s.netRealizedPnl)}${s.feeCoverage==='partial'?'（手数料の一部が未登録）':''}</span>`:''}
     <span>平均Entry ${v(s.averageEntryPrice)} / 総Entry数量 ${v(s.totalEntryQuantity)} / 残数量 ${v(s.remainingQuantity)}</span>
     <span>最終Exit ${v(s.lastExitDatetime)} / ${v(s.lastExitPrice)}</span></div>`;
 }
