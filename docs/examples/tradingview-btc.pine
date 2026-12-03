@@ -6,6 +6,8 @@ showBackground = input.bool(true, "Show Trade Background")
 winBackground = input.color(color.green, "Win Background Color")
 lossBackground = input.color(color.red, "Loss Background Color")
 beBackground = input.color(color.gray, "BE Background Color")
+showOpenBackground = input.bool(true, "Show Open Trade Background")
+openBackground = input.color(color.blue, "Open Background Color")
 opacity = input.int(94, "Background Transparency", minval = 0, maxval = 100)
 markerSize = input.string("Normal", "Marker Size", options = ["Small", "Normal", "Large"])
 markerSpacing = input.float(0.18, "Marker Candle Spacing", minval = 0.05, maxval = 2, step = 0.01, tooltip = "Fraction of the candle range used as padding. A minimum gap applies.")
@@ -27,6 +29,7 @@ var array<int> outcomes = array.new<int>()
 var int cursor = 0
 
 var array<int> fillTimes = array.new<int>()
+var array<float> fillPrices = array.new<float>()
 var array<string> fillKinds = array.new<string>()
 var array<string> fillSides = array.new<string>()
 var array<string> fillHints = array.new<string>()
@@ -49,13 +52,11 @@ readFills(string packed) =>
         string side = array.get(fields, 3)
         string direction = array.get(fields, 4)
         string hint = kind + " | " + direction + " | " + side + "\n" + str.format_time(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC") + " UTC | Fill: " + priceText
-        if showExecutionPoint
-            label.new(fillTime, str.tonumber(priceText), "", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_circle, color = fillColor(kind), size = size.tiny, tooltip = hint)
-        if showMarkerBackground or showMarkerText
-            array.push(fillTimes, fillTime)
-            array.push(fillKinds, kind)
-            array.push(fillSides, side)
-            array.push(fillHints, hint)
+        array.push(fillTimes, fillTime)
+        array.push(fillPrices, str.tonumber(priceText))
+        array.push(fillKinds, kind)
+        array.push(fillSides, side)
+        array.push(fillHints, hint)
 
 drawMarker(int barOpen, float markerPrice, string kind, bool above, string hint) =>
     color ink = not showMarkerBackground ? chart.fg_color : kind == "Ad" or kind == "Ex" ? #171B23 : color.white
@@ -78,7 +79,7 @@ if barstate.isfirst
     if symbolOK
         if showExecutionPoint or showMarkerBackground or showMarkerText
             readFills("1796112923000,60700,En,Buy,Long;1796120102000,61300,Tp,Sell,Long;1796127341000,61200,Ad,Buy,Long;1796130958000,60700,Sl,Sell,Long;1796134520000,61100,Ex,Sell,Long;1796145309000,60600,En,Sell,Short;1796152549000,60700,Ex,Buy,Short;1796166918000,59850,En,Sell,Short;1796174129000,59818,Ex,Buy,Short;1796181317000,59900,En,Buy,Long;1796184956000,60100,Tp,Sell,Long;1796192136000,59800,Ad,Buy,Long")
-        readBackground("1796112923000,1796134520001,1;1796145309000,1796152549001,2;1796166918000,1796174129001,3")
+        readBackground("1796112923000,1796134520001,1;1796145309000,1796152549001,2;1796166918000,1796174129001,4;1796181317000,1796223600000,8")
         if showConnection
             drawLines("1796112923000,60700,1796134520000,61100;1796145309000,60600,1796152549000,60700;1796166918000,59850,1796174129000,59818", color.aqua, connectionWidth, connectionStroke)
         if showAverage
@@ -88,18 +89,22 @@ if barstate.isfirst
         table.cell(warning, 0, 0, "Select a BTC USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)
 
 // Consume each event once on the confirmed candle whose interval contains it.
-if symbolOK and (showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
+if symbolOK and (showExecutionPoint or showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
     int aboveCount = 0
     int belowCount = 0
     float gap = math.max((high - low) * markerSpacing, math.max(syminfo.mintick * 3, math.abs(close) * 0.00025))
     while fillCursor < array.size(fillTimes) and array.get(fillTimes, fillCursor) < time_close
         int fillTime = array.get(fillTimes, fillCursor)
         string side = array.get(fillSides, fillCursor)
-        if time <= fillTime and (side == "Buy" or side == "Sell")
+        string kind = array.get(fillKinds, fillCursor)
+        string hint = array.get(fillHints, fillCursor)
+        if time <= fillTime and showExecutionPoint
+            label.new(time, array.get(fillPrices, fillCursor), "•", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = fillColor(kind), size = 8, tooltip = hint)
+        if time <= fillTime and (showMarkerBackground or showMarkerText) and (side == "Buy" or side == "Sell")
             bool above = side == "Sell"
             int lane = above ? aboveCount : belowCount
             float markerPrice = above ? high + gap * (1 + lane) : low - gap * (1 + lane)
-            drawMarker(time, markerPrice, array.get(fillKinds, fillCursor), above, array.get(fillHints, fillCursor))
+            drawMarker(time, markerPrice, kind, above, hint)
             if above
                 aboveCount += 1
             else
@@ -111,14 +116,18 @@ if symbolOK and showBackground and not na(time_close)
     while cursor < array.size(ends) and array.get(ends, cursor) <= time
         cursor += 1
     int scan = cursor
-    while scan < array.size(starts) and array.get(starts, scan) < time_close and seen != 4
-        int outcome = array.get(outcomes, scan)
-        seen := seen == 0 or seen == outcome ? outcome : 4
+    while scan < array.size(starts) and array.get(starts, scan) < time_close and seen != 16
+        int mask = array.get(outcomes, scan)
+        int outcome = showOpenBackground ? mask : mask % 8
+        if outcome != 0
+            bool single = outcome == 1 or outcome == 2 or outcome == 4 or outcome == 8
+            seen := single and (seen == 0 or seen == outcome) ? outcome : 16
         scan += 1
 color shade = switch seen
     1 => winBackground
     2 => lossBackground
-    3 => beBackground
-    4 => color.orange
+    4 => beBackground
+    8 => openBackground
+    16 => color.orange
     => na
 bgcolor(color.new(shade, opacity), title = "Trade holding period")

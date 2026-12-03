@@ -106,6 +106,8 @@ test('published Pine and tables match the OHLC-constrained acceptance fixtures',
   const fixture = require('./pine-export-example-fixtures.cjs');
   const plan = call('buildPineExport', fixture.trades, fixture.settings);
   assert.deepEqual([plan.closed, plan.open, plan.markers.length, plan.connections.length], [3, 1, 12, 3]);
+  assert.deepEqual(plan.backgrounds.map(segment => segment[2]), [1, 2, 4, 8]);
+  assert.equal(plan.backgrounds.at(-1)[1], fixture.settings.asOf);
   const amounts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
   const display = value => value == null ? '—' : amounts.format(value);
   const events = [], totals = [];
@@ -205,11 +207,31 @@ test('resolved Net, Gross, BE and undecided states drive the background without 
     trade([setup[0], event('Final Exit', ex, 91000, 2, 0)]),
     trade([setup[0], event('Final Exit', ex, 91000, 2)]),
   ];
-  assert.deepEqual(inputs.map(t => call('buildPineExport', [t], settings).backgrounds.map(i => i[2])), [[2], [1], [3], []]);
+  assert.deepEqual(inputs.map(t => call('buildPineExport', [t], settings).backgrounds.map(i => i[2])), [[2], [1], [4], []]);
 });
 test('single instant and different outcomes remain visible without giving one priority', () => {
   assert.deepEqual(call('pineBackgroundSegments', [{ start: 1, end: 5, result: 1 },
-    { start: 3, end: 3, result: 2 }]), [[1, 3, 1], [3, 4, 4], [4, 6, 1]]);
+    { start: 3, end: 3, result: 2 }]), [[1, 3, 1], [3, 4, 3], [4, 6, 1]]);
+});
+test('Open background ends exclusively at export and can be hidden without losing overlapping closed categories', () => {
+  const asOf = Date.parse('2026-11-11T10:00:00+09:00');
+  const open = call('buildPineExport', [trade([setup[0]])], { ...settings, asOf });
+  assert.deepEqual(open.backgrounds, [[Date.parse(en + '+09:00'), asOf, 8]]);
+  const mixed = call('pineBackgroundSegments', [
+    { start: 10, end: 10, result: 1 },
+    { start: 11, end: 19, result: 2 },
+    { start: 12, end: 20, result: 4 },
+    { start: 20, end: 21, result: 3 },
+  ]);
+  assert.deepEqual(mixed, [[10, 11, 1], [11, 12, 2], [12, 20, 10], [20, 22, 4]]);
+  const source = call('renderPineExport', open);
+  assert.match(source, /showOpenBackground = input.bool\(true, "Show Open Trade Background"\)/);
+  assert.match(source, /openBackground = input.color\(color.blue, "Open Background Color"\)/);
+  assert.match(source, /int outcome = showOpenBackground \? mask : mask % 8/);
+  assert.deepEqual(mixed.map(segment => segment[2] % 8), [1, 2, 2, 4]);
+  assert.match(source, /array.get\(ends, cursor\) <= time/);
+  assert.match(source, /array.get\(starts, scan\) < time_close and seen != 16/);
+  assert.match(source, /8 => openBackground\n    16 => color.orange/);
 });
 test('Pine output uses time/price coordinates, chart currency gate, and no personal data', () => {
   const input = trade(setup), before = structuredClone(input);
@@ -248,12 +270,12 @@ test('generated marker loop uses half-open candle bounds and independent high/lo
   const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
   assert.match(source, /barstate.isconfirmed and not na\(time_close\)/);
   assert.match(source, /while fillCursor < array.size\(fillTimes\) and array.get\(fillTimes, fillCursor\) < time_close/);
-  assert.match(source, /if time <= fillTime and \(side == "Buy" or side == "Sell"\)/);
+  assert.match(source, /if time <= fillTime and \(showMarkerBackground or showMarkerText\) and \(side == "Buy" or side == "Sell"\)/);
   assert.match(source, /int aboveCount = 0\n    int belowCount = 0/);
   assert.match(source, /bool above = side == "Sell"\n            int lane = above \? aboveCount : belowCount/);
   assert.match(source, /above \? high \+ gap \* \(1 \+ lane\) : low - gap \* \(1 \+ lane\)/);
   assert.match(source, /aboveCount \+= 1\n            else\n                belowCount \+= 1\n        fillCursor \+= 1/);
-  assert.match(source, /drawMarker\(time, markerPrice, array.get/);
+  assert.match(source, /drawMarker\(time, markerPrice, kind, above, hint/);
   assert.doesNotMatch(source, /bar_index|timeframe\.|Marker Vertical Offset/);
 });
 
@@ -270,6 +292,10 @@ test('generated candle boundaries include the open and exclude the close at each
     assert.equal(contains(open, close, close - 1), true);
     assert.equal(contains(open, close, close), false);
     assert.equal(contains(close, close + minutes * 60000, close), true);
+    const nextOpen = close + minutes * 60000;
+    const gapFill = close + 1;
+    assert.equal(contains(open, close, gapFill), false);
+    assert.equal(contains(nextOpen, nextOpen + minutes * 60000, gapFill), false);
   }
 });
 
@@ -280,8 +306,10 @@ test('execution point is independently rendered at exact coordinates and styles 
     assert.ok(source.includes('"' + input + '"'), input);
   }
   assert.match(source, /showExecutionPoint = input.bool\(true, "Show Execution Point"\)/);
-  assert.match(source, /if showExecutionPoint\n            label.new\(fillTime, str.tonumber\(priceText\), "".*, xloc = xloc.bar_time, yloc = yloc.price, style = label.style_circle.*size = size.tiny, tooltip = hint/);
-  assert.match(source, /if showMarkerBackground or showMarkerText\n            array.push\(fillTimes, fillTime\)/);
+  assert.match(source, /if time <= fillTime and showExecutionPoint\n            label.new\(time, array.get\(fillPrices, fillCursor\), "•", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = fillColor\(kind\), size = 8, tooltip = hint/);
+  assert.match(source, /array.push\(fillPrices, str.tonumber\(priceText\)\)/);
+  assert.match(source, /str.format_time\(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC"\)/);
+  assert.match(source, /if showExecutionPoint or showMarkerBackground or showMarkerText/);
   assert.match(source, /label.new\(barOpen, markerPrice, showMarkerText/);
   assert.match(source, /color.aqua, connectionWidth, connectionStroke/);
   assert.match(source, /averageColor, averageWidth, line.style_solid/);

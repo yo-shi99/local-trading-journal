@@ -23,21 +23,20 @@ function pineExportTimestamp(value, zone) {
   return wall - PINE_EXPORT_ZONES[zone] * 60000;
 }
 
-// Sweep the interval boundaries once. 4 means more than one distinct result.
+// Each segment records the active categories as bits: Win, Loss, BE, Open.
 function pineBackgroundSegments(intervals) {
   const boundaries = new Map();
   for (const { start, end, result } of intervals) {
-    for (const [time, delta] of [[start, 1], [end + 1, -1]]) {
+    for (const [time, delta] of [[start, 1], [result === 4 ? end : end + 1, -1]]) {
       if (!boundaries.has(time)) boundaries.set(time, []);
       boundaries.get(time).push([result, delta]);
     }
   }
-  const active = [0, 0, 0], segments = [];
+  const active = [0, 0, 0, 0], segments = [];
   let previous;
   for (const time of [...boundaries.keys()].sort((a, b) => a - b)) {
-    const results = active.flatMap((count, index) => count > 0 ? [index + 1] : []);
-    if (results.length && previous !== undefined) {
-      const code = results.length === 1 ? results[0] : 4;
+    const code = active.reduce((mask, count, index) => count > 0 ? mask | (1 << index) : mask, 0);
+    if (code && previous !== undefined) {
       const last = segments.at(-1);
       if (last && last[1] === previous && last[2] === code) last[1] = time;
       else segments.push([previous, time, code]);
@@ -123,7 +122,10 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
     });
     if (!markers.length) { exclude('描画できる約定日時・価格なし'); continue; }
     plan.trades++;
-    if (resolved.status === 'Open') plan.open++; else plan.closed++;
+    if (resolved.status === 'Open') {
+      plan.open++;
+      if (asOf > entryTime) spans.push({ start: entryTime, end: asOf, result: 4 });
+    } else plan.closed++;
     plan.markers.push(...markers);
     if (resolved.addEntryCount > 0 && holdingEnd !== null) {
       plan.averages.push(...pineAverageSegments(resolved.positionTimeline, zone, holdingEnd));
@@ -185,6 +187,8 @@ showBackground = input.bool(true, "Show Trade Background")
 winBackground = input.color(color.green, "Win Background Color")
 lossBackground = input.color(color.red, "Loss Background Color")
 beBackground = input.color(color.gray, "BE Background Color")
+showOpenBackground = input.bool(true, "Show Open Trade Background")
+openBackground = input.color(color.blue, "Open Background Color")
 opacity = input.int(94, "Background Transparency", minval = 0, maxval = 100)
 markerSize = input.string("Normal", "Marker Size", options = ["Small", "Normal", "Large"])
 markerSpacing = input.float(0.18, "Marker Candle Spacing", minval = 0.05, maxval = 2, step = 0.01, tooltip = "Fraction of the candle range used as padding. A minimum gap applies.")
@@ -206,6 +210,7 @@ var array<int> outcomes = array.new<int>()
 var int cursor = 0
 
 var array<int> fillTimes = array.new<int>()
+var array<float> fillPrices = array.new<float>()
 var array<string> fillKinds = array.new<string>()
 var array<string> fillSides = array.new<string>()
 var array<string> fillHints = array.new<string>()
@@ -228,13 +233,11 @@ readFills(string packed) =>
         string side = array.get(fields, 3)
         string direction = array.get(fields, 4)
         string hint = kind + " | " + direction + " | " + side + "\\n" + str.format_time(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC") + " UTC | Fill: " + priceText
-        if showExecutionPoint
-            label.new(fillTime, str.tonumber(priceText), "", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_circle, color = fillColor(kind), size = size.tiny, tooltip = hint)
-        if showMarkerBackground or showMarkerText
-            array.push(fillTimes, fillTime)
-            array.push(fillKinds, kind)
-            array.push(fillSides, side)
-            array.push(fillHints, hint)
+        array.push(fillTimes, fillTime)
+        array.push(fillPrices, str.tonumber(priceText))
+        array.push(fillKinds, kind)
+        array.push(fillSides, side)
+        array.push(fillHints, hint)
 
 drawMarker(int barOpen, float markerPrice, string kind, bool above, string hint) =>
     color ink = not showMarkerBackground ? chart.fg_color : kind == "Ad" or kind == "Ex" ? #171B23 : color.white
@@ -265,18 +268,22 @@ ${plan.averages.length ? '        if showAverage\n' + drawingCalls(plan.averages
         table.cell(warning, 0, 0, "Select a ${plan.base} USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)
 
 // Consume each event once on the confirmed candle whose interval contains it.
-if symbolOK and (showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
+if symbolOK and (showExecutionPoint or showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
     int aboveCount = 0
     int belowCount = 0
     float gap = math.max((high - low) * markerSpacing, math.max(syminfo.mintick * 3, math.abs(close) * 0.00025))
     while fillCursor < array.size(fillTimes) and array.get(fillTimes, fillCursor) < time_close
         int fillTime = array.get(fillTimes, fillCursor)
         string side = array.get(fillSides, fillCursor)
-        if time <= fillTime and (side == "Buy" or side == "Sell")
+        string kind = array.get(fillKinds, fillCursor)
+        string hint = array.get(fillHints, fillCursor)
+        if time <= fillTime and showExecutionPoint
+            label.new(time, array.get(fillPrices, fillCursor), "•", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = fillColor(kind), size = 8, tooltip = hint)
+        if time <= fillTime and (showMarkerBackground or showMarkerText) and (side == "Buy" or side == "Sell")
             bool above = side == "Sell"
             int lane = above ? aboveCount : belowCount
             float markerPrice = above ? high + gap * (1 + lane) : low - gap * (1 + lane)
-            drawMarker(time, markerPrice, array.get(fillKinds, fillCursor), above, array.get(fillHints, fillCursor))
+            drawMarker(time, markerPrice, kind, above, hint)
             if above
                 aboveCount += 1
             else
@@ -288,15 +295,19 @@ if symbolOK and showBackground and not na(time_close)
     while cursor < array.size(ends) and array.get(ends, cursor) <= time
         cursor += 1
     int scan = cursor
-    while scan < array.size(starts) and array.get(starts, scan) < time_close and seen != 4
-        int outcome = array.get(outcomes, scan)
-        seen := seen == 0 or seen == outcome ? outcome : 4
+    while scan < array.size(starts) and array.get(starts, scan) < time_close and seen != 16
+        int mask = array.get(outcomes, scan)
+        int outcome = showOpenBackground ? mask : mask % 8
+        if outcome != 0
+            bool single = outcome == 1 or outcome == 2 or outcome == 4 or outcome == 8
+            seen := single and (seen == 0 or seen == outcome) ? outcome : 16
         scan += 1
 color shade = switch seen
     1 => winBackground
     2 => lossBackground
-    3 => beBackground
-    4 => color.orange
+    4 => beBackground
+    8 => openBackground
+    16 => color.orange
     => na
 bgcolor(color.new(shade, opacity), title = "Trade holding period")
 `;
