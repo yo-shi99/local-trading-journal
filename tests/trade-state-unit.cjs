@@ -81,9 +81,9 @@ test('same-time last exit uses stored array order deterministically', () => {
   for (let i = 0; i < 5; i++) assert.equal(calc(events).lastExitPrice, 79000);
 });
 test('same-time exit before entry is invalid', () => { assert.equal(calc([exit(1), entry(1)]).isValid, false); });
-test('Entry after partial exit uses all entry fills for specified lifetime average', () => {
+test('Add Entry after partial exit uses remaining quantity while preserving historical fill average', () => {
   const s = calc([entry(.02, 80000), event('Partial TP', .01), event('Add Entry', .01, 77000)]);
-  near(s.averageEntryPrice, 79000); near(s.remainingQuantity, .02);
+  near(s.averageEntryPrice, 78500); near(s.averageEntryFillPrice, 79000); near(s.remainingQuantity, .02);
 });
 test('compensated realized PnL sum handles decimal cancellation', () => {
   const s = calc([entry(3), event('Partial TP', 1, 1, .1), event('Partial TP', 1, 1, .2), exit(1, -.3)]);

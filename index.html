@@ -19,7 +19,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.16.0</div>
+    <div class="logo-version" id="app-version">v1.17.0</div>
   </div>
   <nav class="nav">
     <button class="nav-btn active" id="nav-cal" onclick="switchView('calendar')">カレンダー</button>
@@ -43,6 +43,7 @@
       <button class="util-dropdown-item csv-ul-btn" onclick="document.getElementById('csv-import-input').click(); closeUtilDropdown()" title="Import trades from a CSV file">
         <span class="di-icon">&#8679;</span> Import CSV
       </button>
+      <button class="util-dropdown-item" onclick="closeUtilDropdown(); openPineExport()">TradingView Pine Export</button>
       <div class="util-dropdown-divider"></div>
       <button class="util-dropdown-item backup-btn" onclick="backupData(); closeUtilDropdown()" title="Download a backup of all your trades">
         <span class="di-icon">&#128190;</span> バックアップ
@@ -1005,6 +1006,31 @@
   <p id="screenshot-viewer-caption"></p>
   <img id="screenshot-full" alt="">
 </dialog>
+<dialog id="pine-export-dialog" aria-labelledby="pine-export-title">
+  <form method="dialog"><button type="submit" class="close-btn" aria-label="Exportを閉じる">×</button></form>
+  <h2 id="pine-export-title">TradingView Pine Export</h2>
+  <p>保存済み履歴のスナップショットです。取引を編集したら再生成してください。</p>
+  <div class="pine-export-fields" onchange="clearPineExport()">
+    <label>対象銘柄<select id="pine-export-symbol"></select></label>
+    <label>保存日時のタイムゾーン<select id="pine-export-zone">
+      <option value="">選択してください</option>
+      <option value="Asia/Tokyo">Asia/Tokyo（JST）</option>
+      <option value="UTC">UTC</option>
+    </select></label>
+    <label>開始日<input id="pine-export-start" type="date"></label>
+    <label>終了日<input id="pine-export-end" type="date"></label>
+  </div>
+  <p>期間をまたぐTradeは、期間外の約定も含めて出力します。</p>
+  <div class="pine-export-actions">
+    <button type="button" onclick="generatePineExport()">Pine Script生成</button>
+    <button type="button" id="pine-export-copy" onclick="copyPineExport()" disabled>コピー</button>
+    <button type="button" id="pine-export-download" onclick="downloadPineExport()" disabled>.pineをダウンロード</button>
+  </div>
+  <p id="pine-export-status" role="status"></p>
+  <pre id="pine-export-summary"></pre>
+  <label for="pine-export-source">Pine Script v6</label>
+  <textarea id="pine-export-source" rows="7" readonly spellcheck="false" wrap="off"></textarea>
+</dialog>
 <script src="js/db.js"></script>
 <script src="js/migration.js"></script>
 <script src="js/storage.js"></script>
@@ -1042,6 +1068,7 @@
 <script src="js/trade-mutations.js"></script>
 <script src="js/trade-period.js"></script>
 <script src="js/trade-detail.js"></script>
+<script src="js/pine-export.js"></script>
 <script src="js/pwa.js"></script>
 </body>
 </html>
