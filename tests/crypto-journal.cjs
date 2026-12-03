@@ -174,6 +174,57 @@ const fs = require('node:fs/promises');
       assert.deepEqual(await page.evaluate(data => parseJournalBackup(data).trades.map(t => t.symbol).sort(), raw), ['BTC', 'BTC/USDC']);
     });
 
+    await test('partial symbol search intersects exact ticker, date, direction and tag filters', async page => {
+      const result = await page.evaluate(async () => {
+        const fixtures = [
+          ['BTC', '22', 'Long', ['focus']], ['BTCUSDT', '22', 'Short', ['focus']],
+          ['BTCUSD', '23', 'Short', ['focus']], ['BTCUSDC', '22', 'Short', []],
+          ['WBTC', '22', 'Short', ['focus']], ['BCH', '22', 'Short', ['focus']],
+          ['ETH', '22', 'Long', []], ['WETH', '22', 'Long', []],
+          ['SOL', '22', 'Long', []], ['JITOSOL', '22', 'Long', []],
+        ];
+        for (const [symbol, day, direction, tags] of fixtures) {
+          const date = '2026-10-' + day;
+          await dbPut('trades', { id: symbol, symbol, date, tags, type: 'stock', side: direction.toLowerCase(),
+            cryptoJournal: { version: 1, direction, entryAt: date + 'T12:34:56', entryPrice: 100,
+              positionSize: 1, entryFee: 0, strategy: 'SFP' } });
+        }
+        await _initStorageCore();
+        const before = JSON.stringify(await dbSnapshot());
+        const search = document.getElementById('gf-srch');
+        search.value = ' bt ';
+        const freeText = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        const selected = {};
+        search.value = '';
+        for (const base of ['BTC', 'WBTC', 'ETH', 'WETH', 'SOL', 'JITOSOL']) {
+          gfSelectedTickers = ['crypto:' + base];
+          selected[base] = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        }
+        search.value = 'BTC';
+        gfSelectedTickers = ['crypto:BTC'];
+        const both = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        document.getElementById('gf-date').value = 'custom';
+        document.getElementById('gf-from').value = '2026-10-22';
+        document.getElementById('gf-to').value = '2026-10-22';
+        document.getElementById('gf-side').value = 'short';
+        gfSelectedTags = { include: ['focus'], exclude: [] };
+        const combined = applyGlobalFilter(load()).map(t => [t.symbol, t.cryptoJournal.strategy]);
+        const report = document.createElement('div');
+        renderReportTickerSymbols(load(), report);
+        const groups = Object.fromEntries([...report.querySelector('.report-table').tBodies[0].rows]
+          .map(row => [row.cells[0].textContent, Number(row.cells[3].textContent)]));
+        return { freeText, selected, both, combined, groups, unchanged: before === JSON.stringify(await dbSnapshot()) };
+      });
+      const btc = ['BTC', 'BTCUSD', 'BTCUSDC', 'BTCUSDT'];
+      assert.deepEqual(result.freeText, [...btc, 'WBTC']);
+      assert.deepEqual(result.selected, { BTC: btc, WBTC: ['WBTC'], ETH: ['ETH'], WETH: ['WETH'],
+        SOL: ['SOL'], JITOSOL: ['JITOSOL'] });
+      assert.deepEqual(result.both, btc);
+      assert.deepEqual(result.combined, [['BTCUSDT', 'SFP']]);
+      assert.deepEqual(result.groups, { BTC: 4, WBTC: 1, BCH: 1, ETH: 1, WETH: 1, SOL: 1, JITOSOL: 1 });
+      assert.equal(result.unchanged, true);
+    });
+
     await test('legacy editing keeps unknown fields and creates no crypto metadata', async page => {
       await page.evaluate(async () => {
         await save([{ id: 'legacy', date: todayStr(), symbol: 'OLD', type: 'stock', notes: 'old', customFutureField: { keep: true },

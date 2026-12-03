@@ -71,10 +71,17 @@ function tradeSymbolLabel(key, keys = []) {
 }
 
 function tradeSymbolMatchesSearch(trade, query) {
-  if (!isCryptoTrade(trade)) return String(trade.symbol ?? '').toUpperCase().includes(query);
-  const asset = cryptoBaseAsset(query);
-  return (asset !== null && cryptoBaseAsset(trade.symbol) === asset) ||
-    normalizeEnteredSymbol(trade.symbol) === normalizeEnteredSymbol(query);
+  const search = String(query ?? '').trim().toUpperCase();
+  const raw = String(trade.symbol ?? '').toUpperCase();
+  if (!isCryptoTrade(trade) || !search) return raw.includes(search);
+
+  const term = normalizeEnteredSymbol(search);
+  const symbol = normalizeEnteredSymbol(raw);
+  const base = cryptoBaseAsset(symbol);
+  const searchBase = cryptoBaseAsset(term);
+  const compact = value => value.replace(/([A-Z0-9])[/_-](?=[A-Z0-9])/g, '$1');
+  return symbol.includes(term) || compact(symbol).includes(compact(term)) ||
+    (base !== null && (base.includes(term) || base === searchBase));
 }
 
 // A zero amount does not imply the trader's qualitative BE classification.

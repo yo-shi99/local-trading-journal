@@ -177,8 +177,37 @@ test('symbol aliases are safely derived only for crypto and preserve distinct as
   assert.equal(call('tradeSymbolKey', { symbol: 'BTCUSDT', type: 'stock' }), 'BTCUSDT');
   assert.equal(call('tradeSymbolKey', { symbol: 'BTC', type: 'stock' }), 'BTC');
   assert.equal(call('tradeSymbolKey', trade([], { symbol: 'BTCUSDT' })), 'crypto:BTC');
-  assert.equal(call('tradeSymbolMatchesSearch', trade([], { symbol: 'WBTCUSDT' }), 'BTC'), false);
+  assert.equal(call('tradeSymbolMatchesSearch', trade([], { symbol: 'WBTCUSDT' }), 'BTC'), true);
   assert.equal(call('tradeSymbolMatchesSearch', trade([], { symbol: 'BTCUSDC' }), 'BTCUSDT'), true);
+});
+
+test('free text matches stored symbol fragments, base fragments and exact aliases', () => {
+  const symbols = ['BTC', 'BTCUSDT', 'BTCUSD', 'BTCUSDC', 'WBTC', 'BCH',
+    'ETH', 'ETHUSDT', 'WETH', 'SOL', 'SOLUSDT', 'JITOSOL', 'BINANCE:BTC/USDT.P'];
+  const matches = query => symbols.filter(symbol => call('tradeSymbolMatchesSearch', trade([], { symbol }), query));
+  const btc = ['BTC', 'BTCUSDT', 'BTCUSD', 'BTCUSDC', 'BINANCE:BTC/USDT.P'];
+  assert.deepEqual(matches('BT'), [...btc.slice(0, 4), 'WBTC', btc.at(-1)]);
+  assert.deepEqual(matches('BTC'), matches('BT'));
+  assert.deepEqual(matches(' btc / usdt '), btc);
+  assert.deepEqual(matches('BTCUSDT'), btc);
+  assert.deepEqual(matches('btc _ us'), btc.slice(1));
+  assert.deepEqual(matches('eth'), ['ETH', 'ETHUSDT', 'WETH']);
+  assert.deepEqual(matches('SOL'), ['SOL', 'SOLUSDT', 'JITOSOL']);
+  assert.deepEqual(matches('  '), symbols);
+  assert.deepEqual(matches('MISSING'), []);
+  assert.equal(call('tradeSymbolMatchesSearch', { symbol: 'BRK.B' }, ' rk '), true);
+  assert.equal(call('tradeSymbolMatchesSearch', { symbol: 'BTCUSDT' }, 'BTCUSD'), true);
+  assert.equal(call('tradeSymbolMatchesSearch', { symbol: 'BTCUSD' }, 'BTCUSDT'), false);
+});
+
+test('Pine remains an exact base filter even when free text would match wrapped assets', () => {
+  const samples = ['BTC', 'BTCUSDC', 'WBTCUSDT', 'BCH', 'ETH', 'WETH', 'SOL', 'JITOSOL']
+    .map(symbol => trade([setup[0]], { symbol }));
+  for (const [symbol, expected] of [['BTC', { BTC: 1, BTCUSDC: 1 }], ['ETH', { ETH: 1 }], ['SOL', { SOL: 1 }]]) {
+    const plan = call('buildPineExport', samples, { ...settings, symbol });
+    assert.deepEqual(plan.symbolCounts, expected);
+    assert.equal(plan.excluded['別銘柄'], samples.length - Object.keys(expected).length);
+  }
 });
 
 test('reproduces the 27 BTC plus one BTCUSDT export with breakdown and exact bounds', () => {
