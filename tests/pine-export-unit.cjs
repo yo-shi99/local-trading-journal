@@ -87,7 +87,7 @@ test('Pine shares the timeline for explicit and legacy baselines and stops at ex
   }
   const result = call('renderPineExport', call('buildPineExport', [pricedTrade(sequence, 'Long')], settings));
   assert.match(result, /showAverage = input.bool\(false/);
-  assert.match(result, /if showAverage\n\s+drawLines/);
+  assert.match(result, /if showConnection or showAverage\n\s+readLines/);
 });
 
 test('multiple additions without exits weight each fill and line limits include both features', () => {
@@ -270,20 +270,20 @@ test('generated marker loop uses half-open candle bounds and independent high/lo
   const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
   assert.match(source, /barstate.isconfirmed and not na\(time_close\)/);
   assert.match(source, /while fillCursor < array.size\(fillTimes\) and array.get\(fillTimes, fillCursor\) < time_close/);
-  assert.match(source, /if time <= fillTime and \(showMarkerBackground or showMarkerText\) and \(side == "Buy" or side == "Sell"\)/);
+  assert.match(source, /if not na\(barOpen\) and \(showMarkerBackground or showMarkerText\) and \(side == "Buy" or side == "Sell"\)/);
   assert.match(source, /int aboveCount = 0\n    int belowCount = 0/);
   assert.match(source, /bool above = side == "Sell"\n            int lane = above \? aboveCount : belowCount/);
   assert.match(source, /above \? high \+ gap \* \(1 \+ lane\) : low - gap \* \(1 \+ lane\)/);
   assert.match(source, /aboveCount \+= 1\n            else\n                belowCount \+= 1\n        fillCursor \+= 1/);
-  assert.match(source, /drawMarker\(time, markerPrice, kind, above, hint/);
+  assert.match(source, /drawMarker\(barOpen, markerPrice, kind, above, hint/);
   assert.doesNotMatch(source, /bar_index|timeframe\.|Marker Vertical Offset/);
 });
 
 test('generated candle boundaries include the open and exclude the close at each supported timeframe', () => {
   const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
-  const startTest = source.match(/if (time <= fillTime) and /)[1];
-  const endTest = source.match(/while fillCursor .* and array.get\(fillTimes, fillCursor\) (< time_close)/)[1];
-  const contains = new Function('time', 'time_close', 'fillTime', `return (${startTest}) && (fillTime ${endTest})`);
+  const startTest = source.match(/if (time <= stamp)\n/)[1];
+  const endTest = source.match(/while anchorCursor .* and array.get\(anchorTimes, anchorCursor\) (< time_close)/)[1];
+  const contains = new Function('time', 'time_close', 'stamp', `return (${startTest}) && (stamp ${endTest})`);
   const open = Date.UTC(2026, 11, 1, 4);
   for (const minutes of [5, 15, 30, 60, 240]) {
     const close = open + minutes * 60000;
@@ -306,14 +306,37 @@ test('execution point is independently rendered at exact coordinates and styles 
     assert.ok(source.includes('"' + input + '"'), input);
   }
   assert.match(source, /showExecutionPoint = input.bool\(true, "Show Execution Point"\)/);
-  assert.match(source, /if time <= fillTime and showExecutionPoint\n            label.new\(time, array.get\(fillPrices, fillCursor\), "•", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = fillColor\(kind\), size = 8, tooltip = hint/);
+  assert.match(source, /if not na\(barOpen\) and showExecutionPoint\n            label.new\(barOpen, array.get\(fillPrices, fillCursor\), "●", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = executionPointColor, size = executionPointSize, tooltip = hint/);
   assert.match(source, /array.push\(fillPrices, str.tonumber\(priceText\)\)/);
   assert.match(source, /str.format_time\(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC"\)/);
   assert.match(source, /if showExecutionPoint or showMarkerBackground or showMarkerText/);
   assert.match(source, /label.new\(barOpen, markerPrice, showMarkerText/);
-  assert.match(source, /color.aqua, connectionWidth, connectionStroke/);
-  assert.match(source, /averageColor, averageWidth, line.style_solid/);
+  assert.match(source, /input.int\(12, "Execution Point Size", minval = 6, maxval = 24\)/);
+  assert.match(source, /input.color\(color.white, "Execution Point Color"\)/);
+  assert.match(source, /color = average \? averageColor : color.aqua, width = average \? averageWidth : connectionWidth, style = average \? line.style_solid : connectionStroke/);
   assert.match(source, /input.int\(94, "Background Transparency"/);
+});
+
+test('connection and average endpoints share the same bar map as fills without changing their prices', () => {
+  const closed = pricedTrade(sequence, 'Long');
+  const open = pricedTrade(sequence.slice(0, -1), 'Long');
+  for (const t of [closed, open]) {
+    const p = call('buildPineExport', [t], settings);
+    const source = call('renderPineExport', p);
+    const anchors = [...source.matchAll(/readAnchors\("([^"]+)"/g)].flatMap(match => match[1].split(';').map(Number));
+    const lines = [...source.matchAll(/readLines\("([^"]+)"/g)].flatMap(match => match[1].split(';').map(row => row.split(',').map(Number)));
+    const expected = [...p.connections.map(row => [...row, 0]), ...p.averages.map(row => [...row, 1])].sort((a, b) => a[2] - b[2]);
+    assert.deepEqual(lines, expected);
+    assert.deepEqual(anchors, [...new Set([...p.markers.map(row => row[0]), ...expected.flatMap(row => [row[0], row[2]])])].sort((a, b) => a - b));
+    assert.match(source, /map.put\(barOpens, stamp, time\)/);
+    assert.match(source, /int barOpen = map.get\(barOpens, fillTime\)/);
+    assert.match(source, /int x1 = map.get\(barOpens, array.get\(lineStarts, lineCursor\)\)/);
+    assert.match(source, /int x2 = map.get\(barOpens, array.get\(lineEnds, lineCursor\)\)/);
+    assert.match(source, /if not na\(x1\) and not na\(x2\)\n.*\n\s+line.new\(x1, array.get\(lineStartPrices, lineCursor\), x2, array.get\(lineEndPrices, lineCursor\)/);
+    assert.match(source, /if showConnection or showAverage\n\s+readLines/);
+    if (t === closed) assert.deepEqual(lines.filter(row => row[0] === row[2]).map(row => [row[1], row[3]]), [[100, 115], [115, 122.5]]);
+    else assert.equal(lines.at(-1)[2], settings.asOf);
+  }
 });
 
 test('all 250 fills retained at the two-label worst-case limit; 251 fills rejected', () => {

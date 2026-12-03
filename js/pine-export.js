@@ -177,8 +177,14 @@ function renderPineExport(plan) {
   if (!plan.trades) throw new Error('出力対象のTradeがありません。');
   const calls = (functionName, rows, indent = '        ') => pineRows(rows)
     .map(chunk => indent + functionName + '(' + chunk + ')').join('\n');
-  const drawingCalls = (rows, styling) => pineRows(rows)
-    .map(chunk => '            drawLines(' + chunk + ', ' + styling + ')').join('\n');
+  const lineRows = [
+    ...plan.connections.map(row => [...row, 0]),
+    ...plan.averages.map(row => [...row, 1]),
+  ].sort((a, b) => a[2] - b[2]);
+  const times = [...new Set([
+    ...plan.markers.map(row => row[0]),
+    ...lineRows.flatMap(row => [row[0], row[2]]),
+  ])].sort((a, b) => a - b);
   const source = `//@version=6
 indicator("Local Trading Journal — ${plan.base}", overlay = true, max_labels_count = 500, max_lines_count = 500)
 
@@ -195,6 +201,8 @@ markerSpacing = input.float(0.18, "Marker Candle Spacing", minval = 0.05, maxval
 showMarkerBackground = input.bool(true, "Show Marker Background")
 showMarkerText = input.bool(true, "Show Marker Text")
 showExecutionPoint = input.bool(true, "Show Execution Point")
+executionPointSize = input.int(12, "Execution Point Size", minval = 6, maxval = 24)
+executionPointColor = input.color(color.white, "Execution Point Color")
 showConnection = input.bool(false, "Show Trade Connection")
 connectionWidth = input.int(1, "Connection Line Width", minval = 1, maxval = 5)
 connectionStyle = input.string("Dashed", "Connection Line Style", options = ["Solid", "Dashed", "Dotted"])
@@ -215,6 +223,20 @@ var array<string> fillKinds = array.new<string>()
 var array<string> fillSides = array.new<string>()
 var array<string> fillHints = array.new<string>()
 var int fillCursor = 0
+
+var array<int> anchorTimes = array.new<int>()
+var map<int, int> barOpens = map.new<int, int>()
+var int anchorCursor = 0
+var array<int> lineStarts = array.new<int>()
+var array<int> lineEnds = array.new<int>()
+var array<float> lineStartPrices = array.new<float>()
+var array<float> lineEndPrices = array.new<float>()
+var array<bool> lineIsAverage = array.new<bool>()
+var int lineCursor = 0
+
+readAnchors(string packed) =>
+    for value in str.split(packed, ";")
+        array.push(anchorTimes, int(str.tonumber(value)))
 
 fillColor(string kind) =>
     switch kind
@@ -244,10 +266,16 @@ drawMarker(int barOpen, float markerPrice, string kind, bool above, string hint)
     string badgeStyle = not showMarkerBackground ? label.style_none : not showMarkerText ? label.style_circle : above ? label.style_label_down : label.style_label_up
     label.new(barOpen, markerPrice, showMarkerText ? kind : "", xloc = xloc.bar_time, yloc = yloc.price, style = badgeStyle, color = fillColor(kind), textcolor = ink, size = markerTextSize, tooltip = hint)
 
-drawLines(string packed, color stroke, int width, string strokeStyle) =>
+readLines(string packed) =>
     for row in str.split(packed, ";")
         fields = str.split(row, ",")
-        line.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), int(str.tonumber(array.get(fields, 2))), str.tonumber(array.get(fields, 3)), xloc = xloc.bar_time, color = stroke, width = width, style = strokeStyle)
+        bool average = array.get(fields, 4) == "1"
+        if average ? showAverage : showConnection
+            array.push(lineStarts, int(str.tonumber(array.get(fields, 0))))
+            array.push(lineStartPrices, str.tonumber(array.get(fields, 1)))
+            array.push(lineEnds, int(str.tonumber(array.get(fields, 2))))
+            array.push(lineEndPrices, str.tonumber(array.get(fields, 3)))
+            array.push(lineIsAverage, average)
 
 readBackground(string packed) =>
     for row in str.split(packed, ";")
@@ -258,17 +286,23 @@ readBackground(string packed) =>
 
 if barstate.isfirst
     if symbolOK
+        if showExecutionPoint or showMarkerBackground or showMarkerText or showConnection or showAverage
+${calls('readAnchors', times.map(value => [value]), '            ')}
         if showExecutionPoint or showMarkerBackground or showMarkerText
 ${calls('readFills', plan.markers, '            ')}
 ${calls('readBackground', plan.backgrounds)}
-${plan.connections.length ? '        if showConnection\n' + drawingCalls(plan.connections, 'color.aqua, connectionWidth, connectionStroke') : ''}
-${plan.averages.length ? '        if showAverage\n' + drawingCalls(plan.averages, 'averageColor, averageWidth, line.style_solid') : ''}
+${lineRows.length ? '        if showConnection or showAverage\n' + calls('readLines', lineRows, '            ') : ''}
     else
         var table warning = table.new(position.top_right, 1, 1)
         table.cell(warning, 0, 0, "Select a ${plan.base} USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)
 
-// Consume each event once on the confirmed candle whose interval contains it.
-if symbolOK and (showExecutionPoint or showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
+// Resolve each requested timestamp once, using the same confirmed candle for every drawing.
+if symbolOK and barstate.isconfirmed and not na(time_close)
+    while anchorCursor < array.size(anchorTimes) and array.get(anchorTimes, anchorCursor) < time_close
+        int stamp = array.get(anchorTimes, anchorCursor)
+        if time <= stamp
+            map.put(barOpens, stamp, time)
+        anchorCursor += 1
     int aboveCount = 0
     int belowCount = 0
     float gap = math.max((high - low) * markerSpacing, math.max(syminfo.mintick * 3, math.abs(close) * 0.00025))
@@ -277,18 +311,27 @@ if symbolOK and (showExecutionPoint or showMarkerBackground or showMarkerText) a
         string side = array.get(fillSides, fillCursor)
         string kind = array.get(fillKinds, fillCursor)
         string hint = array.get(fillHints, fillCursor)
-        if time <= fillTime and showExecutionPoint
-            label.new(time, array.get(fillPrices, fillCursor), "•", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = fillColor(kind), size = 8, tooltip = hint)
-        if time <= fillTime and (showMarkerBackground or showMarkerText) and (side == "Buy" or side == "Sell")
+        int barOpen = map.get(barOpens, fillTime)
+        if not na(barOpen) and showExecutionPoint
+            label.new(barOpen, array.get(fillPrices, fillCursor), "●", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = executionPointColor, size = executionPointSize, tooltip = hint)
+        if not na(barOpen) and (showMarkerBackground or showMarkerText) and (side == "Buy" or side == "Sell")
             bool above = side == "Sell"
             int lane = above ? aboveCount : belowCount
             float markerPrice = above ? high + gap * (1 + lane) : low - gap * (1 + lane)
-            drawMarker(time, markerPrice, kind, above, hint)
+            drawMarker(barOpen, markerPrice, kind, above, hint)
             if above
                 aboveCount += 1
             else
                 belowCount += 1
         fillCursor += 1
+
+    while lineCursor < array.size(lineEnds) and array.get(lineEnds, lineCursor) < time_close
+        int x1 = map.get(barOpens, array.get(lineStarts, lineCursor))
+        int x2 = map.get(barOpens, array.get(lineEnds, lineCursor))
+        if not na(x1) and not na(x2)
+            bool average = array.get(lineIsAverage, lineCursor)
+            line.new(x1, array.get(lineStartPrices, lineCursor), x2, array.get(lineEndPrices, lineCursor), xloc = xloc.bar_time, color = average ? averageColor : color.aqua, width = average ? averageWidth : connectionWidth, style = average ? line.style_solid : connectionStroke)
+        lineCursor += 1
 
 int seen = 0
 if symbolOK and showBackground and not na(time_close)
