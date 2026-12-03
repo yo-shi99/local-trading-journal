@@ -142,7 +142,7 @@ function importCSVTrades(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = e => {
+  reader.onload = async e => {
     const lines = e.target.result.split(/\r?\n/).filter(l => l.trim());
     if (!lines.length) { alert('CSV file is empty.'); event.target.value = ''; return; }
 
@@ -228,9 +228,8 @@ function importCSVTrades(event) {
       return t;
     });
 
-    const existing    = load();
-    const merged      = [...existing, ...newTrades];
-    save(merged);
+    try { await appendNewTrades(newTrades); }
+    catch (error) { console.error('[TJ] CSV save failed:', error); event.target.value = ''; return; }
     renderStats();
     renderCalendar();
     if (state.view === 'trades') renderTrades();

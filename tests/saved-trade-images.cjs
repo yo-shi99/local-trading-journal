@@ -180,14 +180,161 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       assert.equal(await section(page).getByRole('button', { name: '画像を追加' }).isDisabled(), true);
       assert.equal(await section(page).locator('[data-saved-shot-add-category]').isDisabled(), true);
       assert.equal(await section(page).locator('.screenshot-tile').count(), 0);
-      await page.evaluate(async () => {
-        const latest = await dbGet('trades', 'target');
-        latest.notes = 'concurrent save';
-        await dbPut('trades', latest);
-        resumeCompression();
-      });
+      await page.evaluate(() => editTradeEntry('fields'));
+      await page.locator('#crypto-review').fill('concurrent save');
+      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await page.waitForFunction(() => !tradeEditorHistoryClosing && load()[0].cryptoJournal.review === 'concurrent save');
+      await page.evaluate(() => resumeCompression());
       await waitStatus(page, '画像を追加しました');
-      assert.equal((await snapshot(page)).records[0].notes, 'concurrent save');
+      const target = (await snapshot(page)).records[0];
+      assert.equal(target.cryptoJournal.review, 'concurrent save');
+      assert.deepEqual(target.screenshots.map(image => image.name), ['first.png']);
+    });
+
+    async function holdCompression(page) {
+      await page.evaluate(() => {
+        const original = compressScreenshot;
+        compressScreenshot = async file => {
+          await new Promise(resolve => window.resumeCompression = resolve);
+          return original(file);
+        };
+      });
+      await addFiles(page, await file(page, 'concurrent.png'));
+      await page.waitForFunction(() => typeof resumeCompression === 'function');
+    }
+
+    await test('Trade draft refuses stale screenshots when image wins, then saves after reopening', async page => {
+      await seed(page, { legacy: true });
+      await holdCompression(page);
+      await page.evaluate(() => editTradeEntry('fields'));
+      await page.locator('#crypto-review').fill('first draft');
+      await page.evaluate(() => resumeCompression());
+      await page.waitForFunction(() => load()[0].screenshots.length === 2);
+      const before = await snapshot(page);
+      const rejected = page.waitForEvent('dialog', { predicate: dialog => dialog.message().includes('別操作') });
+      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await rejected;
+      assert.deepEqual(await snapshot(page), before);
+      await page.evaluate(() => cancelForm());
+      await page.waitForFunction(() => !tradeEditorHistoryClosing);
+      await page.evaluate(() => editTradeEntry('fields'));
+      await page.locator('#crypto-review').fill('retry');
+      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await page.waitForFunction(() => load()[0].cryptoJournal.review === 'retry');
+      const after = await snapshot(page);
+      assert.deepEqual(after.records[0].screenshots, before.records[0].screenshots);
+      assert.deepEqual(after.records[0].events, before.records[0].events);
+      assert.deepEqual(after.states, before.states);
+    });
+
+    await test('Event edit and Update Import commit before image; stale revisions cannot overwrite either', async page => {
+      await seed(page, { legacy: true });
+      await holdCompression(page);
+      const raw = '更新種別: Add Entry\n日時: 2026-11-12 10:00\n価格: 64000\n数量: .05\n手数料: .1';
+      await page.evaluate(async raw => {
+        const trade = load()[0];
+        const event = trade.events[0];
+        await mutateTradeHistory(trade.id, event.id, { event: { ...event, reason: 'edited', fee: .3 } }, updateImportRevision(trade));
+        const current = load()[0], preview = previewUpdateImport(current, raw);
+        await commitUpdateImport({ tradeId: current.id, rawText: raw, expectedRevision: preview.revision });
+        window.tradeBeforeImage = load()[0];
+        resumeCompression();
+      }, raw);
+      await waitStatus(page, '画像を追加しました');
+      const result = await page.evaluate(async raw => {
+        const current = load()[0], before = tradeBeforeImage, event = current.events[0];
+        const staleEvent = await mutateTradeHistory(current.id, event.id, { event: { ...event, fee: 9 } }, updateImportRevision(before))
+          .then(() => false, () => true);
+        const staleImport = await commitUpdateImport({ tradeId: current.id,
+          rawText: raw.replace('64000', '63000'), expectedRevision: updateImportRevision(before) }).then(() => false, () => true);
+        return { staleEvent, staleImport, events: (await dbGet('trades', current.id)).events, expected: before.events };
+      }, raw);
+      assert.equal(result.staleEvent, true); assert.equal(result.staleImport, true);
+      assert.deepEqual(result.events, result.expected);
+      assert.deepEqual((await snapshot(page)).records[0].screenshots.map(image => image.name), ['legacy.webp', 'concurrent.png']);
+    });
+
+    await test('deleting the target during compression never resurrects it or changes another trade', async page => {
+      await seed(page, { legacy: true, other: true });
+      const other = (await snapshot(page)).records.find(t => t.id === 'other');
+      await holdCompression(page);
+      await page.evaluate(async () => { await deleteTrade('target'); resumeCompression(); });
+      await page.waitForFunction(() => !savedScreenshotBusy.has('target'));
+      assert.deepEqual((await snapshot(page)).records, [other]);
+      assert.equal(await page.evaluate(() => activeTradeDetailId), null);
+    });
+
+    await test('moving to another Trade and deleting it after an intervening image commit preserves target', async page => {
+      await seed(page, { legacy: true, other: true });
+      const other = (await snapshot(page)).records.find(t => t.id === 'other');
+      await holdCompression(page);
+      await page.evaluate(() => openTradeDetail('other'));
+      assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
+      await page.evaluate(() => {
+        const open = _openTjDb;
+        _openTjDb = async () => {
+          _openTjDb = open;
+          await new Promise(resolve => window.resumeDelete = resolve);
+          return open();
+        };
+        window.otherDelete = deleteTrade('other');
+      });
+      await page.waitForFunction(() => typeof resumeDelete === 'function');
+      await page.evaluate(() => resumeCompression());
+      await page.waitForFunction(() => !savedScreenshotBusy.has('target'));
+      assert.deepEqual((await snapshot(page)).records.find(t => t.id === 'other'), other);
+      assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
+      assert.doesNotMatch(await section(page).innerText(), /concurrent.png/);
+      await page.evaluate(async () => { resumeDelete(); await otherDelete; });
+      const records = (await snapshot(page)).records;
+      assert.deepEqual(records.map(t => t.id), ['target']);
+      assert.deepEqual(records[0].screenshots.map(i => i.name), ['legacy.webp', 'concurrent.png']);
+    });
+
+    await test('moving after compression while image save waits preserves the active Trade', async page => {
+      await seed(page, { legacy: true, other: true });
+      const before = await snapshot(page);
+      const selected = await file(page, 'saving.png');
+      await page.evaluate(() => {
+        const open = _openTjDb;
+        _openTjDb = async () => {
+          _openTjDb = open;
+          await new Promise(resolve => window.resumeImageSave = resolve);
+          return open();
+        };
+      });
+      await addFiles(page, selected);
+      await page.waitForFunction(() => typeof resumeImageSave === 'function');
+      await page.evaluate(() => { openTradeDetail('other'); resumeImageSave(); });
+      await page.waitForFunction(() => !savedScreenshotBusy.has('target'));
+      assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
+      assert.doesNotMatch(await section(page).innerText(), /saving.png/);
+      const after = await snapshot(page);
+      assert.deepEqual(after.records.find(t => t.id === 'other'), before.records.find(t => t.id === 'other'));
+      assert.deepEqual(after.states, before.states);
+      assert.deepEqual(after.records.find(t => t.id === 'target').screenshots.map(i => i.name), ['legacy.webp', 'saving.png']);
+    });
+
+    await test('batch trade additions preserve an image written after the cached snapshot', async page => {
+      await seed(page, { legacy: true });
+      await holdCompression(page);
+      await page.evaluate(() => {
+        const open = _openTjDb;
+        _openTjDb = async () => {
+          _openTjDb = open;
+          await new Promise(resolve => window.resumeBatch = resolve);
+          return open();
+        };
+        window.batch = appendNewTrades([{ id: 'imported', symbol: 'ETH', type: 'stock', side: 'long',
+          date: '2026-11-11', entryPrice: 1, exitPrice: 2, quantity: 1 }]);
+      });
+      await page.waitForFunction(() => typeof resumeBatch === 'function');
+      await page.evaluate(() => resumeCompression());
+      await waitStatus(page, '画像を追加しました');
+      await page.evaluate(async () => { resumeBatch(); await batch; });
+      const records = (await snapshot(page)).records;
+      assert.equal(records.length, 2);
+      assert.deepEqual(records.find(t => t.id === 'target').screenshots.map(i => i.name), ['legacy.webp', 'concurrent.png']);
     });
 
     await test('invalid batch and aborted save preserve stored images and trade', async page => {

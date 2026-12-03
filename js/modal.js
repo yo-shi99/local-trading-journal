@@ -1227,9 +1227,12 @@ async function saveTrade() {
   completeTradeEditorNavigation(trade.id, !previousId);
 }
 
-function deleteTrade(id) {
+async function deleteTrade(id) {
   if (!confirm('Delete this trade?')) return;
-  save(load().filter(t => t.id !== id));
+  try { await dbDelete('trades', id); }
+  catch (error) { console.error('[TJ] Trade delete failed:', error); return; }
+  _trades = load().filter(t => t.id !== id);
+  if (activeTradeDetailId === id) closeTradeDetail();
   if (typeof cleanupStrategiesForDeletedTrade === 'function') {
     cleanupStrategiesForDeletedTrade(id);
   }

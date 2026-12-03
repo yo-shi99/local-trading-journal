@@ -34,6 +34,19 @@ function save(trades)   {
   return dbReplaceAll('trades', trades).catch(console.error);
 }
 
+// Insert only new trades. Rewriting the cached list can overwrite concurrent edits.
+async function appendNewTrades(trades) {
+  const db = await _openTjDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('trades', 'readwrite');
+    _tjWriteComplete(tx, resolve, reject);
+    const store = tx.objectStore('trades');
+    try { for (const trade of trades) store.add(trade); }
+    catch (error) { tx.abort(); }
+  });
+  _trades = [...load(), ...trades];
+}
+
 // ── Rules ─────────────────────────────────────────────────────────────
 function loadRules()        { return _rules; }
 function saveRules(rules)   {
