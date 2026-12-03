@@ -197,3 +197,15 @@ body.detail-editing #day-summary, body.detail-editing #trade-list, body.detail-e
 }
 #event-edit-save { background:var(--accent);color:white; }
 #event-edit-save:disabled { opacity:.45;cursor:default; }
+
+.saved-shot-picker { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 10px 0; }
+.saved-shot-picker button[data-saved-shot-add] { margin: 0; }
+.saved-shot-picker label, .saved-shot-actions label { display: grid; gap: 4px; font-size: 13px; }
+.saved-shot-picker select, .saved-shot-actions select {
+  min-height: 44px; max-width: 100%; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+}
+.saved-shot-actions { display: grid; gap: 4px; }
+.saved-shot-actions button[data-saved-shot-delete] { width: auto; justify-self: end; color: var(--red); }
+[data-saved-shot-status] { overflow-wrap: anywhere; }
+[data-saved-shot-status]:empty { display: none; }

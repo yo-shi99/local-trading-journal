@@ -21,7 +21,7 @@ function renderTradeDetail() {
     ${tradeStateAndEventsHtml(t)}
     ${!hasResolvedTradeState(t)?resolvedTradeSummaryHtml(t):''}
     ${t.historyMode==='summary'?'<button data-detail-action="summary">Final Summaryを編集</button>':''}
-    ${exitUpdateDetailsHtml(t)}${screenshotsHtml(t)}
+    ${exitUpdateDetailsHtml(t)}${screenshotsHtml(t, true)}
     <section><h3>ChatGPT取引テキスト</h3><p>新しい更新を追加します。既存履歴の修正には各eventの「編集」を使ってください。</p><button data-detail-action="append">更新を追加 / Unified Import</button></section>
     <div id="event-editor-host"></div></div></article>`;
   root.onclick=async e=>{

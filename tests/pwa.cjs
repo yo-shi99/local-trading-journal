@@ -221,6 +221,23 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     assert.ok((await page.evaluate(() => caches.keys())).includes(updatedCache));
     console.log('PASS update waits while editor is open; closing clients activates new version, removes only own old cache, keeps IndexedDB');
 
+    // The newly activated worker must serve the saved-image manager and all its assets offline.
+    const preManagement = await page.evaluate(async () => (await screenshotsForBackup(await dbSnapshot())).trades);
+    await context.setOffline(true);
+    await page.evaluate(() => openTradeDetail(load().find(t => t.symbol === 'ETH').id));
+    const manager = page.locator('[data-saved-shots]');
+    await manager.locator('[data-saved-shot-add-category]').selectOption('Other');
+    await manager.locator('[data-saved-shot-input]').setInputFiles({ name: 'post-update.png', mimeType: 'image/png', buffer: image });
+    await manager.getByText('画像を追加しました。', { exact: true }).waitFor();
+    await manager.getByLabel('post-update.pngのカテゴリ').selectOption('Update');
+    await manager.getByText('カテゴリを変更しました。', { exact: true }).waitFor();
+    await manager.getByRole('button', { name: 'post-update.pngを削除' }).click();
+    await manager.getByText('画像を削除しました。', { exact: true }).waitFor();
+    await page.reload(); await page.waitForFunction(() => load().length === 2);
+    assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup(await dbSnapshot())).trades), preManagement);
+    await context.setOffline(false);
+    console.log('PASS activated cache supports add, recategorize and delete offline; prior trade/image bytes persist');
+
     revision = version + '-test-failed'; failInstall = true;
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
