@@ -103,12 +103,22 @@ function resetScreenshotDraft(trade) {
   if (save && !cryptoSaving) save.disabled = false;
   renderScreenshotDraft();
 }
-function screenshotTiles(images, tradeId) {
+function savedScreenshotCategoryOptions(category) {
+  return (category === undefined ? '<option value="" disabled selected>未分類</option>' : '') +
+    SCREENSHOT_CATEGORIES.map(value => `<option value="${value}" ${value === category ? 'selected' : ''}>${value}</option>`).join('');
+}
+
+const savedScreenshotBusy = new Set();
+function screenshotTiles(images, tradeId, manage = false) {
+  const disabled = savedScreenshotBusy.has(tradeId) ? 'disabled' : '';
   return images.map(image => `<figure class="screenshot-tile">
     <button type="button" class="screenshot-open" data-shot-id="${escHtml(image.id)}" ${tradeId ? `data-shot-trade="${escHtml(tradeId)}"` : ''} aria-label="${escHtml(image.name)}を拡大">
       <img src="${screenshotSource(image)}" alt="${escHtml(image.name)}" loading="lazy"></button>
-    <figcaption>${escHtml(image.name)}${image.category ? ' · ' + escHtml(image.category) : ''}<br>${screenshotBytes(image.size)}</figcaption>
-    ${tradeId ? '' : `<button type="button" class="screenshot-remove" data-shot-remove="${escHtml(image.id)}">この画像を削除</button>`}
+    <figcaption>${escHtml(image.name)}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}</figcaption>
+    ${manage ? `<div class="saved-shot-actions">
+      <label>カテゴリ<select data-saved-shot-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}のカテゴリ" ${disabled}>${savedScreenshotCategoryOptions(image.category)}</select></label>
+      <button type="button" data-saved-shot-delete="${escHtml(image.id)}" aria-label="${escHtml(image.name)}を削除" ${disabled}>削除</button>
+    </div>` : tradeId ? '' : `<button type="button" class="screenshot-remove" data-shot-remove="${escHtml(image.id)}">この画像を削除</button>`}
   </figure>`).join('');
 }
 function renderScreenshotDraft() {
@@ -118,17 +128,93 @@ function renderScreenshotDraft() {
   const total = screenshotDraft.reduce((sum, image) => sum + image.size, 0);
   document.getElementById('screenshot-total').textContent = `${screenshotDraft.length}枚・画像本体合計 ${screenshotBytes(total)}`;
 }
-function screenshotsHtml(trade) {
+function screenshotsHtml(trade, manage = false, category = 'Other', status = '') {
   const images = trade.screenshots || [];
-  if (!images.length) return '';
+  if (!manage && !images.length) return '';
   const total = images.reduce((sum, image) => sum + image.size, 0);
-  const groups = [ ['Entry / 未分類', images.filter(image => image.category === undefined || image.category === 'Entry')],
-    ['Update', images.filter(image => image.category === 'Update')], ['Exit', images.filter(image => image.category === 'Exit')],
-    ['Other', images.filter(image => image.category === 'Other')] ];
-  return `<section class="trade-screenshots" aria-label="添付画像"><strong>スクリーンショット ${images.length}枚・合計 ${screenshotBytes(total)}</strong>
-    ${groups.filter(([, items]) => items.length).map(([label, items]) => `<h4>${label}</h4><div class="screenshot-grid">${screenshotTiles(items, trade.id)}</div>`).join('')}
-    <p class="crypto-hint">タップで拡大。画像の追加・削除はトレードの編集画面で行えます。</p></section>`;
+  const groups = [...SCREENSHOT_CATEGORIES, undefined].map(category =>
+    [category ?? '未分類', images.filter(image => image.category === category)]);
+  const busy = savedScreenshotBusy.has(trade.id);
+  const disabled = busy ? 'disabled' : '';
+  return `<section class="trade-screenshots" aria-label="添付画像" ${manage ? `data-saved-shots="${escHtml(trade.id)}"` : ''}>
+    <strong>スクリーンショット ${images.length}枚・合計 ${screenshotBytes(total)}</strong>
+    ${manage ? `<div class="saved-shot-picker">
+      <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
+      <button type="button" data-saved-shot-add ${disabled}>画像を追加</button>
+      <input type="file" data-saved-shot-input accept="image/*" multiple hidden ${disabled}>
+    </div><p data-saved-shot-status role="status">${escHtml(status || (busy ? '画像を処理しています…' : ''))}</p>` : ''}
+    ${groups.filter(([, items]) => items.length).map(([label, items]) => `<h4>${label}</h4><div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
+    ${!manage ? '<p class="crypto-hint">タップで拡大。画像はTrade詳細で管理できます。</p>' : ''}</section>`;
 }
+
+// Patch the latest trade atomically. Stored image bytes and all non-image fields stay intact.
+async function mutateSavedScreenshots(tradeId, update) {
+  const db = await _openTjDb();
+  const saved = await new Promise((resolve, reject) => {
+    const tx = db.transaction('trades', 'readwrite');
+    let result;
+    _tjWriteComplete(tx, () => resolve(result), reject);
+    const store = tx.objectStore('trades');
+    const request = store.get(tradeId);
+    request.onsuccess = () => {
+      try {
+        if (!request.result) throw new Error('トレードが見つかりません。');
+        result = { ...request.result, screenshots: update(request.result.screenshots || []) };
+      } catch (error) { reject(error); return; }
+      try { store.put(result); } catch (error) { tx.abort(); reject(error); }
+    };
+  });
+  _trades = load().map(trade => trade.id === tradeId ? saved : trade);
+  return saved;
+}
+
+function savedScreenshotManagerIsActive(section) {
+  return section && section.dataset.savedShots === activeTradeDetailId &&
+    !eventEditBusy && !eventEditDraft && !hasTradeEditorNavigation();
+}
+
+async function runSavedScreenshotOperation(section, update, message) {
+  const id = section.dataset.savedShots;
+  if (!savedScreenshotManagerIsActive(section) || savedScreenshotBusy.has(id)) return;
+  const category = section.querySelector('[data-saved-shot-add-category]').value;
+  const controls = 'select, [data-saved-shot-add], [data-saved-shot-delete], [data-saved-shot-input]';
+  savedScreenshotBusy.add(id);
+  for (const control of section.querySelectorAll(controls)) control.disabled = true;
+  section.querySelector('[data-saved-shot-status]').textContent = '画像を処理しています…';
+  let saved, status;
+  try {
+    saved = await update(id, category);
+    status = message;
+  } catch (error) {
+    status = '画像を更新できませんでした。' + (error.message || '');
+  } finally {
+    savedScreenshotBusy.delete(id);
+    const current = document.querySelector('[data-saved-shots]');
+    if (current?.dataset.savedShots === id) {
+      if (saved) current.outerHTML = screenshotsHtml(saved, true, category, status);
+      else {
+        for (const control of current.querySelectorAll(controls)) control.disabled = false;
+        current.querySelector('[data-saved-shot-status]').textContent = status;
+      }
+    }
+  }
+}
+
+function updateSavedScreenshot(section, id, category) {
+  const images = load().find(trade => trade.id === section.dataset.savedShots)?.screenshots;
+  const image = images?.find(image => image.id === id);
+  if (!image) return;
+  if (category === undefined && !confirm(`「${image.name}」を削除しますか？`)) return;
+  return runSavedScreenshotOperation(section, tradeId => mutateSavedScreenshots(tradeId, current => {
+    const index = current.findIndex(image => image.id === id);
+    if (index === -1) throw new Error('対象の画像が見つかりません。');
+    const next = [...current];
+    if (category === undefined) next.splice(index, 1);
+    else next[index] = { ...current[index], category };
+    return next;
+  }), category === undefined ? '画像を削除しました。' : 'カテゴリを変更しました。');
+}
+
 function readScreenshotBlob(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -213,7 +299,39 @@ function initScreenshotUI() {
   });
   const input = document.getElementById('screenshot-input');
   input.addEventListener('change', () => { const files = Array.from(input.files); input.value = ''; addScreenshotFiles(files); });
+  document.addEventListener('change', event => {
+    const control = event.target;
+    const section = control.closest('[data-saved-shots]');
+    if (!section) return;
+    if (control.matches('[data-saved-shot-input]')) {
+      const files = Array.from(control.files);
+      control.value = '';
+      if (!files.length) return;
+      runSavedScreenshotOperation(section, async (id, category) => {
+        const additions = [];
+        for (const file of files) additions.push({ ...await compressScreenshot(file), category });
+        validateScreenshots(additions);
+        return mutateSavedScreenshots(id, images => {
+          const existingIds = new Set(images.map(image => image.id));
+          if (additions.some(image => existingIds.has(image.id))) throw new Error('添付画像のIDが重複しています。');
+          return [...images, ...additions];
+        });
+      }, '画像を追加しました。');
+    } else if (control.matches('[data-saved-shot-category]')) {
+      const category = control.value, id = control.dataset.savedShotCategory;
+      const saved = load().find(trade => trade.id === section.dataset.savedShots)?.screenshots?.find(image => image.id === id);
+      if (!saved) return;
+      control.value = saved.category ?? '';
+      if (SCREENSHOT_CATEGORIES.includes(category) && category !== saved.category) updateSavedScreenshot(section, id, category);
+    }
+  });
   document.addEventListener('click', event => {
+    const section = event.target.closest('[data-saved-shots]');
+    if (savedScreenshotManagerIsActive(section) && !savedScreenshotBusy.has(section.dataset.savedShots)) {
+      if (event.target.closest('[data-saved-shot-add]')) section.querySelector('[data-saved-shot-input]').click();
+      const deletion = event.target.closest('[data-saved-shot-delete]');
+      if (deletion) updateSavedScreenshot(section, deletion.dataset.savedShotDelete);
+    }
     const remove = event.target.closest('[data-shot-remove]');
     if (remove) {
       if (screenshotsBusy) return;

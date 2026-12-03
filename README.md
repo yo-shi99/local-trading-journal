@@ -301,6 +301,12 @@ The server:
 
 ---
 
+## 保存済みTradeの画像管理
+
+Trade詳細の「スクリーンショット」で、追加カテゴリを選び「画像を追加」から1枚または複数枚を選択できます。各画像のカテゴリ欄で分類を変更し、「削除」で対象を確認して削除します。サムネイルを押すと拡大できます。既存のカテゴリなし画像は「未分類」と表示され、分類を選ぶまで保存値は変わりません。
+
+画像操作は対象Tradeに即時保存されます。画像はローカルのIndexedDBに保管され、オフラインでも操作でき、バックアップv10に含まれます。
+
 ## Data & Privacy
 
 All trade data lives in your browser's **IndexedDB** (`trading-journal-db`). Nothing is transmitted anywhere.

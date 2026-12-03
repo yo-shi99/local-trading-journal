@@ -591,7 +591,7 @@ function _hideBulkMsg() {
 
 // ─── SAVE ───
 
-function saveBulkTrades() {
+async function saveBulkTrades() {
   // Clear previous highlights
   document.querySelectorAll('.bulk-row.bulk-row-err').forEach(tr => tr.classList.remove('bulk-row-err'));
   document.querySelectorAll('.bulk-cell-err').forEach(td => td.classList.remove('bulk-cell-err'));
@@ -720,9 +720,13 @@ function saveBulkTrades() {
     }
   }
 
-  save([...load(), ...newTrades]);
-  // Persist detected strategies after the trade-save call (cache is in
-  // sync immediately; the IDB write fires in the background).
+  const button = document.querySelector('.bulk-save-btn');
+  if (button.disabled) return;
+  button.disabled = true;
+  try { await appendNewTrades(newTrades); }
+  catch (error) { console.error('[TJ] Bulk save failed:', error); return; }
+  finally { button.disabled = false; }
+  // Attach strategies only after their trades have committed.
   if (typeof saveOptionStrategy === 'function') {
     for (const s of strategiesToSave) saveOptionStrategy(s);
   }
