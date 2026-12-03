@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const c=vm.createContext({structuredClone,document:{getElementById:()=>({addEventListener(){}})}});for(const f of ['crypto-journal','trade-events','trade-state','calc','analysis-import','update-import-parser','exit-update','trade-mutations'])vm.runInContext(fs.readFileSync(__dirname+'/../js/'+f+'.js','utf8'),c);
+const c=vm.createContext({structuredClone,document:{getElementById:()=>({addEventListener(){}})}});for(const f of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','analysis-import','update-import-parser','exit-update','trade-mutations'])vm.runInContext(fs.readFileSync(__dirname+'/../js/'+f+'.js','utf8'),c);
 const run=(expr,data={})=>{Object.assign(c,data);return JSON.parse(JSON.stringify(vm.runInContext(expr,c)));};let count=0;function test(n,f){f();count++;console.log('PASS',n);}
 const base={id:'t',symbol:'BTC',date:'2026-10-26',cryptoJournal:{version:1,direction:'Short',entryAt:'2026-10-26T10:00',entryPrice:80000,positionSize:.01,exitAt:'2026-10-27T12:00',realizedPnl:0,result:'Win'}};
 const event=(type='Final Exit',p=-1.349)=>({id:'exit',type,datetime:'2026-10-27T12:00',price:79000,quantity:.01,realizedPnl:p,reason:'reason',memo:'memo',rawText:'original'});

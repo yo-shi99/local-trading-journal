@@ -2,7 +2,9 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const full = `銘柄: BTC
+const full = `更新種別: New Entry
+手数料: 0
+銘柄: BTC
 方向: Short
 エントリー日時: 2026/10/22 10:30
 決済日時: 2026-10-23T11:45
@@ -99,7 +101,7 @@ TPO / Market Profile: Poor Lowあり
       assert.deepEqual(await page.evaluate(() => load()[0]), record);
     });
     await test('partial, shuffled, mixed Japanese/English aliases and unknown fields remain savable', async page => {
-      const text = `FR：+0.02%\nHeatmap: 薄いBid\nLong/Short: ロング\n**Symbol**: ETH\nStrategy: Pullback\nEntry Price: $2,500.5\nQty: 0.1 ETH\n未知の指標: 保持する <img src=x onerror=alert(1)>\nReview: 手動で補完`;
+      const text = `更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-22 10:30\nFR：+0.02%\nHeatmap: 薄いBid\nLong/Short: ロング\n**Symbol**: ETH\nStrategy: Pullback\nEntry Price: $2,500.5\nQty: 0.1 ETH\n未知の指標: 保持する <img src=x onerror=alert(1)>\nReview: 手動で補完`;
       await apply(page, text);
       assert.equal(await page.locator('input[name=crypto-asset][value=ETH]').isChecked(), true);
       assert.equal(await page.locator('input[name=crypto-direction][value=Long]').isChecked(), true);
@@ -125,28 +127,28 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await page.locator('#crypto-size').inputValue(), '1');
       assert.equal(await page.locator('#crypto-flow-cvd').inputValue(), '元のメモ');
       assert.equal(await page.locator('#crypto-exit-at').inputValue(), '');
-      assert.ok((await page.locator('#analysis-status').innerText()).includes('形式を確認'));
-      await apply(page, 'SL: 95\nSL: 90\n売買方向: 売り');
+      assert.ok((await page.locator('#update-import-status').innerText()).includes('必須項目'));
+      await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Short\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 100\nSize: 1\nSL: 95\nSL: 90');
       assert.equal(await page.locator('#crypto-sl').inputValue(), '90');
       assert.ok((await page.locator('#analysis-status').innerText()).includes('重複'));
       await save(page);
     });
     await test('Cancel discards the draft; reopened New Entry supports reviewed manual correction', async page => {
-      await apply(page, 'Entry: 100\nSize: 1');
-      await apply(page, 'Entry: 200\nCVD: 下落');
+      await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 100\nSize: 1');
+      await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
       assert.equal(await page.locator('#crypto-entry-price').inputValue(), '200');
       await page.locator('#update-import-cancel').click();
       assert.equal(await page.evaluate(() => load().length), 0);
       assert.equal(await page.locator('#update-import-text').inputValue(), '');
       await page.locator('.header-add-btn').click();
-      await apply(page, 'Entry: 200\nSize: 1\nCVD: 下落');
+      await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
       await page.locator('#crypto-entry-price').fill('105');
       await page.locator('#update-import-analyse').click(); await save(page);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.entryPrice), 105);
-      assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), 'Entry: 200\nSize: 1\nCVD: 下落');
+      assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
     });
     await test('paste waits for explicit analysis locally; unknown strategy/symbol and zero PnL survive', async page => {
-      const text = '銘柄: XRP\n売買方向: Short\nEntry: 0.5\nSize: 100\nPnL: 0\n結果: Win\n戦略: 独自の反転\nOrder Book Heatmap: 下のBidが薄い';
+      const text = '更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-22 10:30\n銘柄: XRP\n売買方向: Short\nEntry: 0.5\nSize: 100\nPnL: 0\n結果: Win\n戦略: 独自の反転\nOrder Book Heatmap: 下のBidが薄い';
       await page.locator('#update-import-text').evaluate((element, text) => {
         const data = new DataTransfer(); data.setData('text/plain', text);
         element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
@@ -164,7 +166,7 @@ TPO / Market Profile: Poor Lowあり
     });
     await test('unknown-only text is retained; missing metadata in existing records remains compatible', async page => {
       await page.locator('#crypto-entry-price').fill('10'); await page.locator('#crypto-size').fill('1');
-      const text = '不明指標: メモ\n続きの文章'; await apply(page, text); await save(page);
+      const text = '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 10\nSize: 1\n不明指標: メモ\n続きの文章'; await apply(page, text); await save(page);
       await page.evaluate(async () => { const t = structuredClone(load()[0]); delete t.cryptoJournal.analysisText; await dbPut('trades', t); });
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(() => (openTradeDetail(load()[0].id), editTradeEntry('fields'))); await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');

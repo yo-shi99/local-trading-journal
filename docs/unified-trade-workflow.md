@@ -19,17 +19,7 @@
 
 ### Final Summary
 
-```text
-更新種別: Final Summary
-
-決済日時: 2026-10-29 12:00:00
-Exit価格: 82000
-実現損益: 25.5 USDT
-結果: Win
-Exit理由: 目標到達
-メモ: 途中の追加・部分利確履歴は省略
-振り返り: 計画通り
-```
+貼り付け用の[正式テンプレート](chatgpt-format.md#final-summary)を使用します。
 
 必須は日時、有限の実現損益（0可）、結果（Win/Loss/BE）。Exit価格は省略/空欄可、指定時は正数。数量は不要で、指定されても原文に保持するだけ。既知項目の別名、秒付き日時、単位付き金額、未知項目保持は既存Updateパーサーと共通。
 
@@ -62,7 +52,7 @@ SummaryはClosed、残数量0。総Entry数量、平均建値、実際の決済�
 - Full Historyの各Exit eventの実現損益は、そのeventの日付へ計上。nullは未記録、0は有効。PnLの符号は変更しない。
 - Summaryの最終実現損益は、Summaryの決済日へ1回だけ計上する。
 - カード・Trade State・詳細サマリー・日次/週次/月次・カレンダー・統計・レポートは同じ結果を参照する。
-- Net P&LにはOpenの確定済み部分損益も含める。events/SummaryのWin/Loss判定はClosed時のみ。Avg Win/Loss・Profit Factorも新方式ではClosed取引の金額が対象。既存の結果ラベルと金額の独立性を保持する。
+- Net P&LにはOpenの確定済み部分損益も含める。勝敗はClosedかつ決済損益が確定した取引のみ判定する。Avg Win/Loss・Profit Factorも同じ基準で集計する。既存の結果ラベルと金額の独立性を保持する。
 - Total Tradesは従来どおり登録された有効取引の件数（Open含む）。Invalidは別件数表示。
 - Full Historyの結果はFinal Exitの明示的な結果があればそれを使用し、なければ確定損益の符号から判定。Summaryは必須入力された結果。Legacyは従来判定。
 - Summaryの数量履歴・リスクは推測しないため、数量に依存する割合やRは不明表示とする。

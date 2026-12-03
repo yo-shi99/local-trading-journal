@@ -1,6 +1,6 @@
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const ctx = vm.createContext({ structuredClone });
-for (const name of ['crypto-journal','trade-events','trade-state','calc','analysis-import','update-import-parser']) vm.runInContext(fs.readFileSync(__dirname+'/../js/'+name+'.js','utf8'), ctx);
+for (const name of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','analysis-import','update-import-parser']) vm.runInContext(fs.readFileSync(__dirname+'/../js/'+name+'.js','utf8'), ctx);
 let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('PASS',name); };
 const run = (expression, data={}) => { Object.assign(ctx,data); return JSON.parse(JSON.stringify(vm.runInContext(expression,ctx))); };

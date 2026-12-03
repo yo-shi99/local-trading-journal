@@ -1,8 +1,8 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const ctx = vm.createContext({ structuredClone });
-for (const file of ['crypto-journal', 'trade-events', 'trade-state', 'calc', 'update-import-parser']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', file + '.js'), 'utf8'), ctx);
+for (const file of ['crypto-journal', 'trade-events', 'trade-state', 'calc', 'trade-import-format','update-import-parser']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', file + '.js'), 'utf8'), ctx);
 const base = { id: 'test', symbol: 'BTC', type: 'stock', cryptoJournal: { version: 1, direction: 'Short', entryAt: '2026-10-26T16:00', entryPrice: 80000, positionSize: .01, exitAt: '', realizedPnl: null } };
-const text = (type = 'Partial TP', quantity = '.005', pnl = '7.05 USDT', datetime = '2026-10-27 10:15') => `更新種別: ${type}\n日時: ${datetime}\n価格: 78800\n数量: ${quantity} BTC\n実現損益: ${pnl}\n理由: 第一利確\nメモ: 第1TP到達`;
+const text = (type = 'Partial TP', quantity = '.005', pnl = '7.05 USDT', datetime = '2026-10-27 10:15') => `更新種別: ${type}\n日時: ${datetime}\n価格: 78800\n数量: ${quantity} BTC\n実現損益: ${pnl}\n手数料: 0\n理由: 第一利確\nメモ: 第1TP到達`;
 function parse(raw) { ctx.raw = raw; return vm.runInContext('parseUpdateImportText(raw)', ctx); }
 function preview(trade, raw) { ctx.trade = trade; ctx.raw = raw; return vm.runInContext('previewUpdateImport(trade, raw)', ctx); }
 let passed = 0;
@@ -25,6 +25,7 @@ const actual = `更新種別: Final Exit
 Exit価格: 80339.3
 決済数量: 0.01 BTC
 実現損益: -3.1737 USDT
+手数料: 0
 結果: Loss
 Exit理由: SL到達
 SLトリガー価格: 80313
@@ -35,7 +36,7 @@ test('required real Final Exit example, seconds, unknown values, review, result 
   const p = preview(base, actual);
   assert.equal(p.errors.length, 0); assert.equal(p.event.datetime, '2026-10-26T17:41:04');
   assert.equal(p.event.price, 80339.3); assert.equal(p.event.quantity, .01); assert.equal(p.event.realizedPnl, -3.1737);
-  assert.equal(p.event.reason, 'SL到達'); assert.ok(p.exitUpdate.review.includes('80,313')); assert.equal(p.exitUpdate.result, 'Loss');
+  assert.equal(p.event.reason, 'SL到達'); assert.ok(p.exitUpdate.review.includes('80,313')); assert.equal(p.exitUpdate.result, undefined); assert.equal(p.fields.result, 'Loss');
   assert.equal(p.after.status, 'Closed'); assert.equal(p.unknown.length, 2); assert.equal(p.event.rawText, actual);
 });
 test('Add Entry / Partial TP / Partial SL / Final Exit chain gives average 79500 and +9', () => {
@@ -52,10 +53,10 @@ test('Add Entry / Partial TP / Partial SL / Final Exit chain gives average 79500
   }
 });
 for (const pnl of ['', 'null', '0', '-3.1737', '+7.05']) test('Pnl ' + (pnl || 'blank'), () => {
-  const p = preview(base, text('Partial SL', '.005', pnl)); assert.equal(p.errors.length, 0);
+  const p = preview(base, text('Partial SL', '.005', pnl)); assert.equal(p.errors.length, ['', 'null'].includes(pnl) ? 1 : 0);
   assert.equal(p.event.realizedPnl, pnl === '' || pnl === 'null' ? null : Number(pnl));
 });
-test('missing PnL is null', () => { assert.equal(parse(text().replace(/実現損益:.*\n/, '')).event.realizedPnl, null); });
+test('missing PnL is null and rejected for new events', () => { const p = parse(text().replace(/実現損益:.*\n/, '')); assert.equal(p.event.realizedPnl, null); assert.ok(p.errors.some(error => error.includes('実現損益'))); });
 for (const type of ['Entry', 'Partial TP / Final Exit', 'たぶん利確']) test('ambiguous type rejected: ' + type, () => assert.ok(parse(text(type)).errors.length));
 for (const [label, key] of [['日時', 'datetime'], ['価格', 'price'], ['数量', 'quantity']]) test('missing ' + key, () => {
   const raw = text().split('\n').filter(line => !line.startsWith(label + ':')).join('\n'), p = parse(raw);
@@ -64,7 +65,7 @@ for (const [label, key] of [['日時', 'datetime'], ['価格', 'price'], ['数�
 for (const value of ['0', '-1', '0.005〜0.01', '0.01%', '不明']) test('invalid quantity ' + value, () => assert.ok(parse(text('Partial TP', value)).errors.length));
 for (const date of ['2026-02-30 10:15', '2026-10-27 10:15:60', '2026-10-27T10:15:04Z']) test('invalid/ambiguous date ' + date, () => assert.ok(parse(text('Partial TP', '.005', '0', date)).errors.length));
 test('shuffled fields and full-width colon with multiline memo', () => {
-  const raw = 'Qty：0.005 BTC\nコメント：複数行\n続き\n更新種別：部分利確\nExit価格：78,800 USDT\n決済日時：2026/10/27 10:15:01';
+  const raw = 'Qty：0.005 BTC\nコメント：複数行\n続き\n更新種別：部分利確\nExit価格：78,800 USDT\n決済日時：2026/10/27 10:15:01\n実現損益：0\n手数料：0';
   const p = parse(raw); assert.equal(p.errors.length, 0); assert.equal(p.event.memo, '複数行\n続き'); assert.equal(p.event.price, 78800); assert.equal(p.event.datetime, '2026-10-27T10:15:01');
 });
 test('memo and review retained independently for Final Exit', () => {

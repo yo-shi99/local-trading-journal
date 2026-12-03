@@ -26,20 +26,27 @@ function renderCalendar() {
   // build date → pnl/count map using sell-leg dates (FIFO realized P&L)
   const map = {};
   const monthPrefix = `${yr}-${String(mo + 1).padStart(2,'0')}`;
-  let monthlyPnl = 0, monthlyRisk = 0;
+  let monthlyPnl = 0, monthlyRisk = 0, monthlyHasPnl = false;
+  const incompleteDates = new Set();
+  const getDay = date => (map[date] ||= { pnl: 0, risk: 0, fullCount: 0, partialCount: 0, hasPnl: false });
   for (const t of trades) {
     const realizations = getRealizationsByDate(t);
     const riskByDate = getRiskByDate(t);
     // The final close date is independent of earlier partial realization dates.
     const resolved=getResolvedTradeState(t),closedDate=resolved.isValid&&resolved.status==='Closed'?resolved.lastExitDatetime?.split('T')[0]:null;
-    if(closedDate&&!Object.hasOwn(realizations,closedDate))realizations[closedDate]=0;
+    for (const date of getIncompleteTradePnlDates(t, resolved)) {
+      incompleteDates.add(date);
+      getDay(date);
+    }
+    if (closedDate && !Object.hasOwn(realizations, closedDate)) getDay(closedDate).fullCount++;
     for (const [date, pnl] of Object.entries(realizations)) {
-      if (!map[date]) map[date] = { pnl: 0, risk: 0, fullCount: 0, partialCount: 0 };
+      getDay(date).hasPnl = true;
       map[date].pnl  += pnl;
       map[date].risk += riskByDate[date] || 0;
       if (date === closedDate) map[date].fullCount   += 1;
       else             map[date].partialCount += 1;
       if (date.startsWith(monthPrefix)) {
+        monthlyHasPnl = true;
         monthlyPnl  += pnl;
         monthlyRisk += riskByDate[date] || 0;
       }
@@ -61,8 +68,9 @@ function renderCalendar() {
 
   const pnlEl  = document.getElementById('monthly-pnl');
   const pnlAbs = journalAmount(monthlyPnl, trades);
-  const monthlyPct = monthlyRisk > 0 ? (monthlyPnl / monthlyRisk) * 100 : null;
-  pnlEl.innerHTML = (monthlyPnl < 0 ? '-$' : '$') + pnlAbs +
+  const monthlyIncomplete = [...incompleteDates].some(date => date.startsWith(monthPrefix));
+  const monthlyPct = !monthlyIncomplete && monthlyRisk > 0 ? (monthlyPnl / monthlyRisk) * 100 : null;
+  pnlEl.innerHTML = monthlyIncomplete && !monthlyHasPnl ? '未確定' : (monthlyPnl < 0 ? '-$' : '$') + pnlAbs + (monthlyIncomplete ? '（登録済み分）' : '') +
     (monthlyPct !== null ? ` <span class="monthly-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(monthlyPct)}</span>` : '');
   pnlEl.className   = 'monthly-pnl ' + (monthlyPnl > 0 ? 'pos' : monthlyPnl < 0 ? 'neg' : 'neu');
 
@@ -84,14 +92,15 @@ function renderCalendar() {
     const isToday   = today.getFullYear() === yr && today.getMonth() === mo && today.getDate() === d;
     let cls = 'day-cell';
     if (isToday)     cls += ' is-today';
-    if (info)        cls += info.pnl >= 0 ? ' win-day' : ' loss-day';
+    const incomplete = incompleteDates.has(ds);
+    if (info && !incomplete) cls += info.pnl >= 0 ? ' win-day' : ' loss-day';
     else if (takenInfo) cls += ' open-day';
 
     const numHtml   = `<div class="day-num">${d}</div>`;
-    const dayPct    = info && info.risk > 0 ? (info.pnl / info.risk) * 100 : null;
+    const dayPct    = info && !incomplete && info.risk > 0 ? (info.pnl / info.risk) * 100 : null;
     const pnlHtml   = info ? `
       <div class="day-pnl ${info.pnl >= 0 ? 'pos' : 'neg'}">
-        ${info.pnl < 0 ? '-$' : '$'}${journalAmount(info.pnl, trades)}
+        ${incomplete && !info.hasPnl ? '未確定' : (info.pnl < 0 ? '-$' : '$') + journalAmount(info.pnl, trades) + (incomplete ? '（登録済み分）' : '')}
         ${dayPct !== null ? `<span class="day-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(dayPct)}</span>` : ''}
       </div>
       ${info.fullCount    ? `<div class="day-count">${info.fullCount} close trade${info.fullCount !== 1 ? 's' : ''}</div>` : ''}
@@ -145,10 +154,15 @@ function renderWeeklySummary() {
     // Aggregate realized P&L by sell date within this week (month-only)
     let pnl = 0, risk = 0;
     const dayPnl = {};
+    const incomplete = new Set();
     const tradeIds = new Set();
     for (const t of trades) {
       const realizations = getRealizationsByDate(t);
       const riskByDate = getRiskByDate(t);
+      for (const date of getIncompleteTradePnlDates(t)) if (date >= clampedStart && date <= clampedEnd) {
+        incomplete.add(date);
+        tradeIds.add(t.id);
+      }
       for (const [date, dp] of Object.entries(realizations)) {
         if (date >= clampedStart && date <= clampedEnd) {
           pnl  += dp;
@@ -159,27 +173,27 @@ function renderWeeklySummary() {
       }
     }
     const tradeCount = tradeIds.size;
-    const winDays    = Object.values(dayPnl).filter(p => p > 0).length;
-    const lossDays   = Object.values(dayPnl).filter(p => p < 0).length;
+    const winDays    = Object.entries(dayPnl).filter(([date, p]) => !incomplete.has(date) && p > 0).length;
+    const lossDays   = Object.entries(dayPnl).filter(([date, p]) => !incomplete.has(date) && p < 0).length;
 
-    weeks.push({ startIso, endIso, tradeCount, pnl, risk, winDays, lossDays });
+    weeks.push({ startIso, endIso, tradeCount, pnl, risk, winDays, lossDays, incomplete: incomplete.size > 0, hasPnl: Object.keys(dayPnl).length > 0 });
     dayOffset += 7;
   }
 
   document.getElementById('weekly-summary').innerHTML = weeks.map((w, i) => {
     const pnlCls  = w.pnl > 0 ? 'pos' : w.pnl < 0 ? 'neg' : 'neu';
-    const pnlStr  = (w.pnl < 0 ? '-$' : '$') + journalAmount(w.pnl, trades);
+    const pnlStr  = w.incomplete && !w.hasPnl ? '未確定' : (w.pnl < 0 ? '-$' : '$') + journalAmount(w.pnl, trades) + (w.incomplete ? '（登録済み分）' : '');
     const fmtDate = iso => {
       const [y, m, d] = iso.split('-');
       return new Date(+y, +m - 1, +d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     };
-    const boxCls = w.tradeCount ? (w.pnl >= 0 ? 'week-win' : 'week-loss') : '';
+    const boxCls = w.tradeCount && !w.incomplete ? (w.pnl >= 0 ? 'week-win' : 'week-loss') : '';
 
     return `<div class="week-box ${boxCls}" onclick="openWeek('${w.startIso}','${w.endIso}')">
       <div class="week-label">Week ${i + 1}</div>
       <div class="week-dates">${fmtDate(w.startIso)} – ${fmtDate(w.endIso)}</div>
       ${w.tradeCount ? `
-        <div class="week-pnl ${pnlCls}">${pnlStr}${w.risk > 0 ? `<span class="week-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct((w.pnl / w.risk) * 100)}</span>` : ''}</div>
+        <div class="week-pnl ${pnlCls}">${pnlStr}${!w.incomplete && w.risk > 0 ? `<span class="week-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct((w.pnl / w.risk) * 100)}</span>` : ''}</div>
         <div class="week-meta">${w.tradeCount} trade${w.tradeCount !== 1 ? 's' : ''} &bull; ${w.winDays}W ${w.lossDays}L</div>
       ` : `<div class="week-empty">No trades</div>`}
     </div>`;

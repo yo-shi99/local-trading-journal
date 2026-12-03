@@ -56,7 +56,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     console.log('PASS manifest recognized, icons, start_url, scope, actual SW activation at Pages subpath');
 
     await page.locator('.header-add-btn').click();
-    const analysis = '銘柄: BTC\nエントリー日時: 2026-10-22 10:00:18\n方向: Long\nエントリー価格: 65000\nポジションサイズ: 0.01\n戦略: SFP\nCVD: 上昇';
+    const analysis = '更新種別: New Entry\n手数料: 0\n銘柄: BTC\nエントリー日時: 2026-10-22 10:00:18\n方向: Long\nエントリー価格: 65000\nポジションサイズ: 0.01\n戦略: SFP\nCVD: 上昇';
     await page.waitForSelector('#update-import-text', { state: 'visible' });
     await page.locator('#update-import-text').evaluate((el, text) => {
       const data = new DataTransfer(); data.setData('text/plain', text);
@@ -84,7 +84,9 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     const initialState = await page.evaluate(() => getTradeState(load()[0]));
     assert.equal(initialState.remainingQuantity, 0.01);
     const version = JSON.parse(await fs.readFile(path.join(root, 'version.json'))).version;
-    const cacheName = `ltj-static:${prefix}:${version}`;
+    const cacheVersion = (await fs.readFile(path.join(root, 'sw.js'), 'utf8')).match(/const CACHE_VERSION = '([^']+)';/)[1];
+    assert.ok(cacheVersion.startsWith(version));
+    const cacheName = `ltj-static:${prefix}:${cacheVersion}`;
     const cachedUrls = await page.evaluate(async name => (await (await caches.open(name)).keys()).map(r => r.url), cacheName);
     assert.ok(cachedUrls.length > 40);
     assert.ok(cachedUrls.every(url => url.startsWith(base) && !/blob:|data:|api\/|pwa-test/.test(url)));
@@ -104,7 +106,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     await page.locator('#nav-trades').click(); assert.ok((await page.locator('#trades-body').innerText()).includes('BTC'));
     await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id);
     await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
-    const updateText = '更新種別: Partial TP\n日時: 2026-10-22 12:00:04\n価格: 66000\n数量: 0.001 BTC\n実現損益: 0 USDT\n理由: offline update';
+    const updateText = '更新種別: Partial TP\n日時: 2026-10-22 12:00:04\n価格: 66000\n数量: 0.001 BTC\n実現損益: 0 USDT\n手数料: 0\n理由: offline update';
     await page.setInputFiles('#update-import-input', { name: 'offline-update.png', mimeType: 'image/png', buffer: image });
     await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
     await page.locator('#update-import-text').fill(updateText);
@@ -127,7 +129,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     console.log('PASS offline reload, trade list, edit, persisted screenshot thumbnail and enlargement');
 
     await page.locator('.header-add-btn').click();
-    await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nEntry: 2500\nSize: 0.1\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
+    await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nエントリー日時: 2026-10-22 09:00\nEntry: 2500\nSize: 0.1\n手数料: 0\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
     await page.locator('#update-import-analyse').click();
     await page.setInputFiles('#screenshot-input', { name: 'offline.png', mimeType: 'image/png', buffer: image });
     await page.waitForFunction(() => !screenshotsBusy && screenshotDraft.length === 1);

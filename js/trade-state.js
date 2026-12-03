@@ -45,7 +45,7 @@ function calculateEventTradeState(events) {
       exits.push(event);
       if (event.type === 'Partial TP') state.partialTpCount++;
       if (event.type === 'Partial SL') state.partialSlCount++;
-      if (event.realizedPnl === null) state.missingRealizedPnlCount++;
+      if (event.realizedPnl == null) state.missingRealizedPnlCount++;
       else { profits.push(event.realizedPnl); state.realizedPnlEventCount++; }
       state.lastExitDatetime = event.datetime;
       state.lastExitPrice = event.price;
@@ -136,7 +136,7 @@ function getTradeState(trade) {
     totalEntryQuantity, averageEntryPrice: crypto ? crypto.entryPrice : summary.avgEntry ??
       (Number.isFinite(legacyEntryPrice) ? legacyEntryPrice : null),
     closedQuantity: totalEntryQuantity - remainingQuantity, remainingQuantity,
-    rawRemainingQuantity: remainingQuantity, realizedPnl: getPnl(trade),
+    rawRemainingQuantity: remainingQuantity, realizedPnl: crypto ? (cryptoRealizationDate(trade) ? crypto.realizedPnl : 0) : getPnl(trade),
     status: remainingQuantity > 0 ? 'Open' : 'Closed',
     lastExitDatetime: crypto ? crypto.exitAt || null : summary.exitTime ?? trade.exitAt ?? trade.date ?? null,
     lastExitPrice: crypto ? null : sells.length ? Number(sells[sells.length - 1].price) :
@@ -179,22 +179,36 @@ function getResolvedTradeState(trade) {
     totalEntryQuantity: null, averageEntryPrice: null, closedQuantity: null, remainingQuantity: null,
     realizedPnl: null, lastExitDatetime: null, lastExitPrice: null, result: '', epsilon: 0 }; }
   const s = resolveTradeFinancials(trade,getTradeState(trade));
-  const result = s.isValid && s.status === 'Closed' && Number.isFinite(s.realizedPnl)
+  const result = s.isValid && s.status === 'Closed' && !hasIncompleteTradePnl(s) && Number.isFinite(s.realizedPnl)
     ? s.realizedPnl > 0 ? 'Win' : s.realizedPnl < 0 ? 'Loss' : 'BE' : '';
   return { ...s, historyMode: s.source === 'summary' ? 'summary' : s.source === 'events' ? 'full' : 'legacy', result };
 }
+function hasIncompleteTradePnl(state) {
+  return state.pnlCoverage === 'partial' || state.pnlCoverage === 'none';
+}
+
+function tradePnlDisplay(state, amount, format) {
+  if (state.pnlCoverage === 'none') return '未確定';
+  if (amount == null) return '—';
+  return format(amount) + (state.pnlCoverage === 'partial' ? '（登録済み分）' : '');
+}
+
+function getIncompleteTradePnlDates(trade, state = getResolvedTradeState(trade)) {
+  if (!state.isValid || !hasIncompleteTradePnl(state)) return [];
+  if (state.source === 'legacy') return [state.lastExitDatetime.split('T')[0]];
+  return trade.events.filter(event => ['Partial TP', 'Partial SL', 'Final Exit'].includes(event.type))
+    .map(event => event.datetime.split('T')[0]);
+}
+
 function getResolvedRealizations(trade) {
   const s = getResolvedTradeState(trade);
   if (!s.isValid) return {};
   if (s.source === 'summary') return { [s.lastExitDatetime.split('T')[0]]: s.realizedPnl };
-  const dates = {};
-  for (const event of trade.events || []) {
-    if (['Partial TP', 'Partial SL', 'Final Exit'].includes(event.type) && event.realizedPnl !== null) {
-      const date = event.datetime.split('T')[0];
-      (dates[date] ||= []).push(s.accountingBasis==='net'?getEventFinancials(event).netRealizedPnl:event.realizedPnl);
-    }
-  }
-  return Object.fromEntries(Object.entries(dates).map(([date, values]) => [date, eventStateSum(values)]));
+  const gross = getGrossRealizationsByDate(trade, s);
+  if (s.accountingBasis !== 'net') return gross;
+  const fees = getFeeRealizationsByDate(trade, s);
+  return Object.fromEntries([...new Set([...Object.keys(gross), ...Object.keys(fees).filter(date => fees[date] !== 0)])]
+    .map(date => [date, (gross[date] ?? 0) - (fees[date] ?? 0)]));
 }
 function getTradeEntryDatetime(trade) {
   const explicit = Array.isArray(trade.events) ? trade.events.filter(e=>e.type==='Entry').slice().sort((a,b)=>a.datetime.localeCompare(b.datetime))[0] : null;
@@ -213,50 +227,102 @@ function getTradeActivityDates(trade) {
 function getEventFinancials(event) {
   const exit = ['Partial TP','Partial SL','Final Exit'].includes(event?.type);
   const gross = exit && Number.isFinite(event.realizedPnl) ? event.realizedPnl : null;
-  const fee = exit && Number.isFinite(event.fee) && event.fee >= 0 ? event.fee : null;
+  const fee = validOptionalTradeFee(event?.fee) ? event?.fee ?? null : null;
   const net = gross !== null && fee !== null ? gross - fee : null;
   const rate = gross !== null && gross !== 0 && fee !== null ? fee / Math.abs(gross) * 100 : null;
   return { grossRealizedPnl:gross, fee, netRealizedPnl:Number.isFinite(net)?net:null,
     feeRate:Number.isFinite(rate)?rate:null };
 }
-function resolveTradeFinancials(trade, state) {
-  const fallback={...state,grossRealizedPnl:state.source==='events'?state.realizedPnl:null,totalFees:null,netRealizedPnl:null,
-    feeCoverage:'none',accountingBasis:state.source==='events'?'gross':state.source};
-  if(!state.isValid || state.source!=='events')return fallback;
-  const exits=(trade.events||[]).filter(e=>['Partial TP','Partial SL','Final Exit'].includes(e.type));
-  const values=exits.map(getEventFinancials),known=values.filter(v=>v.fee!==null);
-  const complete=values.length>0 && values.every(v=>v.fee!==null&&v.grossRealizedPnl!==null);
-  const totalFees=known.length?eventStateSum(known.map(v=>v.fee)):null;
-  const net=complete?eventStateSum(values.map(v=>v.netRealizedPnl)):null;
-  if((totalFees!==null&&!Number.isFinite(totalFees)) || (complete&&(net===null||!Number.isFinite(net)||values.some(v=>v.netRealizedPnl===null))))
-    return {...fallback,isValid:false,status:'Invalid',realizedPnl:null,result:'',issues:[...state.issues,{code:'NUMERIC_OVERFLOW'}]};
-  return {...fallback,totalFees,netRealizedPnl:net,feeCoverage:complete?'complete':known.length?'partial':'none',
-    accountingBasis:complete?'net':'gross',realizedPnl:complete?net:state.realizedPnl};
-}
-function getGrossRealizationsByDate(trade) {
-  const s=getResolvedTradeState(trade);if(!s.isValid)return {};
-  if(s.source!=='events')return {};
-  const result={};
-  for(const e of trade.events||[])if(['Partial TP','Partial SL','Final Exit'].includes(e.type)&&Number.isFinite(e.realizedPnl))
-    (result[e.datetime.split('T')[0]]||=[]).push(e.realizedPnl);
-  return Object.fromEntries(Object.entries(result).map(([d,v])=>[d,eventStateSum(v)]));
-}
-function getFeeRealizationsByDate(trade) {
-  const s=getResolvedTradeState(trade);if(!s.isValid||s.source!=='events')return {};
-  const result={};
-  for(const e of trade.events||[]){const f=getEventFinancials(e);if(f.fee!==null)(result[e.datetime.split('T')[0]]||=[]).push(f.fee);}
-  return Object.fromEntries(Object.entries(result).map(([d,v])=>[d,eventStateSum(v)]));
-}
-function getPeriodFinancials(trades,start,end) {
-  const inRange=d=>d>=start&&d<=end, gross=[],fees=[],net=[],relevant=[];
-  for(const t of trades){
-    const g=getGrossRealizationsByDate(t), f=getFeeRealizationsByDate(t), r=getRealizationsByDate(t);
-    gross.push(...Object.entries(g).filter(([d])=>inRange(d)).map(([,v])=>v));
-    fees.push(...Object.entries(f).filter(([d])=>inRange(d)).map(([,v])=>v));
-    if(Object.keys(r).some(inRange)){relevant.push(getResolvedTradeState(t));net.push(...Object.entries(r).filter(([d])=>inRange(d)).map(([,v])=>v));}
+// Use the persisted execution dates. A journal baseline is included only in the absence of an explicit Entry.
+function getTradeFeeFills(trade, state) {
+  const fills = Array.isArray(trade.events) ? trade.events.filter(Boolean) : [];
+  if (!fills.some(event => event.type === 'Entry')) {
+    const journal = isCryptoTrade(trade) ? trade.cryptoJournal : null;
+    if (journal) fills.push({ datetime: journal.entryAt, fee: journal.entryFee });
+    else {
+      const baseline = getLegacyEntryBaseline(trade);
+      if (baseline) fills.push(baseline);
+    }
   }
-  return {hasFeeInformation:relevant.some(s=>s.source==='events'&&s.feeCoverage!=='none'),grossRealizedPnl:relevant.every(s=>s.source==='events')?eventStateSum(gross):null,totalFees:fees.length?eventStateSum(fees):null,
-    netRealizedPnl:relevant.length&&relevant.every(s=>s.accountingBasis==='net')?eventStateSum(net):null};
+  // Summary and legacy closes lack an independently recorded closing fee.
+  if (state.source === 'summary' || (state.source === 'legacy' && state.status === 'Closed')) {
+    fills.push({ datetime: state.lastExitDatetime });
+  }
+  return fills;
+}
+
+function resolveTradeFinancials(trade, state) {
+  const hasGross = state.source === 'events' || (isCryptoTrade(trade) && state.source === 'legacy' && state.status === 'Open');
+  let pnlCoverage = 'not-applicable';
+  if (state.missingRealizedPnlCount) pnlCoverage = state.realizedPnlEventCount ? 'partial' : 'none';
+  else if (state.realizedPnlEventCount || (state.status === 'Closed' && state.source !== 'events')) {
+    pnlCoverage = state.source === 'legacy' && isCryptoTrade(trade) && !Number.isFinite(trade.cryptoJournal.realizedPnl)
+      ? 'none' : 'complete';
+  }
+  const gross = pnlCoverage === 'none' ? null : state.realizedPnl;
+  const fallback = { ...state, pnlCoverage, grossRealizedPnl: hasGross ? gross : null,
+    totalFees: null, netRealizedPnl: null, feeCoverage: 'none',
+    accountingBasis: hasGross ? 'gross' : state.source };
+  if (!state.isValid || (!isCryptoTrade(trade) && state.source !== 'events')) return fallback;
+  const fills = getTradeFeeFills(trade, state);
+  const known = fills.map(fill => getEventFinancials(fill).fee).filter(fee => fee !== null);
+  const complete = fills.length > 0 && known.length === fills.length;
+  const totalFees = known.length ? eventStateSum(known) : null;
+  const useNet = complete && hasGross && !state.missingRealizedPnlCount;
+  const netRealizedPnl = useNet ? state.realizedPnl - totalFees : null;
+  if ((totalFees !== null && !Number.isFinite(totalFees)) || (useNet && !Number.isFinite(netRealizedPnl))) {
+    return { ...fallback, isValid: false, status: 'Invalid', realizedPnl: null,
+      issues: [...state.issues, { code: 'NUMERIC_OVERFLOW' }] };
+  }
+  return { ...fallback, totalFees, netRealizedPnl, feeCoverage: complete ? 'complete' : known.length ? 'partial' : 'none',
+    accountingBasis: useNet ? 'net' : fallback.accountingBasis, realizedPnl: useNet ? netRealizedPnl : gross };
+}
+
+function sumTradeAmountsByDate(items, getAmount) {
+  const dates = {};
+  for (const item of items) {
+    const amount = getAmount(item);
+    if (amount !== null && validTradeEventDateTime(item.datetime)) (dates[item.datetime.split('T')[0]] ||= []).push(amount);
+  }
+  return Object.fromEntries(Object.entries(dates).map(([date, values]) => [date, eventStateSum(values)]));
+}
+
+function getGrossRealizationsByDate(trade, state = getResolvedTradeState(trade)) {
+  if (!state.isValid || state.source !== 'events') return {};
+  return sumTradeAmountsByDate(trade.events, event => getEventFinancials(event).grossRealizedPnl);
+}
+
+function getFeeRealizationsByDate(trade, state = getResolvedTradeState(trade)) {
+  if (!state.isValid || (!isCryptoTrade(trade) && state.source !== 'events')) return {};
+  return sumTradeAmountsByDate(getTradeFeeFills(trade, state), fill => getEventFinancials(fill).fee);
+}
+
+function getPeriodFinancials(trades, start, end) {
+  const inRange = date => date >= start && date <= end;
+  const values = dates => Object.entries(dates).filter(([date]) => inRange(date)).map(([, value]) => value);
+  const gross = [], fees = [], net = [], contributingStates = [], pnlStates = [];
+  let pnlIncomplete = false;
+  for (const trade of trades) {
+    const state = getResolvedTradeState(trade);
+    pnlIncomplete ||= getIncompleteTradePnlDates(trade, state).some(inRange);
+    const periodFees = values(getFeeRealizationsByDate(trade, state));
+    const periodPnl = values(getRealizationsByDate(trade));
+    gross.push(...values(getGrossRealizationsByDate(trade, state)));
+    fees.push(...periodFees);
+    net.push(...periodPnl);
+    if (periodPnl.length) pnlStates.push(state);
+    const hasFill = state.isValid && (isCryptoTrade(trade) || state.source === 'events') &&
+      getTradeFeeFills(trade, state).some(fill => fill.datetime && inRange(fill.datetime.split('T')[0]));
+    if (periodPnl.length || hasFill) contributingStates.push(state);
+  }
+  return {
+    pnlIncomplete, hasRecordedPnl: net.length > 0,
+    hasFeeInformation: contributingStates.some(state => state.feeCoverage !== 'none'),
+    grossRealizedPnl: (!pnlIncomplete || gross.length > 0) && pnlStates.every(state => state.grossRealizedPnl !== null) ? eventStateSum(gross) : null,
+    totalFees: fees.length ? eventStateSum(fees) : null,
+    netRealizedPnl: contributingStates.length && contributingStates.every(state => state.accountingBasis === 'net')
+      ? eventStateSum(net) : null,
+  };
 }
 
 function formatFinancialNumber(value){

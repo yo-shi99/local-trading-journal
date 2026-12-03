@@ -28,6 +28,7 @@ const fs = require('node:fs/promises');
     await page.locator('#crypto-sl').fill(symbol === 'BTC' ? '64000' : '2600');
     await page.locator('#crypto-tp').fill(symbol === 'BTC' ? '68000' : '2300');
     await page.locator('#crypto-size').fill('0.015');
+    await page.locator('#crypto-entry-fee').fill('0');
     if (pnl !== null) {
       await page.locator('#crypto-exit-at').fill('2026-10-22T14:00');
       await page.locator('#crypto-pnl').fill(String(pnl));
@@ -118,7 +119,7 @@ const fs = require('node:fs/promises');
       await page.locator('#crypto-size').fill('0');
       await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       assert.equal(await page.evaluate(() => load().length), 1);
-      assert.ok(dialogs.some(m => m.includes('入力内容を確認')));
+      assert.ok(dialogs.some(m => m.includes('ポジションサイズ')));
       await page.locator('#crypto-size').fill('1'); await save(page, 2);
       assert.equal(await page.evaluate(() => load()[1].cryptoJournal.result), 'BE');
       assert.equal(await page.evaluate(() => getOpenQty(load()[1])), 0);

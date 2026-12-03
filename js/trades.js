@@ -116,9 +116,9 @@ function renderTrades() {
   const pageOffset = (tradePage - 1) * tradePageSize;
   tbody.innerHTML = trades.map((t, i) => {
     const pnl    = getPnl(t);
-    const pnlCls = pnl >= 0 ? 'pos' : 'neg';
+    const pnlCls = pnl == null ? 'neu' : pnl >= 0 ? 'pos' : 'neg';
     const resolved = getResolvedTradeState(t);
-    const pnlStr = resolved && !resolved.isValid ? '—' : (pnl >= 0 ? '+$' : '-$') + (isCryptoTrade(t) || hasResolvedTradeState(t) ? journalAmount(pnl, [t]) : Math.abs(pnl).toFixed(2));
+    const pnlStr = resolved && !resolved.isValid ? '—' : tradePnlDisplay(resolved, pnl, n => (n >= 0 ? '+$' : '-$') + (isCryptoTrade(t) || hasResolvedTradeState(t) ? journalAmount(n, [t]) : Math.abs(n).toFixed(2)));
     const pnlPct = getPnlPct(t);
     const [y, m, d] = getTradeEntryDatetime(t).split('T')[0].split('-');
     const dateStr = `${m}/${d}/${y}`;

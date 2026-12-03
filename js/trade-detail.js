@@ -15,7 +15,7 @@ function renderTradeDetail() {
   const t=load().find(t=>t.id===activeTradeDetailId);if(!t)return;
   const s=getResolvedTradeState(t),entry=t.events?.find(e=>e.type==='Entry'),v=n=>escHtml(String(n??'—'));
   const root=document.getElementById('trade-detail-overlay');root.classList.add('open');
-  root.innerHTML=`<article class="modal trade-detail"><header class="modal-hdr"><div><h2>Trade Detail · ${v(t.symbol)} / ${v(t.cryptoJournal?.direction||t.side)}</h2><p>${v(s.status)} · ${tradeModeLabel(t)}</p><strong class="ti-pnl">${s.isValid?(s.realizedPnl<0?'-':'')+'$'+(isCryptoTrade(t)||hasResolvedTradeState(t)?journalAmount(s.realizedPnl,[t]):Math.abs(s.realizedPnl).toFixed(2)):'—'}</strong> <span>${v(s.result)}</span></div><button class="close-btn" data-detail-action="close" aria-label="Close Trade Detail">×</button></header>
+  root.innerHTML=`<article class="modal trade-detail"><header class="modal-hdr"><div><h2>Trade Detail · ${v(t.symbol)} / ${v(t.cryptoJournal?.direction||t.side)}</h2><p>${v(s.status)} · ${tradeModeLabel(t)}</p><strong class="ti-pnl">${s.isValid?tradePnlDisplay(s, s.realizedPnl, n => (n<0?'-':'')+'$'+(isCryptoTrade(t)||hasResolvedTradeState(t)?journalAmount(n,[t]):Math.abs(n).toFixed(2))):'—'}</strong> <span>${v(s.result || (s.status === 'Closed' && hasIncompleteTradePnl(s) ? '判定保留' : ''))}</span></div><button class="close-btn" data-detail-action="close" aria-label="Close Trade Detail">×</button></header>
     <div class="detail-content"><section><h3>Entry</h3><p>${v(getTradeEntryDatetime(t))} · Price ${v(entry?.price??t.cryptoJournal?.entryPrice??t.entryPrice)} · Qty ${v(entry?.quantity??t.cryptoJournal?.positionSize??t.quantity)}</p><button data-detail-action="entry">Entry / Analysisを編集</button></section>
     ${isCryptoTrade(t)?'<button data-detail-action="entry-text">Entryをテキストで編集</button>':''}<button data-detail-action="entry-analysis">Entry分析・画像を手動編集</button>${cryptoTradeDetails(t)}
     ${tradeStateAndEventsHtml(t)}
@@ -59,18 +59,23 @@ function editTradeEntry(mode='entry'){
   document.getElementById('form-title').textContent=mode==='append'?'更新を追加':'Entry / Trade編集';
   if(mode==='append')document.getElementById('update-import-text').focus();
 }
-const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格','number'],['quantity','数量','number'],['realizedPnl','実現損益（Gross）','number'],['fee','手数料（未登録は空欄）','number'],['reason','理由','text'],['memo','メモ','text']];
+const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格','number'],['quantity','数量','number'],['realizedPnl','実現損益（Gross）','text'],['fee','手数料','text'],['reason','理由','text'],['memo','メモ','text']];
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
-  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||''}:trade.events?.find(e=>e.id===target);if(!event)return;
+  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||''}:trade.events?.find(e=>e.id===target);if(!event)return;
   eventEditDraft={tradeId:trade.id,target,type:summary?'Final Summary':event.type,revision:updateImportRevision(trade),
     entryFields:{},entrySymbol:null,event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',preview:null};
   history.pushState({...history.state,tjEventEditor:true},'',location.href);renderEventEditor();
 }
+function eventEditorFields(type) {
+  return EVENT_EDIT_FIELDS.filter(([key]) =>
+    (type !== 'Final Summary' || !['quantity', 'fee'].includes(key)) &&
+    (!['Entry', 'Add Entry'].includes(type) || key !== 'realizedPnl'));
+}
 function renderEventEditor(){
   const d=eventEditDraft,summary=d.target==='summary',v=x=>escHtml(String(x??''));
-  const fields=EVENT_EDIT_FIELDS.filter(([k])=>(!summary||k!=='quantity')&&(k!=='fee'||['Partial TP','Partial SL','Final Exit'].includes(d.type)));
+  const fields=eventEditorFields(d.type);
   document.getElementById('event-editor-host').innerHTML=`<section id="event-editor" class="event-editor"><h3>${v(d.type)}を編集（既存IDを更新）</h3>
     <label>ChatGPT取引テキスト<textarea id="event-edit-text" rows="8">${v(d.rawText)}</textarea></label><button id="event-edit-analyse">解析して確認</button>
     ${fields.map(([key,label,type])=>`<label>${label}<input id="event-edit-${key}" type="${type}" step="any" value="${v(summary&&['reason','memo'].includes(key)?d.exitUpdate[key]:d.event[key])}"></label>`).join('')}
@@ -88,13 +93,15 @@ function analyseEventEdit(){
   try{
     let e,exit={},notices=[];
     if(d.type==='Entry'){
-      const p=parseAnalysisText(raw);if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
+      const p=parseAnalysisText(raw);if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
       d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,load().find(t=>t.id===d.tradeId),d.target);
       e={type:'Entry',datetime:p.fields.entryAt,price:p.fields.entryPrice,quantity:p.fields.positionSize,realizedPnl:d.event.realizedPnl,reason:p.fields.entryReason??d.event.reason,memo:p.fields.review??d.event.memo};
+      if(Object.hasOwn(p.fields,'entryFee'))e.fee=p.fields.entryFee;
       if(!e.datetime||!e.price||!e.quantity)throw new Error('Entry日時・価格・数量が必要です。');
     }else{
-      const p=parseUpdateImportText(raw);notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
+      const p=parseUpdateImportText(raw, { editing: true });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
       e=d.target==='summary'?p.summary:p.event;exit=p.exitUpdate;
+      if (d.target !== 'summary' && !Object.hasOwn(p.fields, 'realizedPnl')) delete e.realizedPnl;
       if((p.summary?'Final Summary':p.event.type)!==d.type)throw new Error('編集中eventと更新種別が一致しません。');
     }
     d.parseNotice=notices.join('\n');d.rawText=raw;d.event={...d.event,...e,rawText:raw};d.exitUpdate={...d.exitUpdate,...exit,analysis:{...d.exitUpdate.analysis,...exit.analysis}};
@@ -104,17 +111,20 @@ function analyseEventEdit(){
 function readEventEditPatch(){
   const d=eventEditDraft,summary=d.target==='summary',event={...d.event};
   if(document.getElementById('event-edit-text').value!==d.rawText)throw new Error('貼り付けテキストを先に解析してください。');
-  for(const [key] of EVENT_EDIT_FIELDS){
-    if(summary&&['quantity','reason','memo'].includes(key))continue;
-    if(key==='fee'&&!['Partial TP','Partial SL','Final Exit'].includes(d.type))continue;
+  for(const [key] of eventEditorFields(d.type)){
+    if(summary&&['reason','memo'].includes(key))continue;
     const field=document.getElementById('event-edit-'+key);
-    if(key==='fee'&&field.validity.badInput)throw new Error('手数料を正しい数値で入力してください。');
     const value=field.value;
-    event[key]=['price','quantity','realizedPnl','fee'].includes(key)?value===''?null:Number(value):value;
+    // datetime-local can omit zero seconds from an otherwise unchanged timestamp.
+    if(key==='datetime'&&value&&tradeEventTimeKey(value)===tradeEventTimeKey(event.datetime))continue;
+    if (['fee', 'realizedPnl'].includes(key)) {
+      const amount = readTradeMoney(value, key === 'fee' ? '手数料' : '実現損益');
+      if (amount !== null || event[key] !== undefined) event[key] = amount;
+    } else event[key]=['price','quantity'].includes(key)?value===''?null:Number(value):value;
   }
   event.rawText=d.rawText;
   const patch=summary?{summary:event}:{event};
-  if(d.type==='Entry'&&isCryptoTrade(load().find(t=>t.id===d.tradeId))){patch.entryFields={...d.entryFields};if(d.entrySymbol)patch.entrySymbol=d.entrySymbol;if(d.target==='legacy-entry')Object.assign(patch.entryFields,{entryAt:event.datetime,entryPrice:event.price,positionSize:event.quantity,entryReason:event.reason,review:event.memo});}
+  if(d.type==='Entry'&&isCryptoTrade(load().find(t=>t.id===d.tradeId))){patch.entryFields={...d.entryFields};if(d.entrySymbol)patch.entrySymbol=d.entrySymbol;if(d.target==='legacy-entry')Object.assign(patch.entryFields,{entryAt:event.datetime,entryPrice:event.price,positionSize:event.quantity,...(Object.hasOwn(event, 'fee') ? {entryFee:event.fee} : {}),entryReason:event.reason,review:event.memo});}
   if(['Final Exit','Final Summary'].includes(d.type)){
     patch.exitUpdate={...d.exitUpdate,review:document.getElementById('event-edit-review').value,
       reason:document.getElementById('event-edit-reason').value,memo:document.getElementById('event-edit-memo').value,
@@ -128,7 +138,7 @@ function previewEventEdit(){
     const d=eventEditDraft,trade=load().find(t=>t.id===d.tradeId),patch=readEventEditPatch();
     const next=tradeMutationCandidate(trade,d.target,patch),s=getResolvedTradeState(next);
     d.preview={patch,proof:JSON.stringify(patch)};
-    document.getElementById('event-edit-preview').textContent=`${s.status} · ${s.result}\nRealized P&L ${s.realizedPnl}\nGross ${s.grossRealizedPnl} / Fees ${s.totalFees??'未登録'} / Net ${s.netRealizedPnl??'未確定'}\nRemaining ${s.remainingQuantity??'不明'}${s.issues.length?'\n警告: '+s.issues.map(i=>i.code).join(', '):''}${d.parseNotice?'\n'+d.parseNotice:''}`;
+    document.getElementById('event-edit-preview').textContent=`${s.status} · ${s.result}\nRealized P&L ${tradePnlDisplay(s, s.realizedPnl, formatFinancialNumber)}\nGross ${tradePnlDisplay(s, s.grossRealizedPnl, formatFinancialNumber)} / Fees ${s.totalFees??'未登録'} / Net ${s.netRealizedPnl??'未確定'}\nRemaining ${s.remainingQuantity??'不明'}${s.issues.length?'\n警告: '+s.issues.map(i=>i.code).join(', '):''}${d.parseNotice?'\n'+d.parseNotice:''}`;
     document.getElementById('event-edit-save').disabled=false;
   }catch(e){eventEditDraft.preview=null;document.getElementById('event-edit-preview').textContent=e.message;document.getElementById('event-edit-save').disabled=true;}
 }

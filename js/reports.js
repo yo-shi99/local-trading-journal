@@ -86,7 +86,7 @@ function renderReportContent() {
   if (!el) return;
 
   try {
-    var trades = applyGlobalFilter(load()).filter(t => !hasResolvedTradeState(t) || getResolvedTradeState(t).isValid);
+    var trades = applyGlobalFilter(load()).filter(t => !hasResolvedTradeState(t) || (getResolvedTradeState(t).isValid && !hasIncompleteTradePnl(getResolvedTradeState(t))));
 
     if (activeReportType === 'risk') {
       renderReportRisk(trades, el);

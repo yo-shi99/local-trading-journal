@@ -1,7 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {entry,exit,expectedEntry,expectedExit}=require('./chatgpt-format-fixtures.cjs');
 const ctx=vm.createContext({structuredClone});
-for(const file of ['crypto-journal','trade-events','trade-state','calc','analysis-import','update-import-parser'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js',file+'.js'),'utf8'),ctx);
+for(const file of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','analysis-import','update-import-parser'])vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js',file+'.js'),'utf8'),ctx);
 const evaluate=(expression,data={})=>{Object.assign(ctx,data);return JSON.parse(JSON.stringify(vm.runInContext(expression,ctx)));};
 let count=0;const test=(name,fn)=>{fn();count++;console.log('PASS',name);};
 const parsed=evaluate('parseAnalysisText(raw)',{raw:entry});
@@ -20,7 +20,7 @@ for(const type of ['New Entry','NewEntry','new entry'])test(type+' recognized on
 for(const raw of ['更新種別: 不明','更新種別:','更新種別: New Entry\n更新種別: Final Exit'])test('unknown or duplicate type rejected '+JSON.stringify(raw),()=>assert.equal(evaluate('classifyChatgptText(raw)',{raw}).kind,'invalid'));
 const final=evaluate('parseUpdateImportText(raw)',{raw:exit});
 for(const [key,value] of Object.entries(expectedExit))test('independent Exit '+key,()=>assert.equal(final.exitUpdate.analysis[key],value));
-test('Final Exit fact, raw, review, reason and result',()=>{assert.deepEqual(final.errors,[]);assert.deepEqual(final.unknown,[]);assert.equal(final.event.realizedPnl,-3.1737);assert.equal(final.event.rawText,exit);assert.equal(final.exitUpdate.review,'SLで全決済');assert.equal(final.exitUpdate.reason,'SL到達');assert.equal(final.exitUpdate.result,'Loss');});
+test('Final Exit fact, raw, review, reason and result',()=>{assert.deepEqual(final.errors,[]);assert.deepEqual(final.unknown,[]);assert.equal(final.event.realizedPnl,-3.1737);assert.equal(final.event.rawText,exit);assert.equal(final.exitUpdate.review,'SLで全決済');assert.equal(final.exitUpdate.reason,'SL到達');assert.equal(final.exitUpdate.result,undefined);assert.equal(final.fields.result,'Loss');});
 test('Exit analysis never becomes Entry analysis',()=>assert.equal(evaluate('parseAnalysisText(raw)',{raw:'Exit時Futures CVD: Exitのみ'}).fields.futuresCvd,undefined));
 test('nonfinal Exit analysis raw only',()=>{const p=evaluate('parseUpdateImportText(raw)',{raw:exit.replace('Final Exit','Partial TP')});assert.deepEqual(p.exitUpdate,{});assert.equal(p.event.rawText.includes('Exit時Spot CVD'),true);assert.ok(p.warnings.some(x=>x.includes('Final Exit')));});
 test('future unknown field preserved, never guessed',()=>{const p=evaluate('parseUpdateImportText(raw)',{raw:exit+'\n新指標: 123'});assert.equal(p.event.rawText.endsWith('新指標: 123'),true);assert.deepEqual(p.unknown,[{label:'新指標',value:'123'}]);});

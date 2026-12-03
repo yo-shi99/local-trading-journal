@@ -28,7 +28,7 @@ const fs = require('node:fs/promises');
   }
   async function begin(page) {
     await page.locator('.header-add-btn').click();
-    await page.locator('#crypto-entry-price').fill('65000'); await page.locator('#crypto-size').fill('0.01');
+    await page.locator('#crypto-entry-price').fill('65000'); await page.locator('#crypto-size').fill('0.01'); await page.locator('#crypto-entry-fee').fill('0');
   }
   async function attach(page, files) {
     await page.setInputFiles('#screenshot-input', files);
