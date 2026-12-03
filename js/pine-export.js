@@ -2,6 +2,7 @@
 const PINE_EXPORT_ZONES = { 'Asia/Tokyo': 9 * 60, UTC: 0 };
 const PINE_MARKERS = { Entry: 'En', 'Add Entry': 'Ad', 'Partial TP': 'Tp', 'Partial SL': 'Sl', 'Final Exit': 'Ex' };
 const PINE_DRAWING_LIMIT = 500;
+const PINE_LABELS_PER_FILL = 2;
 const PINE_SOURCE_LIMIT = 100000;
 const PINE_BACKGROUND_LIMIT = 2000;
 
@@ -106,6 +107,8 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
     } else if (resolved.source === 'legacy' && journal.exitAt) {
       fills.push({ type: 'Final Exit', datetime: journal.exitAt, price: journal.exitPrice });
     }
+    const direction = ['Long', 'Short'].includes(journal.direction) ? journal.direction
+      : trade.side === 'long' ? 'Long' : trade.side === 'short' ? 'Short' : '';
     const markers = fills.flatMap(event => {
       const time = pineExportTimestamp(event?.datetime, zone);
       const label = Object.hasOwn(PINE_MARKERS, event?.type) ? PINE_MARKERS[event.type] : null;
@@ -114,7 +117,9 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
         return [];
       }
       if (time < first || time >= last) plan.outside++;
-      return [[time, event.price, label]];
+      const opening = event.type === 'Entry' || event.type === 'Add Entry';
+      const side = !direction ? 'Unknown' : (direction === 'Long') === opening ? 'Buy' : 'Sell';
+      return [[time, event.price, label, side, direction || 'Unknown']];
     });
     if (!markers.length) { exclude('描画できる約定日時・価格なし'); continue; }
     plan.trades++;
@@ -163,7 +168,7 @@ function pineRows(rows) {
 
 function renderPineExport(plan) {
   const lines = plan.connections.length + plan.averages.length;
-  if (plan.markers.length > PINE_DRAWING_LIMIT || lines > PINE_DRAWING_LIMIT ||
+  if (plan.markers.length * PINE_LABELS_PER_FILL > PINE_DRAWING_LIMIT || lines > PINE_DRAWING_LIMIT ||
       plan.backgrounds.length > PINE_BACKGROUND_LIMIT) {
     throw new Error('描画上限を超えています。期間を短縮するか分割してください。境界をまたぐTradeは分割後も全履歴を含みます。');
   }
@@ -172,7 +177,6 @@ function renderPineExport(plan) {
     .map(chunk => indent + functionName + '(' + chunk + ')').join('\n');
   const drawingCalls = (rows, styling) => pineRows(rows)
     .map(chunk => '            drawLines(' + chunk + ', ' + styling + ')').join('\n');
-  const markerRows = plan.markers.map((row, index) => [...row, index % 3]);
   const source = `//@version=6
 indicator("Local Trading Journal — ${plan.base}", overlay = true, max_labels_count = 500, max_lines_count = 500)
 
@@ -183,9 +187,10 @@ lossBackground = input.color(color.red, "Loss Background Color")
 beBackground = input.color(color.gray, "BE Background Color")
 opacity = input.int(94, "Background Transparency", minval = 0, maxval = 100)
 markerSize = input.string("Normal", "Marker Size", options = ["Small", "Normal", "Large"])
-markerOffset = input.float(0.24, "Marker Vertical Offset", minval = 0, maxval = 5, step = 0.01, tooltip = "Percent of execution price. Zero plots labels at the exact price.")
+markerSpacing = input.float(0.18, "Marker Candle Spacing", minval = 0.05, maxval = 2, step = 0.01, tooltip = "Fraction of the candle range used as padding. A minimum gap applies.")
 showMarkerBackground = input.bool(true, "Show Marker Background")
 showMarkerText = input.bool(true, "Show Marker Text")
+showExecutionPoint = input.bool(true, "Show Execution Point")
 showConnection = input.bool(false, "Show Trade Connection")
 connectionWidth = input.int(1, "Connection Line Width", minval = 1, maxval = 5)
 connectionStyle = input.string("Dashed", "Connection Line Style", options = ["Solid", "Dashed", "Dotted"])
@@ -200,24 +205,41 @@ var array<int> ends = array.new<int>()
 var array<int> outcomes = array.new<int>()
 var int cursor = 0
 
-drawMarkers(string packed) =>
+var array<int> fillTimes = array.new<int>()
+var array<string> fillKinds = array.new<string>()
+var array<string> fillSides = array.new<string>()
+var array<string> fillHints = array.new<string>()
+var int fillCursor = 0
+
+fillColor(string kind) =>
+    switch kind
+        "En" => #1849A9
+        "Ad" => #73D8F7
+        "Tp" => #11663D
+        "Sl" => #A82336
+        => #FFE073
+
+readFills(string packed) =>
     for row in str.split(packed, ";")
         fields = str.split(row, ",")
         int fillTime = int(str.tonumber(array.get(fields, 0)))
-        float fillPrice = str.tonumber(array.get(fields, 1))
+        string priceText = array.get(fields, 1)
         string kind = array.get(fields, 2)
-        int lane = int(str.tonumber(array.get(fields, 3)))
-        color badge = switch kind
-            "En" => #1849A9
-            "Ad" => #73D8F7
-            "Tp" => #11663D
-            "Sl" => #A82336
-            => #FFE073
-        bool above = kind == "Tp" or kind == "Ex"
-        float labelPrice = fillPrice * (1 + (above ? 1 : -1) * markerOffset / 100 * (1 + lane * 0.65))
-        color ink = not showMarkerBackground ? chart.fg_color : kind == "Ad" or kind == "Ex" ? #171B23 : color.white
-        string badgeStyle = not showMarkerBackground ? label.style_none : not showMarkerText ? label.style_circle : above ? label.style_label_down : label.style_label_up
-        label.new(fillTime, labelPrice, showMarkerText ? kind : "", xloc = xloc.bar_time, yloc = yloc.price, style = badgeStyle, color = badge, textcolor = ink, size = markerTextSize, tooltip = kind + " | Fill: " + array.get(fields, 1))
+        string side = array.get(fields, 3)
+        string direction = array.get(fields, 4)
+        string hint = kind + " | " + direction + " | " + side + "\\n" + str.format_time(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC") + " UTC | Fill: " + priceText
+        if showExecutionPoint
+            label.new(fillTime, str.tonumber(priceText), "", xloc = xloc.bar_time, yloc = yloc.price, style = label.style_circle, color = fillColor(kind), size = size.tiny, tooltip = hint)
+        if showMarkerBackground or showMarkerText
+            array.push(fillTimes, fillTime)
+            array.push(fillKinds, kind)
+            array.push(fillSides, side)
+            array.push(fillHints, hint)
+
+drawMarker(int barOpen, float markerPrice, string kind, bool above, string hint) =>
+    color ink = not showMarkerBackground ? chart.fg_color : kind == "Ad" or kind == "Ex" ? #171B23 : color.white
+    string badgeStyle = not showMarkerBackground ? label.style_none : not showMarkerText ? label.style_circle : above ? label.style_label_down : label.style_label_up
+    label.new(barOpen, markerPrice, showMarkerText ? kind : "", xloc = xloc.bar_time, yloc = yloc.price, style = badgeStyle, color = fillColor(kind), textcolor = ink, size = markerTextSize, tooltip = hint)
 
 drawLines(string packed, color stroke, int width, string strokeStyle) =>
     for row in str.split(packed, ";")
@@ -233,14 +255,33 @@ readBackground(string packed) =>
 
 if barstate.isfirst
     if symbolOK
-        if showMarkerBackground or showMarkerText
-${calls('drawMarkers', markerRows, '            ')}
+        if showExecutionPoint or showMarkerBackground or showMarkerText
+${calls('readFills', plan.markers, '            ')}
 ${calls('readBackground', plan.backgrounds)}
 ${plan.connections.length ? '        if showConnection\n' + drawingCalls(plan.connections, 'color.aqua, connectionWidth, connectionStroke') : ''}
 ${plan.averages.length ? '        if showAverage\n' + drawingCalls(plan.averages, 'averageColor, averageWidth, line.style_solid') : ''}
     else
         var table warning = table.new(position.top_right, 1, 1)
         table.cell(warning, 0, 0, "Select a ${plan.base} USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)
+
+// Consume each event once on the confirmed candle whose interval contains it.
+if symbolOK and (showMarkerBackground or showMarkerText) and barstate.isconfirmed and not na(time_close)
+    int aboveCount = 0
+    int belowCount = 0
+    float gap = math.max((high - low) * markerSpacing, math.max(syminfo.mintick * 3, math.abs(close) * 0.00025))
+    while fillCursor < array.size(fillTimes) and array.get(fillTimes, fillCursor) < time_close
+        int fillTime = array.get(fillTimes, fillCursor)
+        string side = array.get(fillSides, fillCursor)
+        if time <= fillTime and (side == "Buy" or side == "Sell")
+            bool above = side == "Sell"
+            int lane = above ? aboveCount : belowCount
+            float markerPrice = above ? high + gap * (1 + lane) : low - gap * (1 + lane)
+            drawMarker(time, markerPrice, array.get(fillKinds, fillCursor), above, array.get(fillHints, fillCursor))
+            if above
+                aboveCount += 1
+            else
+                belowCount += 1
+        fillCursor += 1
 
 int seen = 0
 if symbolOK and showBackground and not na(time_close)
@@ -297,7 +338,7 @@ function generatePineExport() {
       `対象Trade ${plan.trades}件（Closed ${plan.closed}・Open ${plan.open}）`,
       `出力対象外 ${Object.values(plan.excluded).reduce((sum, count) => sum + count, 0)}件${excluded.length ? '（' + excluded.join('、') + '）' : ''}`,
       `出力Event ${plan.markers.length}件（期間外 ${plan.outside}件・日時／価格不足で描画不可 ${plan.missingMarkers}件）`,
-      `Label ${plan.markers.length}/500、Line ${lineCount}/500（両設定ON時）、背景区間 ${plan.backgrounds.length}/${PINE_BACKGROUND_LIMIT}`,
+      `Label ${plan.markers.length * PINE_LABELS_PER_FILL}/500（マーカー・約定点を表示時）、Line ${lineCount}/500（両設定ON時）、背景区間 ${plan.backgrounds.length}/${PINE_BACKGROUND_LIMIT}`,
     ].join('\n');
     const source = renderPineExport(plan);
     document.getElementById('pine-export-source').value = source;

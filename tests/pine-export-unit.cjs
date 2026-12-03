@@ -224,28 +224,75 @@ test('Pine output uses time/price coordinates, chart currency gate, and no perso
   assert.doesNotMatch(source, /private-|strategy\(|request\.|bar_index/);
   assert.equal(call('pineNumberText', 1.25e-9), '0.00000000125');
 });
-test('visibility settings preserve execution coordinates and stagger nearby labels', () => {
-  const p = call('buildPineExport', [trade(setup)], settings);
-  const original = JSON.stringify(p);
-  const source = call('renderPineExport', p);
-  assert.equal(JSON.stringify(p), original);
-  const expected = p.markers.map((row, index) => [...row, index % 3].join(',')).join(';');
-  assert.ok(source.includes('drawMarkers("' + expected + '")'));
-  for (const input of ['Marker Size', 'Marker Vertical Offset', 'Show Marker Background', 'Show Marker Text',
+test('all Long and Short event directions use the saved direction and retain execution coordinates', () => {
+  for (const [direction, sides] of [
+    ['Long', ['Buy', 'Buy', 'Sell', 'Sell', 'Sell']],
+    ['Short', ['Sell', 'Sell', 'Buy', 'Buy', 'Buy']],
+  ]) {
+    const t = trade(setup);
+    t.cryptoJournal.direction = direction;
+    t.side = direction === 'Long' ? 'short' : 'long';
+    const p = call('buildPineExport', [t], settings);
+    const original = JSON.stringify(p);
+    const source = call('renderPineExport', p);
+    assert.equal(JSON.stringify(p), original);
+    assert.deepEqual(p.markers.map(marker => marker.slice(3)), sides.map(side => [side, direction]));
+    assert.equal(p.markers.find(marker => marker[2] === 'Tp')[1], 999999.12345678);
+    assert.ok(source.includes('readFills("' + p.markers.map(row => row.join(',')).join(';') + '")'));
+  }
+  const unknown = trade(setup, { side: '' });
+  assert.deepEqual(call('buildPineExport', [unknown], settings).markers[0].slice(3), ['Unknown', 'Unknown']);
+});
+
+test('generated marker loop uses half-open candle bounds and independent high/low lanes', () => {
+  const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
+  assert.match(source, /barstate.isconfirmed and not na\(time_close\)/);
+  assert.match(source, /while fillCursor < array.size\(fillTimes\) and array.get\(fillTimes, fillCursor\) < time_close/);
+  assert.match(source, /if time <= fillTime and \(side == "Buy" or side == "Sell"\)/);
+  assert.match(source, /int aboveCount = 0\n    int belowCount = 0/);
+  assert.match(source, /bool above = side == "Sell"\n            int lane = above \? aboveCount : belowCount/);
+  assert.match(source, /above \? high \+ gap \* \(1 \+ lane\) : low - gap \* \(1 \+ lane\)/);
+  assert.match(source, /aboveCount \+= 1\n            else\n                belowCount \+= 1\n        fillCursor \+= 1/);
+  assert.match(source, /drawMarker\(time, markerPrice, array.get/);
+  assert.doesNotMatch(source, /bar_index|timeframe\.|Marker Vertical Offset/);
+});
+
+test('generated candle boundaries include the open and exclude the close at each supported timeframe', () => {
+  const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
+  const startTest = source.match(/if (time <= fillTime) and /)[1];
+  const endTest = source.match(/while fillCursor .* and array.get\(fillTimes, fillCursor\) (< time_close)/)[1];
+  const contains = new Function('time', 'time_close', 'fillTime', `return (${startTest}) && (fillTime ${endTest})`);
+  const open = Date.UTC(2026, 11, 1, 4);
+  for (const minutes of [5, 15, 30, 60, 240]) {
+    const close = open + minutes * 60000;
+    assert.equal(contains(open, close, open - 1), false);
+    assert.equal(contains(open, close, open), true);
+    assert.equal(contains(open, close, close - 1), true);
+    assert.equal(contains(open, close, close), false);
+    assert.equal(contains(close, close + minutes * 60000, close), true);
+  }
+});
+
+test('execution point is independently rendered at exact coordinates and styles are preserved', () => {
+  const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
+  for (const input of ['Marker Size', 'Marker Candle Spacing', 'Show Marker Background', 'Show Marker Text',
     'Background Transparency', 'Connection Line Width', 'Connection Line Style', 'Average Entry Line Width', 'Average Entry Line Color']) {
     assert.ok(source.includes('"' + input + '"'), input);
   }
-  assert.match(source, /label.new\(fillTime, labelPrice,.*tooltip = kind \+ " \| Fill: "/);
-  assert.match(source, /markerOffset \/ 100 \* \(1 \+ lane \* 0\.65\)/);
+  assert.match(source, /showExecutionPoint = input.bool\(true, "Show Execution Point"\)/);
+  assert.match(source, /if showExecutionPoint\n            label.new\(fillTime, str.tonumber\(priceText\), "".*, xloc = xloc.bar_time, yloc = yloc.price, style = label.style_circle.*size = size.tiny, tooltip = hint/);
+  assert.match(source, /if showMarkerBackground or showMarkerText\n            array.push\(fillTimes, fillTime\)/);
+  assert.match(source, /label.new\(barOpen, markerPrice, showMarkerText/);
   assert.match(source, /color.aqua, connectionWidth, connectionStroke/);
   assert.match(source, /averageColor, averageWidth, line.style_solid/);
   assert.match(source, /input.int\(94, "Background Transparency"/);
 });
-test('all rows retained below limit and source generation refuses 501 objects', () => {
+
+test('all 250 fills retained at the two-label worst-case limit; 251 fills rejected', () => {
   const p = call('buildPineExport', [trade(setup)], settings);
-  p.markers = Array(500).fill(p.markers[0]);
-  const pairs = call('renderPineExport', p).match(/,90000,En/g);
-  assert.equal(pairs.length, 500);
+  p.markers = Array(250).fill(p.markers[0]);
+  const pairs = call('renderPineExport', p).match(/,90000,En,Buy,Long/g);
+  assert.equal(pairs.length, 250);
   p.markers.push(p.markers[0]);
   assert.throws(() => call('renderPineExport', p), /上限/);
   p.markers.pop();
