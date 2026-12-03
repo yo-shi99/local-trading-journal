@@ -209,3 +209,24 @@ body.detail-editing #day-summary, body.detail-editing #trade-list, body.detail-e
 .saved-shot-actions button[data-saved-shot-delete] { width: auto; justify-self: end; color: var(--red); }
 [data-saved-shot-status] { overflow-wrap: anywhere; }
 [data-saved-shot-status]:empty { display: none; }
+
+#pine-export-dialog {
+  width: min(620px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
+  margin: auto; padding: 16px; overflow: auto; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+#pine-export-dialog::backdrop { background: rgba(0, 0, 0, .65); }
+#pine-export-dialog .close-btn { float: right; min-width: 44px; min-height: 44px; }
+#pine-export-dialog h2 { margin-bottom: 8px; font-size: 18px; }
+#pine-export-dialog p, #pine-export-summary { margin: 8px 0; }
+.pine-export-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pine-export-fields label { display: grid; gap: 4px; min-width: 0; }
+.pine-export-fields :is(select, input), #pine-export-source {
+  width: 100%; min-width: 0; min-height: 44px; padding: 6px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; color-scheme: dark; font-size: 16px;
+}
+.pine-export-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pine-export-actions button { padding: 6px 10px; min-height: 44px; }
+#pine-export-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+#pine-export-source { display: block; resize: vertical; max-height: 30vh; overflow: auto; font: 13px monospace; }

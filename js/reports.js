@@ -448,7 +448,12 @@ var RPT_VOLUME_BUCKETS = [
 ];
 
 function rptGetPositionSize(t) {
-  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t); return s.isValid && s.averageEntryPrice !== null && s.totalEntryQuantity !== null ? s.averageEntryPrice * s.totalEntryQuantity * (t.type === 'option' ? 100 : 1) : null; }
+  if (hasResolvedTradeState(t)) {
+    const s = getResolvedTradeState(t);
+    const fillPrice = s.source === 'events' ? s.averageEntryFillPrice : s.averageEntryPrice;
+    return s.isValid && fillPrice != null && s.totalEntryQuantity !== null
+      ? fillPrice * s.totalEntryQuantity * (t.type === 'option' ? 100 : 1) : null;
+  }
   if (!t.legs || !t.legs.length) return null;
   var mult    = t.type === 'option' ? 100 : 1;
   var buyLegs = t.legs.filter(function(l) { return l.action === 'buy'; });
@@ -736,7 +741,7 @@ var RPT_PRICE_BUCKETS = [
 ];
 
 function rptGetAvgEntryPrice(t) {
-  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t); return s.isValid ? s.averageEntryPrice : null; }
+  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t); return s.isValid ? (s.source === 'events' ? s.averageEntryFillPrice : s.averageEntryPrice) : null; }
   if (t.legs && t.legs.length) {
     var buyLegs = t.legs.filter(function(l) { return l.action === 'buy'; });
     if (!buyLegs.length) return parseFloat(t.entryPrice) || null;
@@ -1057,7 +1062,7 @@ function rptGetTradeSide(t) {
 }
 
 function rptGetPlannedR(t) {
-  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t), risk = getTradeRisk(t), tp = t.cryptoJournal?.takeProfitPrice; return s.isValid && risk && Number.isFinite(tp) && s.averageEntryPrice !== null ? (tp - s.averageEntryPrice) * (t.cryptoJournal.direction === 'Short' ? -1 : 1) * s.totalEntryQuantity / risk : null; }
+  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t), risk = getTradeRisk(t), tp = t.cryptoJournal?.takeProfitPrice; return s.isValid && risk && Number.isFinite(tp) && s.averageEntryFillPrice != null ? (tp - s.averageEntryFillPrice) * (t.cryptoJournal.direction === 'Short' ? -1 : 1) * s.totalEntryQuantity / risk : null; }
   if (!t.legs || !t.legs.length) return null;
   if (!t.stopLoss || !t.stopLoss.length) return null;
   if (!t.profitTargets || !t.profitTargets.length) return null;

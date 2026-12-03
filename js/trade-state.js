@@ -13,13 +13,14 @@ function eventStateSum(values) {
   return sum + correction;
 }
 
-function calculateEventTradeState(events) {
+function calculateEventTradeState(events, includeTimeline = false) {
   const state = { source: 'events', isValid: true, issues: [],
-    totalEntryQuantity: 0, averageEntryPrice: null, closedQuantity: 0,
+    totalEntryQuantity: 0, averageEntryPrice: null, averageEntryFillPrice: null, closedQuantity: 0,
     rawRemainingQuantity: 0, remainingQuantity: 0, realizedPnl: 0,
     status: 'Closed', lastExitDatetime: null, lastExitPrice: null,
     addEntryCount: 0, partialTpCount: 0, partialSlCount: 0,
     realizedPnlEventCount: 0, missingRealizedPnlCount: 0, epsilon: 0 };
+  if (includeTimeline) state.positionTimeline = [];
   try {
     if (!Array.isArray(events)) throw new Error('売買イベント履歴は配列で指定してください。');
     validateTradeEvents(events);
@@ -32,6 +33,7 @@ function calculateEventTradeState(events) {
   const ordered = events.map((event, index) => ({ event, index }))
     .sort((a, b) => tradeEventTimeKey(a.event.datetime).localeCompare(tradeEventTimeKey(b.event.datetime)) || a.index - b.index);
   const entries = [], exits = [], profits = [], quantities = [];
+  let remainingQuantity = 0;
   for (const { event, index } of ordered) {
     const entry = event.type === 'Entry' || event.type === 'Add Entry';
     const before = eventStateSum(quantities);
@@ -39,6 +41,11 @@ function calculateEventTradeState(events) {
     const scale = eventStateSum([...entries, ...exits, event].map(e => e.quantity));
     const epsilon = Number.EPSILON * 32 * scale;
     if (entry) {
+      const carried = Math.max(0, remainingQuantity);
+      const size = eventStateSum([carried, event.quantity]);
+      state.averageEntryPrice = carried === 0 ? event.price : eventStateSum([
+        state.averageEntryPrice * (carried / size), event.price * (event.quantity / size),
+      ]);
       entries.push(event);
       if (event.type === 'Add Entry') state.addEntryCount++;
     } else {
@@ -55,13 +62,16 @@ function calculateEventTradeState(events) {
       }
     }
     const remaining = eventStateSum(quantities);
+    remainingQuantity = Math.abs(remaining) <= epsilon ? 0 : remaining;
+    if (includeTimeline) state.positionTimeline.push({ datetime: event.datetime,
+      averageEntryPrice: state.averageEntryPrice, remainingQuantity });
     if (remaining < -epsilon) state.issues.push({ code: 'EXIT_EXCEEDS_ENTRY',
       eventId: event.id, index, remainingQuantity: remaining });
   }
   state.totalEntryQuantity = eventStateSum(entries.map(e => e.quantity));
   state.closedQuantity = eventStateSum(exits.map(e => e.quantity));
-  // All Entry/Add Entry fills contribute, including fills preceding partial exits.
-  state.averageEntryPrice = state.totalEntryQuantity > 0
+  // The price of all entry fills remains the basis of historical investment and planned risk.
+  state.averageEntryFillPrice = state.totalEntryQuantity > 0
     ? eventStateSum(entries.map(e => e.price * (e.quantity / state.totalEntryQuantity))) : null;
   state.realizedPnl = eventStateSum(profits);
   state.rawRemainingQuantity = eventStateSum(quantities);
@@ -69,6 +79,7 @@ function calculateEventTradeState(events) {
   const numeric = [state.totalEntryQuantity, state.closedQuantity, state.realizedPnl,
     state.rawRemainingQuantity, state.epsilon];
   if (state.averageEntryPrice !== null) numeric.push(state.averageEntryPrice);
+  if (state.averageEntryFillPrice !== null) numeric.push(state.averageEntryFillPrice);
   if (!numeric.every(Number.isFinite)) {
     state.issues.push({ code: 'NUMERIC_OVERFLOW' });
   }
@@ -111,17 +122,17 @@ function getLegacyEntryBaseline(trade) {
 }
 
 // Read-only position calculation; no values are copied back to legacy fields.
-function getTradeState(trade) {
+function getTradeState(trade, includeTimeline = false) {
   if (trade.historyMode === 'summary') return resolveSummaryTradeState(trade);
   if (hasTradeEventHistory(trade)) {
-    const state = calculateEventTradeState(trade.events);
+    const state = calculateEventTradeState(trade.events, includeTimeline);
     if (state.issues.some(issue => issue.code === 'INVALID_EVENTS') || trade.events.some(event => event.type === 'Entry')) return state;
     const baseline = getLegacyEntryBaseline(trade);
     if (!baseline) return state;
     let id = '__legacy_entry_baseline__';
     while (trade.events.some(event => event.id === id)) id += '_';
     const synthetic = { id, type: 'Entry', ...baseline, realizedPnl: null, reason: '', memo: '' };
-    const derived = calculateEventTradeState([synthetic, ...trade.events]);
+    const derived = calculateEventTradeState([synthetic, ...trade.events], includeTimeline);
     // Issue indices refer to persisted history, excluding the virtual baseline.
     for (const issue of derived.issues) if (typeof issue.index === 'number') issue.index--;
     return { ...derived, baselineUsed: true, baseline };
@@ -173,12 +184,12 @@ function resolveSummaryTradeState(trade) {
   return { ...state, realizedPnl: s.realizedPnl, result: s.result,
     lastExitDatetime: s.datetime, lastExitPrice: s.price };
 }
-function getResolvedTradeState(trade) {
+function getResolvedTradeState(trade, includeTimeline = false) {
   try { validateTradeSummary(trade); }
   catch (error) { return { source: 'invalid', isValid: false, status: 'Invalid', issues: [{ code: 'INVALID_SUMMARY', message: error.message }],
     totalEntryQuantity: null, averageEntryPrice: null, closedQuantity: null, remainingQuantity: null,
     realizedPnl: null, lastExitDatetime: null, lastExitPrice: null, result: '', epsilon: 0 }; }
-  const s = resolveTradeFinancials(trade,getTradeState(trade));
+  const s = resolveTradeFinancials(trade,getTradeState(trade, includeTimeline));
   const result = s.isValid && s.status === 'Closed' && !hasIncompleteTradePnl(s) && Number.isFinite(s.realizedPnl)
     ? s.realizedPnl > 0 ? 'Win' : s.realizedPnl < 0 ? 'Loss' : 'BE' : '';
   return { ...s, historyMode: s.source === 'summary' ? 'summary' : s.source === 'events' ? 'full' : 'legacy', result };

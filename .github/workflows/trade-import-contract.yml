@@ -11,3 +11,5 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/trade-import-contract-unit.cjs
+      - run: node tests/trade-state-unit.cjs
+      - run: node tests/pine-export-unit.cjs

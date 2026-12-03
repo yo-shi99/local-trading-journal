@@ -1,0 +1,62 @@
+//@version=6
+indicator("Local Trading Journal — BTC", overlay = true, max_labels_count = 500, max_lines_count = 500)
+
+// Static journal snapshot. Timestamps are UNIX milliseconds; coordinates are independent of chart timezone.
+showBackground = input.bool(true, "Show Trade Background")
+winBackground = input.color(color.green, "Win Background Color")
+lossBackground = input.color(color.red, "Loss Background Color")
+beBackground = input.color(color.gray, "BE Background Color")
+opacity = input.int(88, "Background Transparency", minval = 0, maxval = 100)
+showConnection = input.bool(false, "Show Trade Connection")
+showAverage = input.bool(false, "Show Average Entry")
+symbolOK = str.upper(syminfo.basecurrency) == "BTC" and (syminfo.currency == "USD" or syminfo.currency == "USDC" or syminfo.currency == "USDT")
+var array<int> starts = array.new<int>()
+var array<int> ends = array.new<int>()
+var array<int> outcomes = array.new<int>()
+var int cursor = 0
+
+drawMarkers(string packed) =>
+    for row in str.split(packed, ";")
+        fields = str.split(row, ",")
+        label.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), array.get(fields, 2), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = chart.fg_color, size = size.tiny)
+
+drawLines(string packed, color stroke) =>
+    for row in str.split(packed, ";")
+        fields = str.split(row, ",")
+        line.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), int(str.tonumber(array.get(fields, 2))), str.tonumber(array.get(fields, 3)), xloc = xloc.bar_time, color = stroke)
+
+readBackground(string packed) =>
+    for row in str.split(packed, ";")
+        fields = str.split(row, ",")
+        array.push(starts, int(str.tonumber(array.get(fields, 0))))
+        array.push(ends, int(str.tonumber(array.get(fields, 1))))
+        array.push(outcomes, int(str.tonumber(array.get(fields, 2))))
+
+if barstate.isfirst
+    if symbolOK
+        drawMarkers("1794355223000,90000,En;1794355262000,108000,Tp;1794355361000,117000,Ad;1794355438000,88200,Sl;1794355460000,130500,Ad;1794355489000,135000,Ex")
+        readBackground("1794355223000,1794355489001,1")
+        if showConnection
+            drawLines("1794355223000,90000,1794355489000,135000", color.aqua)
+        if showAverage
+            drawLines("1794355223000,90000,1794355361000,90000;1794355361000,90000,1794355361000,103500;1794355361000,103500,1794355460000,103500;1794355460000,103500,1794355460000,110250;1794355460000,110250,1794355489000,110250", color.orange)
+    else
+        var table warning = table.new(position.top_right, 1, 1)
+        table.cell(warning, 0, 0, "Select a BTC USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)
+
+int seen = 0
+if symbolOK and showBackground and not na(time_close)
+    while cursor < array.size(ends) and array.get(ends, cursor) <= time
+        cursor += 1
+    int scan = cursor
+    while scan < array.size(starts) and array.get(starts, scan) < time_close and seen != 4
+        int outcome = array.get(outcomes, scan)
+        seen := seen == 0 or seen == outcome ? outcome : 4
+        scan += 1
+color shade = switch seen
+    1 => winBackground
+    2 => lossBackground
+    3 => beBackground
+    4 => color.orange
+    => na
+bgcolor(color.new(shade, opacity), title = "Trade holding period")

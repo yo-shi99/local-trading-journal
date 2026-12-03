@@ -150,7 +150,7 @@ function computeStats(trades) {
 // Dollar risk for a trade. Uses the stop-loss rows when they are defined,
 // otherwise the whole entry cost is treated as the amount at risk.
 function getTradeRisk(t) {
-  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t), sl = t.cryptoJournal?.stopLossPrice; return s.isValid && s.source === 'events' && Number.isFinite(sl) && s.averageEntryPrice !== null ? Math.abs(s.averageEntryPrice - sl) * s.totalEntryQuantity : null; }
+  if (hasResolvedTradeState(t)) { const s = getResolvedTradeState(t), sl = t.cryptoJournal?.stopLossPrice; return s.isValid && s.source === 'events' && Number.isFinite(sl) && s.averageEntryFillPrice !== null ? Math.abs(s.averageEntryFillPrice - sl) * s.totalEntryQuantity : null; }
   if (isCryptoTrade(t)) { const c = t.cryptoJournal; return c.stopLossPrice === null ? null : Math.abs(c.entryPrice - c.stopLossPrice) * c.positionSize; }
   const mult = t.type === 'option' ? 100 : 1;
 
