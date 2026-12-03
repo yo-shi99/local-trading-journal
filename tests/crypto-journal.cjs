@@ -130,6 +130,50 @@ const fs = require('node:fs/promises');
       assert.equal(invalid, true);
     });
 
+    await test('manual pair edit preserves identity while calendar, list and Reports group crypto aliases', async page => {
+      await begin(page, 'BTC', 'Long', null);
+      await save(page, 1);
+      await begin(page, 'BTC', 'Short', null);
+      await page.locator('input[name=crypto-asset][value="その他"]').check();
+      await page.locator('#crypto-symbol-other').fill(' btc / usdt ');
+      await save(page, 2);
+      const id = await page.evaluate(() => load().find(t => t.symbol === 'BTC/USDT').id);
+      await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id);
+      await page.locator('#crypto-symbol-other').fill('btc/usdc');
+      await save(page, 2);
+      assert.equal(await page.evaluate(id => load().find(t => t.id === id).symbol, id), 'BTC/USDC');
+      const result = await page.evaluate(() => {
+        const trades = load();
+        const options = gfAllTickers();
+        gfSelectedTickers = ['crypto:BTC'];
+        curMonth = new Date(2026, 9, 1);
+        renderCalendar();
+        const calendar = document.querySelector('[onclick="openDay(\'2026-10-22\')"] .day-open-count').textContent;
+        const report = document.createElement('div');
+        renderReportTickerSymbols(trades, report);
+        const reportTradeCount = report.querySelector('.report-table tbody td:nth-child(4)').textContent;
+        const reportRows = report.querySelector('.report-table').tBodies[0].rows.length;
+        document.getElementById('gf-side').value = 'short';
+        const short = applyGlobalFilter(trades).map(t => t.symbol);
+        document.getElementById('gf-side').value = '';
+        return { options, calendar, reportTradeCount, reportRows, short };
+      });
+      assert.deepEqual(result.options, [{ sym: 'crypto:BTC', count: 2 }]);
+      assert.match(result.calendar, /2 taken trades/);
+      assert.equal(result.reportTradeCount, '2');
+      assert.equal(result.reportRows, 1);
+      assert.deepEqual(result.short, ['BTC/USDC']);
+      await page.locator('#nav-trades').click();
+      assert.deepEqual((await page.locator('#trades-body tr td:nth-child(3) > div:first-child > strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
+      const csv = page.waitForEvent('download');
+      await page.evaluate(() => { activeDate = '2026-10-22'; activeWeekStart = null; exportDayTradesCSV(); });
+      assert.match(await fs.readFile(await (await csv).path(), 'utf8'), /^BTC\/USDC,/m);
+      const backup = page.waitForEvent('download');
+      await page.evaluate(() => backupData());
+      const raw = JSON.parse(await fs.readFile(await (await backup).path(), 'utf8'));
+      assert.deepEqual(await page.evaluate(data => parseJournalBackup(data).trades.map(t => t.symbol).sort(), raw), ['BTC', 'BTC/USDC']);
+    });
+
     await test('legacy editing keeps unknown fields and creates no crypto metadata', async page => {
       await page.evaluate(async () => {
         await save([{ id: 'legacy', date: todayStr(), symbol: 'OLD', type: 'stock', notes: 'old', customFutureField: { keep: true },

@@ -157,11 +157,43 @@ test('published Pine and tables match the OHLC-constrained acceptance fixtures',
   }
 });
 
-test('exact symbol, open and closed positions spanning the selected period', () => {
-  const p = call('buildPineExport', [trade(setup), trade([setup[0]]), trade(setup, { symbol: 'BTCUSDT' })], settings);
+test('base asset, open and closed positions spanning the selected period', () => {
+  const p = call('buildPineExport', [trade(setup), trade([setup[0]]), trade(setup, { symbol: 'ETHUSDT' })], settings);
   assert.equal(p.open, 1); assert.equal(p.closed, 1);
   assert.equal(p.outside, 6); assert.equal(p.excluded['別銘柄'], 1);
   assert.deepEqual(p.markers.map(m => m[2]), ['En', 'En', 'Ad', 'Tp', 'Sl', 'Ex']);
+});
+test('symbol aliases are safely derived only for crypto and preserve distinct assets', () => {
+  for (const base of ['BTC', 'ETH', 'SOL', 'WBTC', 'WETH', 'JITOSOL', 'BCH', 'ADA']) {
+    for (const symbol of [base, base + 'USDT', base + 'USD', base + 'USDC', ' binance : ' + base.toLowerCase() + ' / usdt.p ', base + '-USD', base + '_USDC']) {
+      assert.equal(call('cryptoBaseAsset', symbol), base);
+    }
+  }
+  assert.equal(call('cryptoBaseAsset', 'FOOUSD'), null);
+  assert.equal(call('cryptoBaseAsset', 'FOO/USD'), 'FOO');
+  assert.equal(call('cryptoBaseAsset', 'BTCJPY'), 'BTCJPY');
+  assert.equal(call('cryptoBaseAsset', 'BTC-PERP'), null);
+  assert.equal(call('cryptoBaseAsset', 'FDUSD'), 'FDUSD');
+  assert.equal(call('tradeSymbolKey', { symbol: 'BTCUSDT', type: 'stock' }), 'BTCUSDT');
+  assert.equal(call('tradeSymbolKey', { symbol: 'BTC', type: 'stock' }), 'BTC');
+  assert.equal(call('tradeSymbolKey', trade([], { symbol: 'BTCUSDT' })), 'crypto:BTC');
+  assert.equal(call('tradeSymbolMatchesSearch', trade([], { symbol: 'WBTCUSDT' }), 'BTC'), false);
+  assert.equal(call('tradeSymbolMatchesSearch', trade([], { symbol: 'BTCUSDC' }), 'BTCUSDT'), true);
+});
+
+test('reproduces the 27 BTC plus one BTCUSDT export with breakdown and exact bounds', () => {
+  const trades = Array.from({length: 28}, (_, i) => trade([
+    { ...setup[0], datetime: `2026-11-${String(i + 1).padStart(2, '0')}T09:00:23` },
+  ], { id: 'record-' + i, symbol: i === 27 ? 'BTCUSDT' : 'BTC' }));
+  const before = structuredClone(trades);
+  const p = call('buildPineExport', trades, { ...settings, start: '2026-10-01', end: '2026-12-04', asOf: Date.UTC(2026, 11, 4) });
+  assert.equal(p.trades, 28);
+  assert.equal(p.markers.length, 28);
+  assert.deepEqual(p.symbolCounts, { BTC: 27, BTCUSDT: 1 });
+  assert.equal(p.firstFill, Date.parse('2026-11-01T09:00:23+09:00'));
+  assert.equal(p.lastFill, Date.parse('2026-11-28T09:00:23+09:00'));
+  assert.deepEqual(p.excluded, {});
+  assert.deepEqual(trades, before);
 });
 test('inclusive start/end days include both boundary trades and all their fills', () => {
   const dates = [['2026-11-10', '2026-11-10'], ['2026-11-12', '2026-11-12'], ['2026-11-10', '2026-11-12']];

@@ -32,6 +32,51 @@ let cryptoFormActive = false;
 let cryptoSaving = false;
 let cryptoResultManual = false;
 function isCryptoTrade(t) { return t?.cryptoJournal?.version === 1; }
+
+// A compact USD-family pair is unambiguous only when its base is a known ticker.
+const CRYPTO_COMPACT_BASES = new Set([
+  'BTC', 'ETH', 'SOL', 'XRP', 'BCH', 'WBTC', 'WETH', 'JITOSOL', 'BNB', 'ADA', 'DOGE',
+  'AVAX', 'DOT', 'LINK', 'LTC', 'TRX', 'TON', 'SUI', 'HYPE', 'XLM', 'XMR', 'ZEC',
+  'ATOM', 'NEAR', 'ARB', 'OP', 'APT', 'UNI', 'AAVE', 'ETC', 'POL', 'PEPE', 'SHIB',
+  'USDT', 'USDC', 'USD', 'TUSD', 'FDUSD', 'PYUSD', 'USDE', 'DAI',
+]);
+
+function normalizeEnteredSymbol(value) {
+  return String(value ?? '').trim().toUpperCase().replace(/\s*([:/_-])\s*/g, '$1');
+}
+
+function cryptoBaseAsset(symbol) {
+  const value = normalizeEnteredSymbol(symbol);
+  if (CRYPTO_COMPACT_BASES.has(value)) return value;
+  const pair = value.match(/^(?:[A-Z0-9_]+:)?([A-Z][A-Z0-9]*)([/_-]?)(USDT|USDC|USD)(?:\.P)?$/);
+  if (pair && (pair[2] || CRYPTO_COMPACT_BASES.has(pair[1]))) return pair[1];
+  if (pair) return null;
+  return /^[A-Z][A-Z0-9]*$/.test(value) ? value : null;
+}
+
+function tradeSymbolKey(trade) {
+  const raw = String(trade.symbol ?? '').trim().toUpperCase();
+  if (!raw || !isCryptoTrade(trade)) return raw;
+  const base = cryptoBaseAsset(raw);
+  return base === null ? 'crypto-raw:' + raw : 'crypto:' + base;
+}
+
+function tradeSymbolLabel(key, keys = []) {
+  if (key.startsWith('crypto:')) {
+    const label = key.slice(7);
+    return keys.includes(label) ? label + ' (Crypto)' : label;
+  }
+  if (key.startsWith('crypto-raw:')) return key.slice(11);
+  return key;
+}
+
+function tradeSymbolMatchesSearch(trade, query) {
+  if (!isCryptoTrade(trade)) return String(trade.symbol ?? '').toUpperCase().includes(query);
+  const asset = cryptoBaseAsset(query);
+  return (asset !== null && cryptoBaseAsset(trade.symbol) === asset) ||
+    normalizeEnteredSymbol(trade.symbol) === normalizeEnteredSymbol(query);
+}
+
 // A zero amount does not imply the trader's qualitative BE classification.
 function cryptoOutcome(pnl) { return pnl === null || pnl === 0 ? '' : pnl > 0 ? 'Win' : 'Loss'; }
 function cryptoRealizationDate(t) {
@@ -204,7 +249,8 @@ async function saveCryptoJournalTrade(options = {}) {
       throw new Error(textKind.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : 'New Entryは新規取引画面で登録してください。更新種別も確認してください。');
     }
     const asset = selectedCryptoChoice('crypto-asset');
-    const symbol = asset === 'その他' ? document.getElementById('crypto-symbol-other').value.trim().toUpperCase() : asset;
+    const enteredSymbol = asset === 'その他' ? normalizeEnteredSymbol(document.getElementById('crypto-symbol-other').value) : asset;
+    const symbol = old?.symbol && normalizeEnteredSymbol(old.symbol) === enteredSymbol ? old.symbol : enteredSymbol;
     if (entryRawText && (!old || entryRawText !== old.cryptoJournal?.analysisText)) {
       const parsed = parseAnalysisText(entryRawText, { registration: !old });
       if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));

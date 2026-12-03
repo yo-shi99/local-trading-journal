@@ -136,13 +136,13 @@ function gfApplyDateFilter(trades) {
 // option list from everything else, and would otherwise hide every symbol the
 // user hasn't already selected.
 function applyGlobalFilter(trades, opts = {}) {
-  const srch  = (document.getElementById('gf-srch')?.value  || '').toLowerCase();
+  const srch  = (document.getElementById('gf-srch')?.value  || '').trim().toUpperCase();
   const fType = document.getElementById('gf-type')?.value  || '';
   const fSide = document.getElementById('gf-side')?.value  || '';
 
   let filtered = trades;
 
-  if (srch)  filtered = filtered.filter(t => t.symbol.toLowerCase().includes(srch));
+  if (srch)  filtered = filtered.filter(t => tradeSymbolMatchesSearch(t, srch));
   if (fType) filtered = filtered.filter(t => t.type === fType);
   if (fSide) filtered = filtered.filter(t => {
     if (isCryptoTrade(t)) return t.cryptoJournal.direction.toLowerCase() === fSide;
@@ -190,7 +190,7 @@ function applyGlobalFilter(trades, opts = {}) {
   }
 
   if (gfSelectedTickers !== null && !opts.skipTickers) {
-    filtered = filtered.filter(t => gfSelectedTickers.includes((t.symbol || '').toUpperCase().trim()));
+    filtered = filtered.filter(t => gfSelectedTickers.includes(tradeSymbolKey(t)));
   }
 
   if (gfSelectedDows !== null) {
@@ -392,12 +392,12 @@ function updateGfDowLabel() {
 function gfAllTickers() {
   const counts = new Map();
   for (const t of applyGlobalFilter(load(), { skipTickers: true })) {
-    const sym = (t.symbol || '').toUpperCase().trim();
+    const sym = tradeSymbolKey(t);
     if (sym) counts.set(sym, (counts.get(sym) || 0) + 1);
   }
   return [...counts.entries()]
     .map(([sym, count]) => ({ sym, count }))
-    .sort((a, b) => a.sym.localeCompare(b.sym));
+    .sort((a, b) => tradeSymbolLabel(a.sym).localeCompare(tradeSymbolLabel(b.sym)));
 }
 
 function buildGfTickerDrop() {
@@ -411,13 +411,14 @@ function buildGfTickerDrop() {
     return;
   }
 
+  const keys = all.map(item => item.sym);
   _setGfDropHtml(drop,
     `<button class="gf-multi-selectall" onclick="toggleAllGfTickers(event)">${isAll ? 'Deselect all' : 'Select all'}</button>` +
     all.map(({ sym, count }) =>
       `<label class="gf-multi-item">
         <input type="checkbox" ${isAll || gfSelectedTickers.includes(sym) ? 'checked' : ''}
-          onchange="onGfTickerChange('${sym}',this.checked)">
-        <span>${sym} <span class="gf-multi-count">(${count} ${count === 1 ? 'trade' : 'trades'})</span></span>
+          value="${escHtml(sym)}" onchange="onGfTickerChange(this.value,this.checked)">
+        <span>${escHtml(tradeSymbolLabel(sym, keys))} <span class="gf-multi-count">(${count} ${count === 1 ? 'trade' : 'trades'})</span></span>
       </label>`
     ).join(''));
 }
@@ -463,7 +464,7 @@ function updateGfTickerLabel() {
   const n = gfSelectedTickers === null ? 0 : gfSelectedTickers.length;
   label.textContent = gfSelectedTickers === null ? 'All Tickers'
                     : n === 0 ? 'No Tickers'
-                    : n === 1 ? gfSelectedTickers[0]
+                    : n === 1 ? tradeSymbolLabel(gfSelectedTickers[0])
                     : `${n} Tickers`;
   if (btn) btn.classList.toggle('active', gfSelectedTickers !== null);
 }
@@ -721,7 +722,7 @@ function renderActiveFilters() {
 
   if (gfSelectedTickers !== null) {
     const label = gfSelectedTickers.length === 0 ? 'No tickers'
-                : gfSelectedTickers.length <= 3 ? gfSelectedTickers.join(', ')
+                : gfSelectedTickers.length <= 3 ? gfSelectedTickers.map(sym => escHtml(tradeSymbolLabel(sym))).join(', ')
                 : `${gfSelectedTickers.length} tickers`;
     parts.push(
       `<span class="gf-chip">Tickers: ${label}

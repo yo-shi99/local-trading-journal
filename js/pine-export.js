@@ -6,14 +6,6 @@ const PINE_LABELS_PER_FILL = 2;
 const PINE_SOURCE_LIMIT = 100000;
 const PINE_BACKGROUND_LIMIT = 2000;
 
-function pineExportMarket(symbol) {
-  // Select an exact journal symbol. Derive only an explicit dollar pair or a known bare asset.
-  const value = String(symbol ?? '').trim().toUpperCase();
-  const market = value.match(/^(?:[A-Z0-9_]+:)?([A-Z][A-Z0-9]*?)[/\-]?(USDT|USDC|USD)(?:\.P)?$/);
-  if (market) return market[1];
-  return ['BTC', 'ETH', 'SOL', 'XRP'].includes(value) ? value : null;
-}
-
 function pineExportTimestamp(value, zone) {
   if (!Object.hasOwn(PINE_EXPORT_ZONES, zone) || typeof value !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return null;
@@ -65,7 +57,10 @@ function pineAverageSegments(timeline, zone, end) {
 }
 
 function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }) {
-  const base = pineExportMarket(symbol);
+  const selected = normalizeEnteredSymbol(symbol);
+  const base = /^[A-Z][A-Z0-9]*$/.test(selected) && trades.some(trade =>
+    isCryptoTrade(trade) && cryptoBaseAsset(trade.symbol) === selected)
+    ? selected : cryptoBaseAsset(selected);
   const first = pineExportTimestamp(start + 'T00:00', zone);
   const lastStart = pineExportTimestamp(end + 'T00:00', zone);
   if (!base) throw new Error('対応する銘柄を選択してください。');
@@ -73,12 +68,12 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
   if (first === null || lastStart === null || first > lastStart) throw new Error('開始日・終了日を確認してください。');
   const last = lastStart + 86400000;
   const plan = { base, symbol, start, end, zone, asOf, trades: 0, open: 0, closed: 0,
-    markers: [], connections: [], averages: [], backgrounds: [], outside: 0, excluded: {}, missingMarkers: 0 };
+    markers: [], connections: [], averages: [], backgrounds: [], outside: 0, excluded: {}, symbolCounts: Object.create(null), missingMarkers: 0 };
   const spans = [];
   const exclude = reason => { plan.excluded[reason] = (plan.excluded[reason] || 0) + 1; };
   for (const trade of trades) {
     if (!isCryptoTrade(trade)) continue;
-    if (trade.symbol !== symbol) { exclude('別銘柄'); continue; }
+    if (cryptoBaseAsset(trade.symbol) !== base) { exclude('別銘柄'); continue; }
     const journal = trade.cryptoJournal;
     const events = Array.isArray(trade.events)
       ? trade.events.filter(event => Object.hasOwn(PINE_MARKERS, event?.type)) : [];
@@ -122,6 +117,7 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
     });
     if (!markers.length) { exclude('描画できる約定日時・価格なし'); continue; }
     plan.trades++;
+    plan.symbolCounts[trade.symbol] = (plan.symbolCounts[trade.symbol] || 0) + 1;
     if (resolved.status === 'Open') {
       plan.open++;
       if (asOf > entryTime) spans.push({ start: entryTime, end: asOf, result: 4 });
@@ -139,6 +135,8 @@ function buildPineExport(trades, { symbol, start, end, zone, asOf = Date.now() }
     }
   }
   plan.markers.sort((a, b) => a[0] - b[0]);
+  plan.firstFill = plan.markers[0]?.[0] ?? null;
+  plan.lastFill = plan.markers.at(-1)?.[0] ?? null;
   plan.backgrounds = pineBackgroundSegments(spans);
   return plan;
 }
@@ -364,7 +362,7 @@ function openPineExport() {
   const dialog = document.getElementById('pine-export-dialog');
   const symbol = document.getElementById('pine-export-symbol');
   const previous = symbol.value;
-  const symbols = [...new Set(load().filter(isCryptoTrade).map(trade => trade.symbol).filter(pineExportMarket))].sort();
+  const symbols = [...new Set(load().filter(isCryptoTrade).map(trade => cryptoBaseAsset(trade.symbol)).filter(Boolean))].sort();
   symbol.replaceChildren(new Option('銘柄を選択', ''), ...symbols.map(value => new Option(value, value)));
   if (symbols.includes(previous)) symbol.value = previous;
   clearPineExport();
@@ -387,9 +385,16 @@ function generatePineExport() {
     const plan = buildPineExport(load(), { symbol: value('symbol'), start: value('start'), end: value('end'), zone: value('zone') });
     const excluded = Object.entries(plan.excluded).map(([reason, count]) => reason + ' ' + count + '件');
     const lineCount = plan.connections.length + plan.averages.length;
+    const symbols = Object.entries(plan.symbolCounts).map(([raw, count]) => raw + ' ' + count + '件');
+    const formatFill = time => time === null ? '—'
+      : new Date(time + PINE_EXPORT_ZONES[plan.zone] * 60000).toISOString().slice(0, 19).replace('T', ' ');
     document.getElementById('pine-export-summary').textContent = [
+      `対象ベース資産：${plan.base}`,
       `対象期間 ${plan.start} ～ ${plan.end}（${plan.zone}）`,
       `対象Trade ${plan.trades}件（Closed ${plan.closed}・Open ${plan.open}）`,
+      `保存銘柄内訳：${symbols.join(' / ') || '—'}`,
+      `最古の出力約定日時：${formatFill(plan.firstFill)}`,
+      `最新の出力約定日時：${formatFill(plan.lastFill)}`,
       `出力対象外 ${Object.values(plan.excluded).reduce((sum, count) => sum + count, 0)}件${excluded.length ? '（' + excluded.join('、') + '）' : ''}`,
       `出力Event ${plan.markers.length}件（期間外 ${plan.outside}件・日時／価格不足で描画不可 ${plan.missingMarkers}件）`,
       `Label ${plan.markers.length * PINE_LABELS_PER_FILL}/500（マーカー・約定点を表示時）、Line ${lineCount}/500（両設定ON時）、背景区間 ${plan.backgrounds.length}/${PINE_BACKGROUND_LIMIT}`,

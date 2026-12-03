@@ -55,6 +55,16 @@ TPO / Market Profile: Poor Lowあり
     await page.evaluate(() => closeModal());
   }
   try {
+    await test('New Entry keeps the entered market pair while deriving its shared base', async page => {
+      const raw = '更新種別: New Entry\n銘柄: binance : btc / usdt.p\n方向: Long\nエントリー日時: 2026-10-22 10:00:23\nエントリー価格: 65000\nポジションサイズ: 0.01\n手数料: 0';
+      await apply(page, raw);
+      await save(page);
+      const result = await page.evaluate(() => {
+        const t = load()[0];
+        return [t.symbol, tradeSymbolKey(t), t.cryptoJournal.analysisText];
+      });
+      assert.deepEqual(result, ['BINANCE:BTC/USDT.P', 'crypto:BTC', raw]);
+    });
     await test('all fields, multiline, independent BE/PnL, manual edits/save/reload/edit/backup/restore', async page => {
       await apply(page, full);
       assert.equal(await page.locator('#crypto-entry-at').inputValue(), '2026-10-22T10:30');
