@@ -130,6 +130,101 @@ const fs = require('node:fs/promises');
       assert.equal(invalid, true);
     });
 
+    await test('manual pair edit preserves identity while calendar, list and Reports group crypto aliases', async page => {
+      await begin(page, 'BTC', 'Long', null);
+      await save(page, 1);
+      await begin(page, 'BTC', 'Short', null);
+      await page.locator('input[name=crypto-asset][value="その他"]').check();
+      await page.locator('#crypto-symbol-other').fill(' btc / usdt ');
+      await save(page, 2);
+      const id = await page.evaluate(() => load().find(t => t.symbol === 'BTC/USDT').id);
+      await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id);
+      await page.locator('#crypto-symbol-other').fill('btc/usdc');
+      await save(page, 2);
+      assert.equal(await page.evaluate(id => load().find(t => t.id === id).symbol, id), 'BTC/USDC');
+      const result = await page.evaluate(() => {
+        const trades = load();
+        const options = gfAllTickers();
+        gfSelectedTickers = ['crypto:BTC'];
+        curMonth = new Date(2026, 9, 1);
+        renderCalendar();
+        const calendar = document.querySelector('[onclick="openDay(\'2026-10-22\')"] .day-open-count').textContent;
+        const report = document.createElement('div');
+        renderReportTickerSymbols(trades, report);
+        const reportTradeCount = report.querySelector('.report-table tbody td:nth-child(4)').textContent;
+        const reportRows = report.querySelector('.report-table').tBodies[0].rows.length;
+        document.getElementById('gf-side').value = 'short';
+        const short = applyGlobalFilter(trades).map(t => t.symbol);
+        document.getElementById('gf-side').value = '';
+        return { options, calendar, reportTradeCount, reportRows, short };
+      });
+      assert.deepEqual(result.options, [{ sym: 'crypto:BTC', count: 2 }]);
+      assert.match(result.calendar, /2 taken trades/);
+      assert.equal(result.reportTradeCount, '2');
+      assert.equal(result.reportRows, 1);
+      assert.deepEqual(result.short, ['BTC/USDC']);
+      await page.locator('#nav-trades').click();
+      assert.deepEqual((await page.locator('#trades-body tr td:nth-child(3) > div:first-child > strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
+      const csv = page.waitForEvent('download');
+      await page.evaluate(() => { activeDate = '2026-10-22'; activeWeekStart = null; exportDayTradesCSV(); });
+      assert.match(await fs.readFile(await (await csv).path(), 'utf8'), /^BTC\/USDC,/m);
+      const backup = page.waitForEvent('download');
+      await page.evaluate(() => backupData());
+      const raw = JSON.parse(await fs.readFile(await (await backup).path(), 'utf8'));
+      assert.deepEqual(await page.evaluate(data => parseJournalBackup(data).trades.map(t => t.symbol).sort(), raw), ['BTC', 'BTC/USDC']);
+    });
+
+    await test('partial symbol search intersects exact ticker, date, direction and tag filters', async page => {
+      const result = await page.evaluate(async () => {
+        const fixtures = [
+          ['BTC', '22', 'Long', ['focus']], ['BTCUSDT', '22', 'Short', ['focus']],
+          ['BTCUSD', '23', 'Short', ['focus']], ['BTCUSDC', '22', 'Short', []],
+          ['WBTC', '22', 'Short', ['focus']], ['BCH', '22', 'Short', ['focus']],
+          ['ETH', '22', 'Long', []], ['WETH', '22', 'Long', []],
+          ['SOL', '22', 'Long', []], ['JITOSOL', '22', 'Long', []],
+        ];
+        for (const [symbol, day, direction, tags] of fixtures) {
+          const date = '2026-10-' + day;
+          await dbPut('trades', { id: symbol, symbol, date, tags, type: 'stock', side: direction.toLowerCase(),
+            cryptoJournal: { version: 1, direction, entryAt: date + 'T12:34:56', entryPrice: 100,
+              positionSize: 1, entryFee: 0, strategy: 'SFP' } });
+        }
+        await _initStorageCore();
+        const before = JSON.stringify(await dbSnapshot());
+        const search = document.getElementById('gf-srch');
+        search.value = ' bt ';
+        const freeText = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        const selected = {};
+        search.value = '';
+        for (const base of ['BTC', 'WBTC', 'ETH', 'WETH', 'SOL', 'JITOSOL']) {
+          gfSelectedTickers = ['crypto:' + base];
+          selected[base] = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        }
+        search.value = 'BTC';
+        gfSelectedTickers = ['crypto:BTC'];
+        const both = applyGlobalFilter(load()).map(t => t.symbol).sort();
+        document.getElementById('gf-date').value = 'custom';
+        document.getElementById('gf-from').value = '2026-10-22';
+        document.getElementById('gf-to').value = '2026-10-22';
+        document.getElementById('gf-side').value = 'short';
+        gfSelectedTags = { include: ['focus'], exclude: [] };
+        const combined = applyGlobalFilter(load()).map(t => [t.symbol, t.cryptoJournal.strategy]);
+        const report = document.createElement('div');
+        renderReportTickerSymbols(load(), report);
+        const groups = Object.fromEntries([...report.querySelector('.report-table').tBodies[0].rows]
+          .map(row => [row.cells[0].textContent, Number(row.cells[3].textContent)]));
+        return { freeText, selected, both, combined, groups, unchanged: before === JSON.stringify(await dbSnapshot()) };
+      });
+      const btc = ['BTC', 'BTCUSD', 'BTCUSDC', 'BTCUSDT'];
+      assert.deepEqual(result.freeText, [...btc, 'WBTC']);
+      assert.deepEqual(result.selected, { BTC: btc, WBTC: ['WBTC'], ETH: ['ETH'], WETH: ['WETH'],
+        SOL: ['SOL'], JITOSOL: ['JITOSOL'] });
+      assert.deepEqual(result.both, btc);
+      assert.deepEqual(result.combined, [['BTCUSDT', 'SFP']]);
+      assert.deepEqual(result.groups, { BTC: 4, WBTC: 1, BCH: 1, ETH: 1, WETH: 1, SOL: 1, JITOSOL: 1 });
+      assert.equal(result.unchanged, true);
+    });
+
     await test('legacy editing keeps unknown fields and creates no crypto metadata', async page => {
       await page.evaluate(async () => {
         await save([{ id: 'legacy', date: todayStr(), symbol: 'OLD', type: 'stock', notes: 'old', customFutureField: { keep: true },

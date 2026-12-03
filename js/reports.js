@@ -560,12 +560,12 @@ function rptGetCrossColumns() {
   // symbol-based (top10 / bottom10)
   var symCounts = {};
   for (var s = 0; s < allTrades.length; s++) {
-    var sym = ((allTrades[s].symbol) || '').toUpperCase().trim();
+    var sym = tradeSymbolKey(allTrades[s]);
     if (sym) symCounts[sym] = (symCounts[sym] || 0) + 1;
   }
   var allSyms = Object.keys(symCounts).sort(function(a, b) { return symCounts[b] - symCounts[a]; });
   var cols = activeRiskSymView === 'bottom10' ? allSyms.slice(-10) : allSyms.slice(0, 10);
-  return cols.map(function(s2) { return { key: s2, label: s2 }; });
+  return cols.map(function(s2) { return { key: s2, label: escHtml(tradeSymbolLabel(s2, allSyms)) }; });
 }
 
 function rptGetTradeColKey(t) {
@@ -606,7 +606,7 @@ function rptGetTradeColKey(t) {
       return vlbl ? [vlbl] : [];
     }
     default: { // top10 / bottom10
-      var sym = ((t.symbol) || '').toUpperCase().trim();
+      var sym = tradeSymbolKey(t);
       return sym ? [sym] : [];
     }
   }
@@ -779,7 +779,7 @@ function renderTickerSummaryTable(firstHeader, labels, statsArr) {
 function renderReportTickerSymbols(trades, el) {
   var bySymbol = {};
   for (var i = 0; i < trades.length; i++) {
-    var sym = ((trades[i].symbol) || '').toUpperCase().trim();
+    var sym = tradeSymbolKey(trades[i]);
     if (!sym) continue;
     if (!bySymbol[sym]) bySymbol[sym] = [];
     bySymbol[sym].push(trades[i]);
@@ -792,10 +792,11 @@ function renderReportTickerSymbols(trades, el) {
     return;
   }
   var statsArr  = symbols.map(function(s) { return buildRptGroupStats(bySymbol[s]); });
-  var cards     = pickRptHighlights(statsArr, 'symbol', symbols);
-  var rowGroups = symbols.map(function(s) { return { label: s, trades: bySymbol[s] }; });
+  var labels = symbols.map(s => escHtml(tradeSymbolLabel(s, symbols)));
+  var cards     = pickRptHighlights(statsArr, 'symbol', labels);
+  var rowGroups = symbols.map(function(s, i) { return { label: labels[i], trades: bySymbol[s] }; });
   el.innerHTML  = renderRptCards(cards)
-                + renderTickerSummaryTable('Symbol', symbols, statsArr)
+                + renderTickerSummaryTable('Symbol', labels, statsArr)
                 + renderCrossAnalysis(rowGroups, trades);
 }
 

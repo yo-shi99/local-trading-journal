@@ -113,7 +113,7 @@ function parseAnalysisText(text, { registration = false } = {}) {
     } else if (key === 'result') {
       parsed = ({ win: 'Win', '勝ち': 'Win', '勝利': 'Win', loss: 'Loss', lose: 'Loss', '負け': 'Loss', be: 'BE', breakeven: 'BE', '建値': 'BE', '引き分け': 'BE' })[normalizeAnalysisKey(value)];
     } else if (key === 'symbol') {
-      parsed = ({ bitcoin: 'BTC', 'ビットコイン': 'BTC', ethereum: 'ETH', 'イーサリアム': 'ETH', solana: 'SOL', 'ソラナ': 'SOL' })[normalizeAnalysisKey(value)] || value.replace(/^[$#]/, '').toUpperCase();
+      parsed = ({ bitcoin: 'BTC', 'ビットコイン': 'BTC', ethereum: 'ETH', 'イーサリアム': 'ETH', solana: 'SOL', 'ソラナ': 'SOL' })[normalizeAnalysisKey(value)] || normalizeEnteredSymbol(value.replace(/^[$#]/, ''));
       if (!/^[A-Z0-9][A-Z0-9/_.:-]{0,39}$/.test(parsed)) parsed = undefined;
     } else if (key === 'strategy') {
       parsed = ({ breakout: 'Breakout', 'ブレイクアウト': 'Breakout', sfp: 'SFP', swingfailurepattern: 'SFP',
