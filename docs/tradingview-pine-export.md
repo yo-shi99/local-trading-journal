@@ -16,11 +16,13 @@
 
 ## 表示設定
 
+インジケーターは `behind_chart = false` でチャートの前面に表示します。約定点・マーカー・各ライン・背景色に適用されます。背景色は透過表示ですが、ローソク足と重なる部分の見え方も変わります。すでに追加済みの場合は、既存のインジケーターをチャートから削除し、更新したPine Scriptを再追加してください。保存やコードの更新だけでは、この表示位置の変更は反映されません。
+
 - **Marker Size** はSmall／Normal／Largeで、初期値はNormalです。Enは青、Adは水色、Tpは緑、Slは赤、Exは黄です。保存済みの方向に従い、LongのEn／AdとShortのTp／Sl／Ex（Buy）は下、残りのSellは上です。方向不明の記録は、対応足があれば約定点だけを表示します。
-- **Marker Candle Spacing** は足の高値と安値の差に対する余白の倍率です。初期値は0.18で、値幅の小さい足にも最小余白があります。同じ足の同じ側でのみラベルを積み上げます。ズームや近隣の足の位置によってはラベル同士が重なることがあります。
-- **Show Marker Background** と **Show Marker Text** は初期値ONです。背景のみなら色付きの丸、文字のみならチャートの文字色で表示します。両方OFFにするとラベルを隠します。**Show Execution Point** は初期値ONで、ラベルとは独立して制御できます。背景なしの円「●」を表示し、**Execution Point Size** は初期値12（6〜24の整数）、**Execution Point Color** は初期値が白です。ツールチップにはUTCの約定日時、保存価格、方向、イベント種別を表示します。
-- 接続線は水色の幅1の破線です。**Connection Line Width** と **Connection Line Style** で変更できます。平均建値はオレンジの幅3の実線で、**Average Entry Line Width** と **Average Entry Line Color** で変更できます。
-- **Show Open Trade Background** は初期値ON、**Open Background Color** は青です。既存の **Show Trade Background** が背景全体を制御し、**Background Transparency** は全区分共通で初期値94です。
+- **Marker Candle Spacing** は足の高値と安値の差に対する余白の倍率です。初期値は0.10で、値幅の小さい足にも最小余白があります。同じ足の同じ側でのみラベルを積み上げます。ズームや近隣の足の位置によってはラベル同士が重なることがあります。
+- **Show Marker Background** と **Show Marker Text** は初期値ONです。背景のみなら色付きの丸、文字のみならチャートの文字色で表示します。両方OFFにするとラベルを隠します。**Show Execution Point** は初期値ONで、ラベルとは独立して制御できます。背景なしの円「●」を表示し、**Execution Point Size** は初期値7（6〜24の整数）、**Execution Point Color** は初期値が白です。ツールチップにはUTCの約定日時、保存価格、方向、イベント種別を表示します。
+- 接続線は水色の幅3の破線です。**Connection Line Width** と **Connection Line Style** で変更できます。平均建値はオレンジの幅3の実線で、**Average Entry Line Width** と **Average Entry Line Color** で変更できます。
+- **Show Open Trade Background** は初期値ON、**Open Background Color** は青です。既存の **Show Trade Background** が背景全体を制御し、**Background Transparency** は全区分共通で初期値80です。
 
 ## TradingViewでの受入確認
 

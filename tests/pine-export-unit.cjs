@@ -311,10 +311,10 @@ test('execution point is independently rendered at exact coordinates and styles 
   assert.match(source, /str.format_time\(fillTime, "yyyy-MM-dd HH:mm:ss", "UTC"\)/);
   assert.match(source, /if showExecutionPoint or showMarkerBackground or showMarkerText/);
   assert.match(source, /label.new\(barOpen, markerPrice, showMarkerText/);
-  assert.match(source, /input.int\(12, "Execution Point Size", minval = 6, maxval = 24\)/);
+  assert.match(source, /input.int\(7, "Execution Point Size", minval = 6, maxval = 24\)/);
   assert.match(source, /input.color\(color.white, "Execution Point Color"\)/);
   assert.match(source, /color = average \? averageColor : color.aqua, width = average \? averageWidth : connectionWidth, style = average \? line.style_solid : connectionStroke/);
-  assert.match(source, /input.int\(94, "Background Transparency"/);
+  assert.match(source, /input.int\(80, "Background Transparency"/);
 });
 
 test('connection and average endpoints share the same bar map as fills without changing their prices', () => {
@@ -337,6 +337,23 @@ test('connection and average endpoints share the same bar map as fills without c
     if (t === closed) assert.deepEqual(lines.filter(row => row[0] === row[2]).map(row => [row[1], row[3]]), [[100, 115], [115, 122.5]]);
     else assert.equal(lines.at(-1)[2], settings.asOf);
   }
+});
+
+test('foreground rendering and final defaults keep control ranges and initial toggles', () => {
+  const source = call('renderPineExport', call('buildPineExport', [trade(setup)], settings));
+  assert.match(source, /^indicator\(.*overlay = true, behind_chart = false, max_labels_count = 500, max_lines_count = 500\)$/m);
+  for (const declaration of [
+    'input.int(80, "Background Transparency", minval = 0, maxval = 100)',
+    'input.string("Normal", "Marker Size", options = ["Small", "Normal", "Large"])',
+    'input.float(0.10, "Marker Candle Spacing", minval = 0.05, maxval = 2, step = 0.01,',
+    'input.int(7, "Execution Point Size", minval = 6, maxval = 24)',
+    'input.color(color.white, "Execution Point Color")',
+    'input.int(3, "Connection Line Width", minval = 1, maxval = 5)',
+    'input.string("Dashed", "Connection Line Style", options = ["Solid", "Dashed", "Dotted"])',
+    'input.int(3, "Average Entry Line Width", minval = 1, maxval = 5)',
+    ...['Show Trade Background', 'Show Open Trade Background', 'Show Marker Background', 'Show Marker Text', 'Show Execution Point'].map(name => `input.bool(true, "${name}")`),
+    ...['Show Trade Connection', 'Show Average Entry'].map(name => `input.bool(false, "${name}")`),
+  ]) assert.ok(source.includes(declaration), declaration);
 });
 
 test('all 250 fills retained at the two-label worst-case limit; 251 fills rejected', () => {
