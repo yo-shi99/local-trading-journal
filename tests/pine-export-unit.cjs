@@ -224,6 +224,23 @@ test('Pine output uses time/price coordinates, chart currency gate, and no perso
   assert.doesNotMatch(source, /private-|strategy\(|request\.|bar_index/);
   assert.equal(call('pineNumberText', 1.25e-9), '0.00000000125');
 });
+test('visibility settings preserve execution coordinates and stagger nearby labels', () => {
+  const p = call('buildPineExport', [trade(setup)], settings);
+  const original = JSON.stringify(p);
+  const source = call('renderPineExport', p);
+  assert.equal(JSON.stringify(p), original);
+  const expected = p.markers.map((row, index) => [...row, index % 3].join(',')).join(';');
+  assert.ok(source.includes('drawMarkers("' + expected + '")'));
+  for (const input of ['Marker Size', 'Marker Vertical Offset', 'Show Marker Background', 'Show Marker Text',
+    'Background Transparency', 'Connection Line Width', 'Connection Line Style', 'Average Entry Line Width', 'Average Entry Line Color']) {
+    assert.ok(source.includes('"' + input + '"'), input);
+  }
+  assert.match(source, /label.new\(fillTime, labelPrice,.*tooltip = kind \+ " \| Fill: "/);
+  assert.match(source, /markerOffset \/ 100 \* \(1 \+ lane \* 0\.65\)/);
+  assert.match(source, /color.aqua, connectionWidth, connectionStroke/);
+  assert.match(source, /averageColor, averageWidth, line.style_solid/);
+  assert.match(source, /input.int\(94, "Background Transparency"/);
+});
 test('all rows retained below limit and source generation refuses 501 objects', () => {
   const p = call('buildPineExport', [trade(setup)], settings);
   p.markers = Array(500).fill(p.markers[0]);

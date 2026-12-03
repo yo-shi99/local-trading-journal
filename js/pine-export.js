@@ -168,9 +168,11 @@ function renderPineExport(plan) {
     throw new Error('描画上限を超えています。期間を短縮するか分割してください。境界をまたぐTradeは分割後も全履歴を含みます。');
   }
   if (!plan.trades) throw new Error('出力対象のTradeがありません。');
-  const calls = (functionName, rows) => pineRows(rows).map(chunk => '        ' + functionName + '(' + chunk + ')').join('\n');
-  const drawingCalls = (rows, color) => pineRows(rows)
-    .map(chunk => '            drawLines(' + chunk + ', ' + color + ')').join('\n');
+  const calls = (functionName, rows, indent = '        ') => pineRows(rows)
+    .map(chunk => indent + functionName + '(' + chunk + ')').join('\n');
+  const drawingCalls = (rows, styling) => pineRows(rows)
+    .map(chunk => '            drawLines(' + chunk + ', ' + styling + ')').join('\n');
+  const markerRows = plan.markers.map((row, index) => [...row, index % 3]);
   const source = `//@version=6
 indicator("Local Trading Journal — ${plan.base}", overlay = true, max_labels_count = 500, max_lines_count = 500)
 
@@ -179,9 +181,19 @@ showBackground = input.bool(true, "Show Trade Background")
 winBackground = input.color(color.green, "Win Background Color")
 lossBackground = input.color(color.red, "Loss Background Color")
 beBackground = input.color(color.gray, "BE Background Color")
-opacity = input.int(88, "Background Transparency", minval = 0, maxval = 100)
+opacity = input.int(94, "Background Transparency", minval = 0, maxval = 100)
+markerSize = input.string("Normal", "Marker Size", options = ["Small", "Normal", "Large"])
+markerOffset = input.float(0.24, "Marker Vertical Offset", minval = 0, maxval = 5, step = 0.01, tooltip = "Percent of execution price. Zero plots labels at the exact price.")
+showMarkerBackground = input.bool(true, "Show Marker Background")
+showMarkerText = input.bool(true, "Show Marker Text")
 showConnection = input.bool(false, "Show Trade Connection")
+connectionWidth = input.int(1, "Connection Line Width", minval = 1, maxval = 5)
+connectionStyle = input.string("Dashed", "Connection Line Style", options = ["Solid", "Dashed", "Dotted"])
 showAverage = input.bool(false, "Show Average Entry")
+averageWidth = input.int(3, "Average Entry Line Width", minval = 1, maxval = 5)
+averageColor = input.color(color.orange, "Average Entry Line Color")
+markerTextSize = markerSize == "Small" ? size.small : markerSize == "Large" ? size.large : size.normal
+connectionStroke = connectionStyle == "Solid" ? line.style_solid : connectionStyle == "Dotted" ? line.style_dotted : line.style_dashed
 symbolOK = str.upper(syminfo.basecurrency) == "${plan.base}" and (syminfo.currency == "USD" or syminfo.currency == "USDC" or syminfo.currency == "USDT")
 var array<int> starts = array.new<int>()
 var array<int> ends = array.new<int>()
@@ -191,12 +203,26 @@ var int cursor = 0
 drawMarkers(string packed) =>
     for row in str.split(packed, ";")
         fields = str.split(row, ",")
-        label.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), array.get(fields, 2), xloc = xloc.bar_time, yloc = yloc.price, style = label.style_none, textcolor = chart.fg_color, size = size.tiny)
+        int fillTime = int(str.tonumber(array.get(fields, 0)))
+        float fillPrice = str.tonumber(array.get(fields, 1))
+        string kind = array.get(fields, 2)
+        int lane = int(str.tonumber(array.get(fields, 3)))
+        color badge = switch kind
+            "En" => #1849A9
+            "Ad" => #73D8F7
+            "Tp" => #11663D
+            "Sl" => #A82336
+            => #FFE073
+        bool above = kind == "Tp" or kind == "Ex"
+        float labelPrice = fillPrice * (1 + (above ? 1 : -1) * markerOffset / 100 * (1 + lane * 0.65))
+        color ink = not showMarkerBackground ? chart.fg_color : kind == "Ad" or kind == "Ex" ? #171B23 : color.white
+        string badgeStyle = not showMarkerBackground ? label.style_none : not showMarkerText ? label.style_circle : above ? label.style_label_down : label.style_label_up
+        label.new(fillTime, labelPrice, showMarkerText ? kind : "", xloc = xloc.bar_time, yloc = yloc.price, style = badgeStyle, color = badge, textcolor = ink, size = markerTextSize, tooltip = kind + " | Fill: " + array.get(fields, 1))
 
-drawLines(string packed, color stroke) =>
+drawLines(string packed, color stroke, int width, string strokeStyle) =>
     for row in str.split(packed, ";")
         fields = str.split(row, ",")
-        line.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), int(str.tonumber(array.get(fields, 2))), str.tonumber(array.get(fields, 3)), xloc = xloc.bar_time, color = stroke)
+        line.new(int(str.tonumber(array.get(fields, 0))), str.tonumber(array.get(fields, 1)), int(str.tonumber(array.get(fields, 2))), str.tonumber(array.get(fields, 3)), xloc = xloc.bar_time, color = stroke, width = width, style = strokeStyle)
 
 readBackground(string packed) =>
     for row in str.split(packed, ";")
@@ -207,10 +233,11 @@ readBackground(string packed) =>
 
 if barstate.isfirst
     if symbolOK
-${calls('drawMarkers', plan.markers)}
+        if showMarkerBackground or showMarkerText
+${calls('drawMarkers', markerRows, '            ')}
 ${calls('readBackground', plan.backgrounds)}
-${plan.connections.length ? '        if showConnection\n' + drawingCalls(plan.connections, 'color.aqua') : ''}
-${plan.averages.length ? '        if showAverage\n' + drawingCalls(plan.averages, 'color.orange') : ''}
+${plan.connections.length ? '        if showConnection\n' + drawingCalls(plan.connections, 'color.aqua, connectionWidth, connectionStroke') : ''}
+${plan.averages.length ? '        if showAverage\n' + drawingCalls(plan.averages, 'averageColor, averageWidth, line.style_solid') : ''}
     else
         var table warning = table.new(position.top_right, 1, 1)
         table.cell(warning, 0, 0, "Select a ${plan.base} USD/USDC/USDT chart", text_color = color.white, bgcolor = color.red)

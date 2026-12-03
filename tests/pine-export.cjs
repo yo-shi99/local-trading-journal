@@ -43,7 +43,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     await dialog.getByRole('button', { name: 'Pine Script生成' }).click();
     const source = await dialog.getByLabel('Pine Script v6').inputValue();
     assert.match(source, /\/\/@version=6/);
-    assert.match(source, /drawLines\("[^"]*,100,\d+,115;\d+,115,\d+,115", color.orange\)/);
+    assert.match(source, /drawLines\("[^"]*,100,\d+,115;\d+,115,\d+,115", averageColor, averageWidth, line.style_solid\)/);
     assert.doesNotMatch(source, /private-note/);
     assert.match(await dialog.locator('#pine-export-summary').innerText(), /期間外 1件/);
     assert.equal(await dialog.evaluate(el => el.clientWidth + 1 >= el.scrollWidth), true);
