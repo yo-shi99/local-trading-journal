@@ -109,5 +109,41 @@ test('same trade same-category references share one attachment', () => {
   assert.equal(trade.screenshots.length, 1);
   assert.equal(trade.screenshots[0].importImageRefs.length, 2);
 });
+test('overrides affect only their target and missing manual targets stay unresolved', () => {
+  const first = previewBulkTradeImport(samples[6]).drafts;
+  const file = { name: '1000005550.png', image: {} };
+  const firstPlan = getBulkTradeImagePlan(first, [file]);
+  const [exit, entry] = firstPlan.images[0].links;
+  file.overrides = new Map([[exit.key, { category: 'Other' }]]);
+  const linked = getBulkTradeImagePlan(first, [file]).images[0].links;
+  assert.equal(linked[0].category, 'Other');
+  assert.equal(linked[0].manualCategory, true);
+  assert.equal(linked[1].manualCategory, false);
+  const oldLine = '画像ファイル名: ["1000005550.png"]';
+  const last = samples[6].lastIndexOf(oldLine);
+  const updated = previewBulkTradeImport((samples[6].slice(0, last) + samples[6].slice(last + oldLine.length)).replace('ポジションサイズ: 2', '画像ファイル名: ["1000005550.png"]\\nポジションサイズ: 2')).drafts;
+  const changed = getBulkTradeImagePlan(updated, [file]).images[0];
+  assert.equal(changed.links.map(link => link.category).join(), 'Entry,Other');
+  file.overrides.set(entry.key, { removed: true });
+  assert.equal(getBulkTradeImagePlan(first, [file]).images[0].links.length, 1);
+  assert.equal(getBulkTradeImagePlan(first.slice(1), [file]).images[0].stale, true);
+  delete file.overrides;
+  assert.equal(getBulkTradeImagePlan(first, [file]).images[0].links.length, 2);
+});
+test('duplicate warnings share crypto normalization but retain direction, fills and explicit candidate status', () => {
+  const { drafts } = previewBulkTradeImport(samples[0]);
+  const trade = drafts[0].trade;
+  const variants = ['BTC', 'BTCUSDT', 'BTC/USDT', 'BTCUSD', 'BTCUSDC', 'BINANCE:BTCUSDT.P'];
+  const existing = variants.map((symbol, i) => ({ ...trade, id: String(i), symbol }));
+  existing.push({ ...trade, id: 'wrapped', symbol: 'WBTC' }, { ...trade, id: 'unknown', symbol: 'ZZBTCUSDT' },
+    { ...trade, id: 'short', cryptoJournal: { ...trade.cryptoJournal, direction: 'Short' } },
+    { ...trade, id: 'stock', cryptoJournal: undefined },
+    { ...trade, id: 'different-price', cryptoJournal: { ...trade.cryptoJournal, entryPrice: 101 } },
+    { ...trade, id: 'different-history', events: [] });
+  const matches = bulkTradeDuplicateCandidates(drafts, existing).get('1');
+  assert.equal(matches.length, variants.length + 1);
+  assert.equal(matches.find(x => x.id === 'different-history').exact, false);
+  assert.equal(matches.some(x => x.id === 'wrapped' || x.id === 'unknown' || x.id === 'stock'), false);
+});
 console.log(passed + ' tests passed');
 `, context);

@@ -91,7 +91,7 @@ function newBulkCryptoTrade({ fields: f, rawText }) {
     entryPrice: f.entryPrice, positionSize: f.positionSize, entryFee: f.entryFee,
     stopLossPrice: f.stopLossPrice ?? null, takeProfitPrice: f.takeProfitPrice ?? null, realizedPnl: null,
     strategy: known ? f.strategy : f.strategy ? 'その他' : '', strategyOther: known ? '' : f.strategy ?? '',
-    entryReason: f.entryReason ?? '', review: f.review ?? '', analysisText: rawText,
+    entryReason: f.entryReason ?? '', review: f.review ?? '', analysisText: rawText, analysisTextFormat: 'bulk-v1',
     orderFlow: Object.fromEntries(CRYPTO_FLOW_FIELDS.map(([key]) => [key, f[key] ?? ''])),
     entryAnalysis: Object.fromEntries(ENTRY_ANALYSIS_FIELDS.filter(([key]) => Object.hasOwn(f, key)).map(([key]) => [key, f[key]])),
   };
@@ -127,7 +127,7 @@ function previewBulkTradeImport(text) {
           const time = tradeEventTimeKey(entry.event.datetime);
           if (time < latest) throw new Error('Event ' + entry.key + ': 約定日時が逆順です。');
           latest = time;
-          trade = withTradeEvent(trade, entry.event);
+          trade = withTradeEvent(trade, { ...entry.event, rawTextFormat: 'bulk-v1' });
           entry.persistedId = trade.events.at(-1).id;
           const state = getResolvedTradeState(trade);
           if (!state.isValid) throw new Error('Event ' + entry.key + ': ' + state.issues.map(issue => issue.code).join('、'));
@@ -147,10 +147,10 @@ function previewBulkTradeImport(text) {
   return { drafts, errors };
 }
 
-function bulkTradeEntryKey(trade) {
+function bulkTradeEntryKey(trade, baseAsset = true) {
   const entry = (Array.isArray(trade.events) && trade.events.find(event => event?.type === 'Entry')) || getLegacyEntryBaseline(trade);
   if (!entry || !validTradeEventDateTime(entry.datetime)) return null;
-  return JSON.stringify([normalizeEnteredSymbol(trade.symbol ?? ''), trade.cryptoJournal?.direction?.toLowerCase() ?? trade.side,
+  return JSON.stringify([baseAsset ? tradeSymbolKey(trade) : normalizeEnteredSymbol(trade.symbol), trade.cryptoJournal?.direction?.toLowerCase() ?? trade.side,
     tradeEventTimeKey(entry.datetime), entry.price, entry.quantity]);
 }
 
@@ -180,6 +180,26 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
 async function bulkImportDigest(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+
+// Only committed batch insertions are broadcast. Each tab reads the records from IndexedDB.
+const bulkTradeChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ltj-bulk-trades') : null;
+if (bulkTradeChannel) bulkTradeChannel.onmessage = async ({ data }) => {
+  if (!Array.isArray(data) || !data.every(id => typeof id === 'string')) return;
+  try {
+    const known = new Set(load().map(trade => trade.id));
+    const missing = [...new Set(data)].filter(id => !known.has(id));
+    const trades = await Promise.all(missing.map(id => dbGet('trades', id)));
+    const current = new Set(load().map(trade => trade.id));
+    const additions = trades.filter(trade => trade && !current.has(trade.id));
+    if (!additions.length) return;
+    _trades = [...load(), ...additions];
+    if (eventEditDraft || hasTradeEditorNavigation()) {
+      renderStats();
+      renderCalendar();
+      if (state.view === 'trades') renderTrades();
+    } else refreshTradeManagementViews();
+  } catch (error) { console.error('Could not refresh bulk trades', error); }
+};
 
 async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
   if (!drafts.length || trades.length !== drafts.length) throw new Error('有効なプレビューを確認してください。');
@@ -218,4 +238,5 @@ async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
     };
   });
   _trades = [...load(), ...trades.map(trade => ({ ...trade, bulkImportReceipt: receipt }))];
+  bulkTradeChannel?.postMessage(trades.map(trade => trade.id));
 }

@@ -24,6 +24,9 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
     if (remove) {
       if (current.type === 'Entry') throw new Error('Entry eventは削除できません。取引削除とは分離しています。');
       next.events.splice(index, 1);
+      for (const image of next.screenshots ?? []) {
+        if (Array.isArray(image.importImageRefs)) image.importImageRefs = image.importImageRefs.filter(ref => ref?.eventId !== targetId);
+      }
     } else {
       if (patch.event?.type !== current.type) throw new Error('編集中eventと更新種別が一致しません。');
       protectRegisteredTradeAmount(current, patch.event, 'fee', '手数料');

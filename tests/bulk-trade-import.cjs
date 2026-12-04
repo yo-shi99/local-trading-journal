@@ -136,6 +136,130 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       assert.equal(results.filter(r => r === 'saved').length, 1);
       assert.equal(results.filter(r => r.includes('登録済み')).length, 1);
       assert.equal(await page.evaluate(async () => (await dbGetAll('trades')).length), 2);
+      await Promise.all([page, other].map(tab => tab.waitForFunction(() => load().length === 2)));
+      assert.deepEqual(await page.evaluate(() => load().map(trade => trade.id).sort()),
+        await other.evaluate(() => load().map(trade => trade.id).sort()));
+    });
+
+    await test('distinct batches reach both tabs while a preexisting trade draft saves independently', async (page, context) => {
+      await page.evaluate(async () => {
+        await dbPut('trades', { id: 'legacy', symbol: 'SPY', date: '2026-12-03', type: 'stock', side: 'long', legs: [] });
+        await _initStorageCore();
+      });
+      const other = await context.newPage();
+      await other.goto(base);
+      await other.waitForFunction(() => load().length === 1);
+      const persist = (tab, text) => tab.evaluate(async text => {
+        const { drafts } = previewBulkTradeImport(text);
+        await saveBulkTradeImport({ drafts, trades: drafts.map(d => d.trade), text, duplicates: new Map() });
+      }, text);
+      await Promise.all([
+        persist(page, samples[3]),
+        persist(other, samples[3].replace('09:00:01', '10:00:01')),
+        page.evaluate(async () => {
+          const old = load().find(t => t.id === 'legacy');
+          await replaceTradeDraftAtomic({ ...old, notes: '独立した編集' }, tradeDraftRevision(old));
+        }),
+      ]);
+      await Promise.all([page, other].map(tab => tab.waitForFunction(() => load().length === 3)));
+      const stored = await page.evaluate(() => dbGetAll('trades'));
+      assert.equal(stored.find(t => t.id === 'legacy').notes, '独立した編集');
+      for (const tab of [page, other]) assert.deepEqual(await tab.evaluate(() => load().map(t => t.id).sort()), stored.map(t => t.id).sort());
+    });
+
+    await test('every bulk event keeps continuation syntax and metadata through edits and real backup restore', async page => {
+      const text = samples[1].replaceAll('End Event', '画像ファイル名: ["each.png"]\nEnd Event')
+        .replace('エントリー価格: 100', 'エントリー価格: 100\nエントリー根拠: 原文\n  更新種別: メモ中の見出し');
+      await page.locator('#bulk-trade-files').setInputFiles(await file(page, 'each.png'));
+      await analyse(page, text);
+      await page.locator('#bulk-trade-save').click();
+      await waitStatus(page, '1件のTradeを登録しました');
+      await page.locator('#bulk-trade-close').click();
+      const initial = await page.evaluate(() => {
+        const trade = load()[0];
+        openTradeDetail(trade.id);
+        return { id: trade.id, ids: trade.events.map(e => e.id), types: trade.events.map(e => e.type), receipt: trade.bulkImportReceipt };
+      });
+      for (const [index, id] of ['legacy-entry', ...initial.ids].entries()) {
+        await page.evaluate(id => openEventEditor(id), id);
+        const raw = page.locator('#event-edit-text');
+        const text = await raw.inputValue();
+        const label = index === 0 ? 'エントリー根拠' : initial.types[index - 1] === 'Final Exit' ? '振り返り' : 'メモ';
+        let revised = text.replace('手数料: 0', '手数料: -0.1');
+        if (!revised.includes(label + ':')) revised += '\n' + label + ': 編集済み\n  更新種別: 原文\n  手数料: 分析';
+        else revised = revised.replace('原文', '編集済み').replace('メモ中の見出し', 'メモ中の見出し\n  手数料: 分析');
+        await raw.fill(revised);
+        await page.locator('#event-edit-analyse').click();
+        await page.locator('#event-edit-save').click();
+        await page.waitForSelector('#event-editor', { state: 'detached' });
+      }
+      const feeOnly = initial.ids[1];
+      await page.evaluate(id => openEventEditor(id), feeOnly);
+      const original = await page.locator('#event-edit-text').inputValue();
+      await page.locator('#event-edit-text').fill(original.replace('手数料: -0.02 USDT', '手数料: -0.07 USDT'));
+      await page.locator('#event-edit-analyse').click();
+      await page.locator('#event-edit-save').click();
+      await page.waitForSelector('#event-editor', { state: 'detached' });
+      const after = await page.evaluate(async id => {
+        const trade = await dbGet('trades', id);
+        return { ids: trade.events.map(e => e.id), receipt: trade.bulkImportReceipt, entry: trade.cryptoJournal.entryReason,
+          memos: trade.events.slice(0, -1).map(e => e.memo), addFee: trade.events[1].fee, exit: trade.exitUpdate.review,
+          refs: trade.screenshots.flatMap(s => s.importImageRefs).map(ref => ref.eventId).filter(Boolean) };
+      }, initial.id);
+      assert.deepEqual(after.ids, initial.ids);
+      assert.deepEqual(after.refs.sort(), [...initial.ids].sort());
+      assert.equal(after.receipt, initial.receipt);
+      assert.equal(after.addFee, -.07);
+      for (const value of [after.entry, ...after.memos, after.exit]) {
+        assert.match(value, /編集済み/);
+        assert.match(value, /\n更新種別:/);
+        assert.match(value, /\n手数料: 分析/);
+      }
+      await page.evaluate(async ({ id, ids }) => {
+        const t = load().find(t => t.id === id);
+        await replaceTradeDraftAtomic({ ...t, notes: 'other edit' }, tradeDraftRevision(t));
+        await mutateSavedScreenshots(id, images => images.map(image => ({ ...image, category: 'Other' })));
+        const current = load().find(t => t.id === id);
+        await mutateTradeHistory(id, ids[0], {}, updateImportRevision(current), true);
+      }, initial);
+      const before = await page.evaluate(async () => screenshotsForBackup(await dbSnapshot()));
+      const [trade] = before.trades;
+      assert.equal(trade.bulkImportReceipt, initial.receipt);
+      assert.equal(trade.notes, 'other edit');
+      assert.equal(trade.screenshots.every(image => image.category === 'Other'), true);
+      assert.equal(trade.screenshots.flatMap(image => image.importImageRefs).some(ref => ref.eventId === initial.ids[0]), false);
+      await page.evaluate(async id => dbDelete('trades', id), initial.id);
+      const fileData = { format: 'local-trading-journal', version: 10, databaseVersion: 5, exportedAt: new Date().toISOString(), stores: before };
+      const loaded = page.waitForEvent('load');
+      await page.setInputFiles('#restore-input', { name: 'bulk.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fileData)) });
+      await loaded;
+      await page.waitForFunction(() => load().length === 1);
+      const restored = await page.evaluate(async () => (await screenshotsForBackup(await dbSnapshot())).trades);
+      assert.deepEqual(restored, before.trades);
+    });
+
+    await test('shared image deletion is local; Reports, Calendar and Pine match individual fills', async page => {
+      const text = samples[6];
+      const value = await page.evaluate(async text => {
+        const { drafts } = previewBulkTradeImport(text);
+        const file = { name: '1000005550.png', image: { id: 'x', name: 'share.webp', width: 1, height: 1, type: 'image/webp',
+          size: 1, blob: new Blob(['x'], { type: 'image/webp' }) } };
+        const trades = bulkTradeImageRecords(getBulkTradeImagePlan(drafts, [file]), drafts);
+        await saveBulkTradeImport({ drafts, trades, text, duplicates: new Map() });
+        let individual = newBulkCryptoTrade(drafts[0].events[0]);
+        individual = { ...individual, id: trades[0].id };
+        for (const fill of drafts[0].events.slice(1)) individual = withTradeEvent(individual, previewUpdateImport(individual, fill.rawText).event);
+        const day = '2026-12-03';
+        const options = { symbol: 'BTC', start: day, end: day, zone: 'UTC', asOf: Date.UTC(2026, 11, 4) };
+        const snapshots = [trades[0], individual].map(t => {
+          const { entries, closed, ...period } = getPeriodTradeStats([t], day, day);
+          return [period, entries.length, closed.length, buildRptGroupStats([t]), renderPineExport(buildPineExport([t], options))];
+        });
+        await mutateSavedScreenshots(trades[0].id, () => []);
+        return { snapshots, images: await Promise.all(trades.map(async t => (await dbGet('trades', t.id)).screenshots.length)) };
+      }, text);
+      assert.deepEqual(value.snapshots[0], value.snapshots[1]);
+      assert.deepEqual(value.images, [0, 1]);
     });
 
     await test('ten trades, fifty fills and twenty compressed images', async page => {

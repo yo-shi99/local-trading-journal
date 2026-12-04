@@ -21,7 +21,7 @@ function resetBulkTradeImport() {
 function bulkTradeTargetKey(draft, event) {
   const fill = event?.event;
   const identity = fill ? [fill.type, fill.datetime, fill.price, fill.quantity] : [event?.type ?? null];
-  return JSON.stringify([draft.key, bulkTradeEntryKey(draft.trade), event?.key ?? null, identity]);
+  return JSON.stringify([draft.key, bulkTradeEntryKey(draft.trade, false), event?.key ?? null, identity]);
 }
 
 function getBulkTradeImagePlan(drafts, files) {
@@ -47,9 +47,16 @@ function getBulkTradeImagePlan(drafts, files) {
   const images = files.map(file => {
     const ambiguous = namedFiles.get(file.name).length !== 1;
     const automatic = file.image && !ambiguous ? expected.get(file.name) || [] : [];
-    const links = file.excluded || !file.image ? [] : file.links ?? automatic.map(key => ({ key, category: targets.get(key).category }));
-    const stale = links.some(link => !targets.has(link.key));
-    return { file, ambiguous, stale, links: links.filter(link => targets.has(link.key)) };
+    const overrides = file.overrides ?? new Map();
+    const keys = new Set([...automatic, ...[...overrides].filter(([, edit]) => edit.added).map(([key]) => key)]);
+    const links = file.excluded || !file.image ? [] : [...keys].filter(key => targets.has(key) && !overrides.get(key)?.removed)
+      .map(key => {
+        const edit = overrides.get(key);
+        return { key, category: edit?.category ?? targets.get(key).category, manualTarget: Boolean(edit?.added),
+          manualCategory: edit?.category !== undefined };
+      });
+    const stale = [...overrides].some(([key, edit]) => !edit.removed && (!targets.has(key) || !keys.has(key)));
+    return { file, ambiguous, stale, links };
   });
   return { targets, missing, images };
 }
@@ -139,7 +146,7 @@ function bulkTradeImageHtml(image, index, plan) {
   return `<details><summary>${escHtml(file.name || 'ファイル名なし')} · ${file.excluded ? '除外' : links.length + '件の紐付け'}</summary>
     ${file.thumbnail ? `<img src="${file.thumbnail}" alt="" loading="lazy" width="80" height="80">` : ''}
     ${diagnostics.length ? '<p>' + diagnostics.map(escHtml).join(' ') + '</p>' : ''}
-    ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${file.links ? '手動' : '自動'}</span>
+    ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${link.manualTarget ? '紐付け: 手動' : '紐付け: 自動'}${link.manualCategory ? ' · 種別: 手動' : ''}</span>
       <select aria-label="画像種別" data-category="${i}">${categories(link.category)}</select>
       <button type="button" data-remove="${i}">解除</button></div>`).join('')}
     ${file.image && !file.excluded && plan.targets.size ? `<div class="bulk-trade-link">
@@ -147,7 +154,7 @@ function bulkTradeImageHtml(image, index, plan) {
         .map(([key, target]) => `<option value="${escHtml(key)}">${escHtml(target.label)}</option>`).join('')}</select>
       <button type="button" data-add>紐付け追加</button></div>` : ''}
     <button type="button" data-exclude>${file.excluded ? '除外を取り消す' : '登録から除外'}</button>
-    ${file.links ? '<button type="button" data-auto>自動紐付けに戻す</button>' : ''}
+    ${file.overrides?.size ? '<button type="button" data-auto>自動紐付けに戻す</button>' : ''}
     </details>`;
 }
 
@@ -180,26 +187,26 @@ function renderBulkTradeImport() {
   display.querySelectorAll('details').forEach((detail, i) => { detail.open = Boolean(expanded[i]); });
   for (const section of display.querySelectorAll('[data-file]')) {
     const image = plan.images[Number(section.dataset.file)], { file } = image;
-    const manual = () => file.links ??= image.links.map(link => ({ ...link }));
+    const overrides = () => file.overrides ??= new Map();
     for (const select of section.querySelectorAll('[data-category]')) select.onchange = () => {
       const link = image.links[Number(select.dataset.category)];
-      manual().find(item => item.key === link.key).category = select.value;
+      overrides().set(link.key, { ...overrides().get(link.key), category: select.value });
       renderBulkTradeImport();
     };
     for (const button of section.querySelectorAll('[data-remove]')) button.onclick = () => {
       const link = image.links[Number(button.dataset.remove)];
-      file.links = manual().filter(item => item.key !== link.key);
+      overrides().set(link.key, { removed: true });
       renderBulkTradeImport();
     };
     const add = section.querySelector('[data-add]');
     if (add) add.onclick = () => {
       const key = section.querySelector('[data-target]').value;
-      if (key) manual().push({ key, category: plan.targets.get(key).category });
+      if (key) overrides().set(key, { category: overrides().get(key)?.category, added: true });
       renderBulkTradeImport();
     };
     section.querySelector('[data-exclude]').onclick = () => { file.excluded = !file.excluded; renderBulkTradeImport(); };
     const auto = section.querySelector('[data-auto]');
-    if (auto) auto.onclick = () => { delete file.links; renderBulkTradeImport(); };
+    if (auto) auto.onclick = () => { delete file.overrides; renderBulkTradeImport(); };
   }
   bulkTradeElement('save').disabled = bulkTradeBusy || !active || !drafts.length || Boolean(errors.length);
   for (const key of ['text', 'files', 'analyse', 'close', 'omit-images']) bulkTradeElement(key).disabled = bulkTradeBusy;
