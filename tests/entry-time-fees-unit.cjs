@@ -115,6 +115,14 @@ test('maker rebates contribute to dated totals and can change a closed Loss to W
   const raw='更新種別: Add Entry\n日時: 2026-11-12 01:00\n価格: 100\n数量: .005\n手数料: -.125 USDC';
   assert.equal(run('parseUpdateImportText(raw).event.fee',{raw}),-.125);
 });
+test('mixed positive, zero and rebate fees cancel without losing complete coverage',()=>{
+  const t={...base,cryptoJournal:{...base.cryptoJournal,entryFee:.25},events:[
+    close('Add Entry',.005,null,0,'2026-11-12T01:00','add'),
+    close('Final Exit',.05,.125,-.25,'2026-11-15T01:00','exit'),
+  ]};
+  const s=run('getResolvedTradeState(t)',{t});
+  assert.deepEqual([s.totalFees,s.feeCoverage,s.grossRealizedPnl,s.netRealizedPnl,s.accountingBasis],[0,'complete',.125,.125,'net']);
+});
 test('periods attribute cross-boundary costs and exits and leave mixed coverage Net unconfirmed',()=>{
   const t={...base,cryptoJournal:{...base.cryptoJournal,entryFee:2},events:[
     close('Add Entry',.005,null,1,'2026-11-12T01:00','add'),

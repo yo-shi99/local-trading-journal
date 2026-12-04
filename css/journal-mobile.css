@@ -169,6 +169,8 @@ body.journal-simple :focus-visible { outline: 2px solid var(--accent); outline-o
 
 #exit-update-editor > summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 600; }
 #update-import-preview { max-width: 100%; }
+#update-import-images select { width: 100%; min-width: 0; min-height: 44px; }
+#update-import-images figcaption { overflow-wrap: anywhere; }
 .resolved-trade-summary { border-left: 3px solid var(--accent); padding-left: 10px; }
 
 /* Dedicated trade management, shared mobile widths. */

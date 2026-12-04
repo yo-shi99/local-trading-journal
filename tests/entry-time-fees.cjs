@@ -36,30 +36,30 @@ await test('Net loss overrides positive gross; zero gross fee rate never NaN/Inf
 await test('manual fee edit and pasted fee edit update same ID/count and recalculate',async p=>{await real(p);const before=await p.evaluate(()=>({entry:structuredClone(load()[0].cryptoJournal),ids:load()[0].events.map(e=>e.id)}));await p.evaluate(()=>openEventEditor(load()[0].events[1].id));await p.locator('#event-edit-fee').fill('1');await p.locator('#event-edit-preview-button').click();await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditDraft&&!detailHistoryClosing);near(await p.evaluate(()=>getPnl(load()[0])),8.486947);await p.evaluate(()=>openEventEditor(load()[0].events[1].id));const raw=update('Final Exit','4.6068','0.724586','.022','2026-11-11 00:46:35');await p.locator('#event-edit-text').fill(raw);await p.locator('#event-edit-analyse').click();await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditDraft&&!detailHistoryClosing);near(await p.evaluate(()=>getPnl(load()[0])),8.762361);assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.id)),before.ids);assert.deepEqual(await p.evaluate(()=>load()[0].cryptoJournal),before.entry);});
 await test('no-fee paste edit preserves stored fee; explicit manual clear is rejected',async p=>{await real(p);await p.evaluate(()=>openEventEditor(load()[0].events[1].id));await p.locator('#event-edit-text').fill(update('Final Exit','4.6068','0.724586','.022','2026-11-11 00:46:35').replace('\n手数料: 0.724586 USDT',''));await p.locator('#event-edit-analyse').click();assert.equal(await p.locator('#event-edit-fee').inputValue(),'0.724586');await p.locator('#event-edit-fee').fill('');await p.locator('#event-edit-preview-button').click();assert.equal(await p.locator('#event-edit-save').isEnabled(),false);assert.match(await p.locator('#event-edit-preview').innerText(),/登録済みの手数料/);assert.equal(await p.evaluate(()=>load()[0].events[1].fee),.724586);});
 await test('backup/restore preserves second timestamps, fee, raw, category/Blob, Entry/Exit analysis',async p=>{await real(p);await p.evaluate(async()=>{const t=await dbGet('trades',load()[0].id),canvas=document.createElement('canvas');canvas.width=20;canvas.height=20;const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp'));t.screenshots=[{id:'img',name:'img.webp',type:blob.type,width:20,height:20,size:blob.size,blob,category:'Entry'}];t.exitUpdate={reason:'Exit',review:'保持',memo:'',analysis:{exitFuturesCvd:'Exit分析'}};await dbPut('trades',t);await _initStorageCore();});const before=await p.evaluate(async()=>screenshotsForBackup(await dbSnapshot()));const dl=p.waitForEvent('download');await p.evaluate(()=>backupData());const json=await fs.readFile(await(await dl).path());assert.equal(JSON.parse(json).version,10);assert.equal(JSON.parse(json).databaseVersion,5);await p.evaluate(()=>deleteTrade(load()[0].id));await p.waitForFunction(()=>load().length===0);const loaded=p.waitForEvent('load');await p.setInputFiles('#restore-input',{name:'fees.json',mimeType:'application/json',buffer:json});await loaded;await p.waitForFunction(()=>load().length===1);assert.deepEqual(await p.evaluate(async()=>screenshotsForBackup(await dbSnapshot())),before);assert.equal(await p.evaluate(()=>load()[0].screenshots[0].blob instanceof Blob),true);near(await p.evaluate(()=>getPnl(load()[0])),8.762361);});
-await test('all five imported fees persist, edit, and round-trip without creating an Entry event',async p=>{
- const id=await create(p,entry('2026-11-11 00:38:58','.045','0.5 USDC'));
+await test('all five imported rebates persist, edit, and round-trip without creating an Entry event',async p=>{
+ const id=await create(p,entry('2026-11-11 00:38:58','.045','-0.5 USDC'));
  const saved=await p.evaluate(id=>dbGet('trades',id),id);
- assert.equal(saved.cryptoJournal.entryFee,.5);assert.equal(Object.hasOwn(saved,'events'),false);
- await append(p,'更新種別: Add Entry\n日時: 2026-11-12 00:40:00\n価格: 73400\n数量: 0.005 BTC\n手数料: .25 USD');
- await append(p,update('Partial TP','1','.125','.01','2026-11-13 00:40:39'));
- await append(p,update('Partial SL','-.25','.125','.01','2026-11-14 00:40:39'));
- await append(p,update('Final Exit','.125','0','.03','2026-11-15 00:46:35'));
+ assert.equal(saved.cryptoJournal.entryFee,-.5);assert.equal(Object.hasOwn(saved,'events'),false);
+ await append(p,'更新種別: Add Entry\n日時: 2026-11-12 00:40:00\n価格: 73400\n数量: 0.005 BTC\n手数料: -.25 USD');
+ await append(p,update('Partial TP','1','-.125','.01','2026-11-13 00:40:39'));
+ await append(p,update('Partial SL','-.25','-.125','.01','2026-11-14 00:40:39'));
+ await append(p,update('Final Exit','.125','-.25','.03','2026-11-15 00:46:35'));
  const before=await p.evaluate(()=>load()[0]);
- assert.deepEqual(before.events.map(e=>[e.type,e.fee]),[['Add Entry',.25],['Partial TP',.125],['Partial SL',.125],['Final Exit',0]]);
+ assert.deepEqual(before.events.map(e=>[e.type,e.fee]),[['Add Entry',-.25],['Partial TP',-.125],['Partial SL',-.125],['Final Exit',-.25]]);
  assert.equal(before.events[0].realizedPnl,null);
  async function editFee(eventId,fee){
   await p.evaluate(id=>openEventEditor(id),eventId);
   await p.locator('#event-edit-fee').fill(fee);await p.locator('#event-edit-preview-button').click();
   await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditDraft&&!detailHistoryClosing);
  }
- for(const index of [0,1,2,3])await editFee(before.events[index].id,String(index/4));
+ for(const index of [0,1,2,3])await editFee(before.events[index].id,String(-(index+1)/4));
  assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.id)),before.events.map(e=>e.id));
- assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.fee)),[0,.25,.5,.75]);
+ assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.fee)),[-.25,-.5,-.75,-1]);
  assert.deepEqual(await p.evaluate(()=>load()[0].events.map(({fee,...facts})=>facts)),before.events.map(({fee,...facts})=>facts));
- await p.evaluate(()=>editTradeEntry('fields'));await p.locator('#crypto-entry-fee').fill('.75 USDC');
+ await p.evaluate(()=>editTradeEntry('fields'));await p.locator('#crypto-entry-fee').fill('-.75 USDC');
  await p.getByRole('button',{name:'Save Trade',exact:true}).click();
  await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation()&&!tradeEditorHistoryClosing);
- assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryFee),.75);
+ assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryFee),-.75);
  const download=p.waitForEvent('download');await p.evaluate(()=>backupData());
  const json=await fs.readFile(await(await download).path());
  assert.equal(JSON.parse(json).version,10);assert.equal(JSON.parse(json).databaseVersion,5);
@@ -68,13 +68,13 @@ await test('all five imported fees persist, edit, and round-trip without creatin
  await p.setInputFiles('#restore-input',{name:'fees.json',mimeType:'application/json',buffer:json});
  await loaded;await p.waitForFunction(()=>load().length===1);
  const restored=await p.evaluate(()=>load()[0]);
- assert.equal(restored.cryptoJournal.entryFee,.75);assert.deepEqual(restored.events.map(e=>e.fee),[0,.25,.5,.75]);
+ assert.equal(restored.cryptoJournal.entryFee,-.75);assert.deepEqual(restored.events.map(e=>e.fee),[-.25,-.5,-.75,-1]);
  assert.deepEqual(restored.events.map(e=>e.id),before.events.map(e=>e.id));
  await p.evaluate(async()=>{const t=load()[0];await appendTradeEvent(t.id,{type:'Entry',datetime:'2026-11-10T09:00',price:73400,quantity:.045,fee:0});openTradeDetail(t.id);});
  const entryEvent=await p.evaluate(()=>load()[0].events[0]);
- await editFee(entryEvent.id,'.125');
+ await editFee(entryEvent.id,'-.125');
  const explicit=await p.evaluate(()=>({fee:load()[0].events[0].fee,entryFee:load()[0].cryptoJournal.entryFee,total:getResolvedTradeState(load()[0]).totalFees}));
- assert.deepEqual(explicit,{fee:.125,entryFee:.75,total:1.625});
+ assert.deepEqual(explicit,{fee:-.125,entryFee:-.75,total:-2.625});
 });
 await test('invalid New Entry paste is blocked and a signed manual fee is saved',async p=>{
  await p.locator('.header-add-btn').click();
