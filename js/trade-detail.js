@@ -92,14 +92,17 @@ function analyseEventEdit(){
   const d=eventEditDraft,raw=document.getElementById('event-edit-text').value;
   try{
     let e,exit={},notices=[];
+    const trade = load().find(t => t.id === d.tradeId);
+    const storedRaw = d.target === 'legacy-entry' ? trade?.cryptoJournal?.analysisText : trade?.events?.find(event => event.id === d.target)?.rawText;
+    const indentedContinuation = Boolean(trade?.bulkImportReceipt && raw === storedRaw);
     if(d.type==='Entry'){
-      const p=parseAnalysisText(raw);if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
-      d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,load().find(t=>t.id===d.tradeId),d.target);
+      const p=parseAnalysisText(raw, { indentedContinuation });if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
+      d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,trade,d.target);
       e={type:'Entry',datetime:p.fields.entryAt,price:p.fields.entryPrice,quantity:p.fields.positionSize,realizedPnl:d.event.realizedPnl,reason:p.fields.entryReason??d.event.reason,memo:p.fields.review??d.event.memo};
       if(Object.hasOwn(p.fields,'entryFee'))e.fee=p.fields.entryFee;
       if(!e.datetime||!e.price||!e.quantity)throw new Error('Entry日時・価格・数量が必要です。');
     }else{
-      const p=parseUpdateImportText(raw, { editing: true });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
+      const p=parseUpdateImportText(raw, { editing: true, indentedContinuation });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
       e=d.target==='summary'?p.summary:p.event;exit=p.exitUpdate;
       if (d.target !== 'summary' && !Object.hasOwn(p.fields, 'realizedPnl')) delete e.realizedPnl;
       if((p.summary?'Final Summary':p.event.type)!==d.type)throw new Error('編集中eventと更新種別が一致しません。');

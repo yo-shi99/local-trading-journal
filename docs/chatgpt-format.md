@@ -147,6 +147,34 @@ Exit理由:
 メモ:
 振り返り:
 ```
+
+## トレード一括登録
+
+先頭は `Bulk Trade Import: 1`。各Tradeは `Trade: <ID>` と `End Trade`、各Eventは `Event: <ID>` と `End Event` で囲みます。
+IDは `[A-Za-z0-9_-]{1,40}`。Trade IDはテキスト全体、Event IDは同じTrade内で一意にし、アプリ内部IDとは区別します。
+Eventの先頭は `更新種別: <種別>`。上記の個別フォーマットの項目名・必須条件を使います。一括登録ではFinal Summaryを使いません。
+行頭に半角空白2個を付けた行は、直前の入力項目の継続です。区切り行に見える文章も同様にインデントします。
+各Eventに任意の `画像ファイル名: ["1000005550.png"]` を指定できます。ファイル名はJSON配列で、空欄または `[]` は画像なしです。
+
+### Exit Review
+
+約定を追加せず、既存のExit Reviewに反映します。Tradeの最後に1回だけ指定できます。
+
+```text
+更新種別: Exit Review
+メモ:
+Exit理由:
+Exit時Price Structure:
+Exit時Futures CVD:
+Exit時Spot CVD:
+Exit時OI:
+Exit時Funding Rate:
+Exit時Volume:
+Exit時Futures Bid & Ask Delta:
+Exit時Footprint:
+Exit時Order Book / Heatmap:
+振り返り:
+```
 <!-- END GENERATED -->
 
 ## 負数手数料の入力例
@@ -162,4 +190,52 @@ Exit理由:
 手数料: -0.000531 USDT
 理由:
 メモ:
+```
+
+### 一括登録を生成するときの規則
+
+- 新規TradeごとにNew Entryを最初に1回だけ記載します。Add Entry、Partial TP、Partial SL、Final Exitは約定順に記載します。同一秒の約定は元の順序を保持し、秒を丸めません。Open TradeではFinal Exitを省略します。Exit Reviewは任意です。
+- 約定履歴や注文詳細から、銘柄、約定時刻、売買方向、価格、数量、注文ID、手数料、実現損益を照合してください。欠けている数値を推測で記入しないでください。
+- TradingView、CoinGlass、Footprint、Heatmapなどのチャートでは、撮影時刻よりカーソル日時を優先し、銘柄、時間足、カーソル価格、表示価格帯、チャート構造も照合します。分かる場合は両者のタイムゾーンを考慮します。カーソルが足の開始時刻を示す場合、約定がその足の時間範囲に含まれるか確認します。同じ足に複数の約定がある場合は、価格・数量・方向などを追加で確認します。
+- 名前や画像番号の大小、添付順から対応を推測しないでください。特定できた画像だけを、実際のファイル名を変えず配列に記載します。共有できる場合は同じ名前を複数のEventに記載できます。特定できない画像は配列に含めず、利用者へ別途伝えます。
+- 一括テキストの外側に説明を置き、貼り付けるテキストはヘッダーから最後の `End Trade` までとします。
+
+操作、全ケースの完全なサンプル、Androidでの名前照合手順は [トレード一括登録ガイド](bulk-trade-import.md) を参照してください。
+
+### 一括出力の完全例（共有画像）
+
+```text
+Bulk Trade Import: 1
+Trade: 1
+Event: en
+更新種別: New Entry
+銘柄: BTCUSDT
+方向: Long
+エントリー日時: 2026-12-03 09:00:01
+エントリー価格: 100
+ポジションサイズ: 2
+手数料: 0
+End Event
+Event: ex
+更新種別: Final Exit
+決済日時: 2026-12-03 12:00:05
+Exit価格: 105
+決済数量: 2
+実現損益: 10
+手数料: 0
+画像ファイル名: ["1000005550.png"]
+End Event
+End Trade
+Trade: 2
+Event: en
+更新種別: New Entry
+銘柄: BTCUSDT
+方向: Long
+エントリー日時: 2026-12-03 12:00:05
+エントリー価格: 100
+ポジションサイズ: 2
+手数料: 0
+画像ファイル名: ["1000005550.png"]
+End Event
+End Trade
 ```

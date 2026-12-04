@@ -251,7 +251,8 @@ async function saveCryptoJournalTrade(options = {}) {
     const old = editingId ? load().find(t => t.id === editingId) : null;
     const entryRawText = document.getElementById('crypto-analysis-text').value;
     if (!editingId && document.getElementById('update-import-text').value.trim() && document.getElementById('update-import-text').value !== entryRawText) throw new Error('統一フォームで解析して確認してから保存してください。');
-    const textKind = classifyChatgptText(document.getElementById('crypto-analysis-text').value);
+    const indentedContinuation = Boolean(old?.bulkImportReceipt && entryRawText === old.cryptoJournal?.analysisText);
+    const textKind = classifyChatgptText(entryRawText, { indentedContinuation });
     if (textKind.kind === 'update' || textKind.kind === 'invalid' || (textKind.explicit && editingId && entryRawText !== old?.cryptoJournal?.analysisText)) {
       throw new Error(textKind.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : 'New Entryは新規取引画面で登録してください。更新種別も確認してください。');
     }

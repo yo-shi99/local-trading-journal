@@ -11,9 +11,10 @@ function analysisImportMarkup() {
   </div>`;
 }
 // Only an explicit, unambiguous type switches the workflow. Untyped text stays legacy Entry.
-function classifyChatgptText(text) {
+function classifyChatgptText(text, { indentedContinuation = false } = {}) {
   const types = [];
   for (const line of text.split(/\r?\n/)) {
+    if (indentedContinuation && line.startsWith('  ')) continue;
     const match = line.trim().replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '').match(/^([^:：]{1,80})[:：]\s*(.*)$/);
     if (match && entryImportKey(match[1]) === 'type') types.push(match[2].replace(/[*`]/g, '').trim());
   }
@@ -76,13 +77,14 @@ function analysisDate(raw) {
   const date = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(2, '0')}:${minute}${second===undefined?'':':'+second}`;
   return validCryptoDateTime(date) ? date : undefined;
 }
-function parseAnalysisText(text, { registration = false } = {}) {
+function parseAnalysisText(text, { registration = false, indentedContinuation = false } = {}) {
   const fields = {}, warnings = [], unknown = [], errors = [];
-  const classification = classifyChatgptText(text);
+  const classification = classifyChatgptText(text, { indentedContinuation });
   if (classification.kind !== 'entry') return { fields, warnings: [classification.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : '更新種別が不明または重複しています。'], unknown, errors, classification };
   let current = null;
   const blocks = [];
   for (const line of text.split(/\r?\n/)) {
+    if (indentedContinuation && line.startsWith('  ') && current) { current.value += '\n' + line.slice(2); continue; }
     const cleaned = line.trim().replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '');
     const match = cleaned.match(/^([^:：]{1,80})[:：]\s*(.*)$/);
     if (match) {
