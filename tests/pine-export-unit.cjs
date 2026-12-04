@@ -270,6 +270,14 @@ test('resolved Net, Gross, BE and undecided states drive the background without 
   ];
   assert.deepEqual(inputs.map(t => call('buildPineExport', [t], settings).backgrounds.map(i => i[2])), [[2], [1], [4], []]);
 });
+test('Pine preserves fill coordinates and uses the winner after signed rebates', () => {
+  const t = trade([{ ...setup[0], fee: -.5 }, { ...setup[4], quantity: 2, realizedPnl: -.25, fee: -.5 }]);
+  const plan = call('buildPineExport', [t], settings);
+  assert.equal(plan.backgrounds[0][2], 1);
+  assert.deepEqual(plan.markers.map(row => row.slice(0, 3)), [
+    [Date.parse(en + '+09:00'), 90000, 'En'], [Date.parse(ex + '+09:00'), 91400, 'Ex'],
+  ]);
+});
 test('single instant and different outcomes remain visible without giving one priority', () => {
   assert.deepEqual(call('pineBackgroundSegments', [{ start: 1, end: 5, result: 1 },
     { start: 3, end: 3, result: 2 }]), [[1, 3, 1], [3, 4, 3], [4, 6, 1]]);

@@ -179,11 +179,42 @@ ROE: -3.96%
       await page.reload(); await page.waitForFunction(() => load().length === 1); assert.deepEqual(await snapshot(page), before);
     });
 
+    await test('automatic image categories follow type in either input order and manual override wins', async page => {
+      const id = await create(page, true);
+      const old = (await snapshot(page)).trades[0].screenshots[0];
+      await edit(page, id);
+      const input = page.locator('#update-import-text');
+      const category = page.locator('#update-import-category');
+      const selectImage = async () => {
+        await page.setInputFiles('#update-import-input', await image(page));
+        await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
+      };
+      await input.fill(actual);
+      assert.equal(await category.inputValue(), 'Exit');
+      await selectImage();
+      assert.match(await page.locator('#update-import-images').innerText(), /Exit/);
+      for (const type of ['Add Entry', 'Partial TP', 'Partial SL']) {
+        await input.fill(text(type));
+        assert.equal(await category.inputValue(), 'Update');
+        assert.match(await page.locator('#update-import-images').innerText(), /Update/);
+      }
+      await input.fill(actual);
+      assert.equal(await category.inputValue(), 'Exit');
+      await category.selectOption('Other');
+      await analyse(page, actual.replace('手数料: 0','手数料: -0.25 USDT'));
+      assert.equal(await category.inputValue(), 'Other');
+      await confirm(page, 1);
+      const t = (await snapshot(page)).trades[0];
+      assert.deepEqual(t.screenshots[0], old);
+      assert.equal(t.screenshots[1].category, 'Other');
+      assert.equal(t.events[0].fee, -.25);
+    });
+
     await test('backup/delete/restore preserves seconds, raw text, event, Exit metadata, categories and Blob bytes', async page => {
       const id = await create(page, true); await edit(page, id);
       await page.setInputFiles('#update-import-input', await image(page)); await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
-      await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual); await confirm(page, 1);
-      const expected = (await snapshot(page)).trades[0]; assert.equal(expected.screenshots[1].category, 'Other');
+      await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual.replace('手数料: 0', '手数料: -0.125 USDC')); await confirm(page, 1);
+      const expected = (await snapshot(page)).trades[0]; assert.equal(expected.screenshots[1].category, 'Other'); assert.equal(expected.events[0].fee, -.125);
       await page.evaluate(() => closeModal()); const dl = page.waitForEvent('download'); await page.evaluate(() => backupData()); const backup = await fs.readFile(await (await dl).path());
       assert.equal(JSON.parse(backup).version, 10); assert.equal(JSON.parse(backup).databaseVersion, 5);
       await page.evaluate(id => deleteTrade(id), id); await page.waitForFunction(() => load().length === 0);

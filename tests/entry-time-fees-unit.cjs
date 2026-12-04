@@ -9,8 +9,8 @@ const text=(type='Partial TP',fee='0.757153 USDT')=>`更新種別: ${type}\n決�
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,`${a} != ${b}`);
 for(const raw of ['2026-11-09 21:05:18','2026/11/9 21:05:18','2026年11月9日 21時05分18秒','2026-11-09T21:05:00','2026-11-09 21:05'])test('Entry parser preserves '+raw,()=>{const s=run('analysisDate(raw)',{raw});assert.ok(s.startsWith('2026-11-09T21:05'));assert.equal(s.length,raw.endsWith('21:05')?16:19);});
 for(const value of ['2026-02-30 21:05:18','2026-11-09 25:05:18','2026-11-09 21:05:60','2026-11-09 21:05:18Z'])test('invalid/local timezone-ambiguous Entry rejected '+value,()=>assert.equal(run('analysisDate(raw)??null',{raw:value}),null));
-for(const type of ['Partial TP','Partial SL','Final Exit'])for(const fee of ['0.757153 USDT','0',''])test(type+' fee '+JSON.stringify(fee),()=>{const p=run('parseUpdateImportText(raw)',{raw:text(type,fee)});assert.equal(p.errors.length,fee===''?1:0);assert.equal(p.event.fee,fee===''?null:Number.parseFloat(fee));assert.equal(p.event.rawText,text(type,fee));assert.equal(p.unknown[0].label,'未知');});
-for(const bad of ['-0.1 USDT','Infinity','NaN','2%','不明'])test('fee invalid '+bad,()=>assert.ok(run('parseUpdateImportText(raw).errors',{raw:text('Final Exit',bad)}).length));
+for(const type of ['Partial TP','Partial SL','Final Exit'])for(const fee of ['0.757153 USDT','-0.1 USDT','0',''])test(type+' fee '+JSON.stringify(fee),()=>{const p=run('parseUpdateImportText(raw)',{raw:text(type,fee)});assert.equal(p.errors.length,fee===''?1:0);assert.equal(p.event.fee,fee===''?null:Number.parseFloat(fee));assert.equal(p.event.rawText,text(type,fee));assert.equal(p.unknown[0].label,'未知');});
+for(const bad of ['Infinity','NaN','2%','不明'])test('fee invalid '+bad,()=>assert.ok(run('parseUpdateImportText(raw).errors',{raw:text('Final Exit',bad)}).length));
 test('old no-fee event stays absent, not zero',()=>{const p=run('parseUpdateImportText(raw)',{raw:text().replace('\n手数料: 0.757153 USDT','')});assert.ok(p.errors.some(x=>x.includes('手数料')));assert.equal(Object.hasOwn(p.event,'fee'),false);});
 for(const type of ['Final Summary'])test(type+' fee kept as unknown/raw only',()=>{const p=run('parseUpdateImportText(raw)',{raw:text(type)+'\n結果: Win'});assert.equal(Object.hasOwn(p.event,'fee'),false);assert.ok(p.unknown.some(x=>x.label==='手数料'));});
 test('provided real sample totals, quantities, net result, and fee rates',()=>{
@@ -44,11 +44,11 @@ test('fee rate overflow for tiny gross remains null, never Infinity',()=>assert.
 test('Summary/Legacy and mixed periods never relabel unknown old PnL as Gross or Net',()=>{const t={...base,cryptoJournal:{...base.cryptoJournal,exitAt:'2026-11-11T02:00',realizedPnl:2}};assert.equal(run('getResolvedTradeState(t).grossRealizedPnl',{t}),null);const s=run('getPeriodFinancials([t,u],\"2026-11-11\",\"2026-11-11\")',{t,u:sample});assert.equal(s.grossRealizedPnl,null);assert.equal(s.netRealizedPnl,null);near(s.totalFees,1.481739);});
 test('New Entry fee parsing rejects invalid input and preserves zero or blank',()=>{
   const prefix='更新種別: New Entry\n手数料: ';
-  for(const [value,expected] of [['0',0],['1.25 USDT',1.25],['',null]]){
+  for(const [value,expected] of [['0',0],['1.25 USDT',1.25],['-1 USDC',-1],['',null]]){
     const p=run('parseAnalysisText(raw)',{raw:prefix+value});
     assert.equal(p.fields.entryFee,expected);assert.deepEqual(p.errors,[]);
   }
-  for(const value of ['-1','NaN','Infinity','1e999','2%']){
+  for(const value of ['-1 BTC','NaN','Infinity','1e999','2%']){
     const p=run('parseAnalysisText(raw)',{raw:prefix+value});
     assert.equal(Object.hasOwn(p.fields,'entryFee'),false);assert.equal(p.errors.length,1);
   }
@@ -92,13 +92,28 @@ test('open initial Entry fee contributes before any event is saved',()=>{
   assert.deepEqual(run('getRealizationsByDate(t)',{t}),{'2026-11-11':-.25});
   assert.equal(Object.hasOwn(t,'events'),false);
 });
-test('validation rejects negative and nonfinite fees for all fills',()=>{
+test('validation accepts signed finite fees and rejects nonfinite fees for all fills',()=>{
   for(const type of ['Entry','Add Entry','Partial TP','Partial SL','Final Exit']){
-    for(const fee of [-1,NaN,Infinity]){
+    const rebate=close(type,1,null,-1,'2026-11-11T01:00','e');
+    assert.doesNotThrow(()=>run('validateTradeEvents([e]) ?? true',{e:rebate}));
+    for(const fee of [NaN,Infinity,-Infinity]){
       const e=close(type,1,null,fee,'2026-11-11T01:00','e');
       assert.throws(()=>run('validateTradeEvents([e])',{e}),/手数料/);
     }
   }
+});
+test('maker rebates contribute to dated totals and can change a closed Loss to Win',()=>{
+  const t={...base,cryptoJournal:{...base.cryptoJournal,entryFee:-.25},events:[
+    close('Add Entry',.005,null,-.125,'2026-11-12T01:00','add'),
+    close('Final Exit',.05,-.125,-.25,'2026-11-15T01:00','exit'),
+  ]};
+  const s=run('getResolvedTradeState(t)',{t});
+  assert.deepEqual([s.grossRealizedPnl,s.totalFees,s.netRealizedPnl,s.result,s.feeCoverage],[-.125,-.625,.5,'Win','complete']);
+  assert.deepEqual(run('getFeeRealizationsByDate(t)',{t}),{'2026-11-11':-.25,'2026-11-12':-.125,'2026-11-15':-.25});
+  assert.deepEqual(run('getRealizationsByDate(t)',{t}),{'2026-11-11':.25,'2026-11-12':.125,'2026-11-15':.125});
+  assert.equal(run('getPeriodFinancials([t],"2026-11-11","2026-11-15").netRealizedPnl',{t}),.5);
+  const raw='更新種別: Add Entry\n日時: 2026-11-12 01:00\n価格: 100\n数量: .005\n手数料: -.125 USDC';
+  assert.equal(run('parseUpdateImportText(raw).event.fee',{raw}),-.125);
 });
 test('periods attribute cross-boundary costs and exits and leave mixed coverage Net unconfirmed',()=>{
   const t={...base,cryptoJournal:{...base.cryptoJournal,entryFee:2},events:[

@@ -21,7 +21,7 @@ function classifyChatgptText(text) {
   if (types.length !== 1) return { kind: 'invalid', explicit: true };
   const type = tradeImportType(types[0]);
   if (type === 'New Entry') return { kind: 'entry', explicit: true };
-  if (type) return { kind: 'update', explicit: true };
+  if (type) return { kind: 'update', explicit: true, type };
   return { kind: 'invalid', explicit: true };
 }
 function normalizeAnalysisKey(key) {
@@ -97,7 +97,7 @@ function parseAnalysisText(text, { registration = false } = {}) {
     const value = body.trim();
     if (key === 'entryFee') {
       const fee = /^null$/i.test(value) ? null : parseTradeMoney(value);
-      if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の0以上の数値を入力してください）`);
+      if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の数値を入力してください）`);
       else if (Object.hasOwn(fields, key)) errors.push(`${label}（重複）`);
       else fields[key] = fee;
       continue;

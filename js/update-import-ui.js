@@ -29,10 +29,21 @@ function resetUpdateImport(trade) {
   document.getElementById('update-import-text').value = '';
   document.getElementById('update-import-input').value = '';
   document.getElementById('update-import-images').innerHTML = '';
-  document.getElementById('update-import-category').value = trade ? 'Update' : 'Entry';
+  syncUpdateImportCategory();
   invalidateUpdateImport();
   renderUpdateImportTarget(trade);
 }
+function syncUpdateImportCategory() {
+  if (updateImportCategoryTouched) return;
+  const { kind, type } = classifyChatgptText(document.getElementById('update-import-text').value);
+  const action = updateImportTargetId ? (kind === 'update' ? type : 'Add Entry') : 'New Entry';
+  const select = document.getElementById('update-import-category');
+  const category = screenshotCategoryForTradeAction(action);
+  if (select.value === category) return false;
+  select.value = category;
+  return true;
+}
+
 function renderUpdateImportImages() {
   const category = document.getElementById('update-import-category').value;
   document.getElementById('update-import-images').innerHTML = updateImportImages.map(image =>
@@ -108,7 +119,7 @@ async function analyseUpdateImport() {
       preview = { ...previewUpdateImport(trade, text), kind: 'update', text };
       renderUpdateImportTarget(trade);
     }
-    if (!updateImportCategoryTouched) document.getElementById('update-import-category').value = preview.kind === 'new' ? 'Entry' : preview.summary || preview.event.type === 'Final Exit' ? 'Exit' : 'Update';
+    syncUpdateImportCategory();
     renderUpdateImportImages();
     renderImportPreview(preview);
     if (preview.errors?.length) document.getElementById('update-import-status').textContent = preview.errors.join('\n');
@@ -158,7 +169,10 @@ async function addUpdateImportImages(files) {
   } catch (error) { if (generation === updateImportGeneration) invalidateUpdateImport('画像を追加できませんでした。既存画像は変更していません。'); }
   finally { if (generation === updateImportGeneration) updateImportImagesBusy = false; }
 }
-document.getElementById('update-import-text').addEventListener('input', () => invalidateUpdateImport('変更した原文を再解析してください。'));
+document.getElementById('update-import-text').addEventListener('input', () => {
+  if (syncUpdateImportCategory() && updateImportImages.length) renderUpdateImportImages();
+  invalidateUpdateImport('変更した原文を再解析してください。');
+});
 document.getElementById('update-import-category').addEventListener('change', () => { updateImportCategoryTouched = true; renderUpdateImportImages(); invalidateUpdateImport('画像分類を変更しました。再解析してください。'); });
 document.getElementById('update-import-input').addEventListener('change', event => { const files = [...event.target.files]; event.target.value = ''; addUpdateImportImages(files); });
 document.getElementById('update-import-images').addEventListener('click', event => {

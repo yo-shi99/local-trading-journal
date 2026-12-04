@@ -53,6 +53,7 @@ function resetExitUpdateDraft(trade) {
   for (const key of ['review', 'reason', 'memo']) document.getElementById('exit-update-' + key).value = trade?.exitUpdate?.[key] ?? '';
   for (const [key] of EXIT_ANALYSIS_FIELDS) document.getElementById('exit-analysis-' + key).value = trade?.exitUpdate?.analysis?.[key] ?? '';
   document.getElementById('exit-update-input').value = '';
+  document.getElementById('exit-update-category').value = screenshotCategoryForTradeAction('Exit Review');
   document.getElementById('exit-update-status').textContent = '';
   document.getElementById('exit-update-draft').innerHTML = '';
   document.getElementById('save-exit-update').disabled = !trade;

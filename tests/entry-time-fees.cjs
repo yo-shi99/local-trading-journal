@@ -76,17 +76,20 @@ await test('all five imported fees persist, edit, and round-trip without creatin
  const explicit=await p.evaluate(()=>({fee:load()[0].events[0].fee,entryFee:load()[0].cryptoJournal.entryFee,total:getResolvedTradeState(load()[0]).totalFees}));
  assert.deepEqual(explicit,{fee:.125,entryFee:.75,total:1.625});
 });
-await test('invalid New Entry paste and negative manual fee cannot be saved',async p=>{
+await test('invalid New Entry paste is blocked and a signed manual fee is saved',async p=>{
  await p.locator('.header-add-btn').click();
- for(const value of ['-1','NaN','Infinity']){
+ for(const value of ['-1 BTC','NaN','Infinity']){
   await analyse(p,entry('2026-11-11 00:38:58','.045',value));
   assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);
   assert.match(await p.locator('#update-import-status').innerText(),/手数料/);
  }
  await analyse(p,entry('2026-11-11 00:38:58','.045','0'));
- await p.locator('#crypto-entry-fee').fill('-1');await p.locator('#update-import-analyse').click();
- assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);
  assert.equal(await p.evaluate(()=>load().length),0);
+ await p.locator('#crypto-entry-fee').fill('-1');await p.locator('#update-import-analyse').click();
+ await p.locator('#update-import-confirm').click();
+ await p.waitForFunction(()=>load().length===1);
+ assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryFee),-1);
+ assert.equal(await p.evaluate(()=>getResolvedTradeState(load()[0]).netRealizedPnl),1);
 });
 await test('new amounts required with one error list and no writes, legacy incomplete details stay editable',async p=>{
  await p.locator('.header-add-btn').click();
