@@ -13,3 +13,4 @@ jobs:
       - run: node tests/trade-import-contract-unit.cjs
       - run: node tests/trade-state-unit.cjs
       - run: node tests/pine-export-unit.cjs
+      - run: node tests/bulk-trade-import-unit.cjs

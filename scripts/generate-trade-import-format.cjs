@@ -4,8 +4,8 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'js/trade-import-format.js'), 'utf8');
-const { formats, units, feeRule } = vm.runInNewContext(source + `
-  ({ units: TRADE_MONEY_UNITS, feeRule: TRADE_IMPORT_FEE_RULE, formats: Object.entries(TRADE_IMPORT_FORMAT_SPEC).map(([type, fields]) =>
+const { formats, units, feeRule, bulk } = vm.runInNewContext(source + `
+  ({ bulk: BULK_TRADE_IMPORT_FORMAT, units: TRADE_MONEY_UNITS, feeRule: TRADE_IMPORT_FEE_RULE, formats: Object.entries(TRADE_IMPORT_FORMAT_SPEC).map(([type, fields]) =>
     [type, tradeImportTemplate(type), fields.filter(([, , required]) => required).map(([label]) => label)]) })
 `);
 const generated = [
@@ -17,6 +17,15 @@ const generated = [
     '', '## ' + type, '', '必須項目は ' + required.map(label => '`' + label + '`').join('、') + ' です。', '',
     '```text', template, '```',
   ]),
+  '', '## トレード一括登録', '',
+  '先頭は `' + bulk.header + '`。各Tradeは `' + bulk.trade + '<ID>` と `' + bulk.endTrade + '`、' +
+    '各Eventは `' + bulk.event + '<ID>` と `' + bulk.endEvent + '` で囲みます。',
+  'IDは `' + bulk.idPattern + '`。Trade IDはテキスト全体、Event IDは同じTrade内で一意にし、アプリ内部IDとは区別します。',
+  'Eventの先頭は `更新種別: <種別>`。上記の個別フォーマットの項目名・必須条件を使います。一括登録ではFinal Summaryを使いません。',
+  '行頭に半角空白' + bulk.continuation.length + '個を付けた行は、直前の入力項目の継続です。区切り行に見える文章も同様にインデントします。',
+  '各Eventに任意の `' + bulk.imageLabel + ': ["1000005550.png"]` を指定できます。ファイル名はJSON配列で、空欄または `[]` は画像なしです。',
+  '', '### ' + bulk.reviewType, '', '約定を追加せず、既存のExit Reviewに反映します。Tradeの最後に1回だけ指定できます。', '',
+  '```text', ...bulk.reviewFields.map(([label, key]) => label + ':' + (key === 'type' ? ' ' + bulk.reviewType : '')), '```',
   '<!-- END GENERATED -->',
 ].join('\n');
 

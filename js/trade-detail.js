@@ -63,9 +63,9 @@ const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
-  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||''}:trade.events?.find(e=>e.id===target);if(!event)return;
+  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||'',rawTextFormat:trade.cryptoJournal.analysisTextFormat ?? (trade.bulkImportReceipt ? 'bulk-v1' : undefined)}:trade.events?.find(e=>e.id===target);if(!event)return;
   eventEditDraft={tradeId:trade.id,target,type:summary?'Final Summary':event.type,revision:updateImportRevision(trade),
-    entryFields:{},entrySymbol:null,event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',preview:null};
+    entryFields:{},entrySymbol:null,event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',allowBulkFormatSelection:Boolean(trade.bulkImportReceipt && !event.rawTextFormat && !summary),preview:null};
   history.pushState({...history.state,tjEventEditor:true},'',location.href);renderEventEditor();
 }
 function eventEditorFields(type) {
@@ -78,7 +78,10 @@ function renderEventEditor(){
   const fields=eventEditorFields(d.type);
   document.getElementById('event-editor-host').innerHTML=`<section id="event-editor" class="event-editor"><h3>${v(d.type)}を編集（既存IDを更新）</h3>
     <label>ChatGPT取引テキスト<textarea id="event-edit-text" rows="8">${v(d.rawText)}</textarea></label><button id="event-edit-analyse">解析して確認</button>
-    ${fields.map(([key,label,type])=>`<label>${label}<input id="event-edit-${key}" type="${type}" step="any" value="${v(summary&&['reason','memo'].includes(key)?d.exitUpdate[key]:d.event[key])}"></label>`).join('')}
+    ${d.allowBulkFormatSelection ? `<label><input id="event-edit-bulk-format" type="checkbox"${d.event.rawTextFormat === 'bulk-v1' ? ' checked' : ''}> 一括Import形式の継続行を解析</label>` : ''}
+    ${fields.map(([key,label,type])=>`<label>${label}${['reason','memo'].includes(key)
+      ? `<textarea id="event-edit-${key}" rows="2">${v(summary ? d.exitUpdate[key] : d.event[key])}</textarea>`
+      : `<input id="event-edit-${key}" type="${type}" step="any" value="${v(d.event[key])}">`}</label>`).join('')}
     ${['Final Exit','Final Summary'].includes(d.type)?`<label>振り返り<textarea id="event-edit-review">${v(d.exitUpdate.review)}</textarea></label>${EXIT_ANALYSIS_FIELDS.map(([key,label])=>`<label>${label}<textarea id="event-edit-${key}">${v(d.exitUpdate.analysis?.[key])}</textarea></label>`).join('')}`:''}
     <p>ResultはClosed時の最終実現損益から自動判定します。</p><pre id="event-edit-preview" role="status"></pre><button id="event-edit-preview-button">変更を確認</button><button id="event-edit-save" disabled>変更を保存</button><button id="event-edit-cancel">Cancel</button></section>`;
   document.getElementById('event-edit-analyse').onclick=analyseEventEdit;
@@ -92,24 +95,29 @@ function analyseEventEdit(){
   const d=eventEditDraft,raw=document.getElementById('event-edit-text').value;
   try{
     let e,exit={},notices=[];
+    const trade = load().find(t => t.id === d.tradeId);
+    const formatChoice = document.getElementById('event-edit-bulk-format');
+    const indentedContinuation = formatChoice ? formatChoice.checked : d.event.rawTextFormat === 'bulk-v1';
     if(d.type==='Entry'){
-      const p=parseAnalysisText(raw);if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
-      d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,load().find(t=>t.id===d.tradeId),d.target);
+      const p=parseAnalysisText(raw, { indentedContinuation });if(p.errors.length)throw new Error(p.errors.join('\n'));if(p.classification.kind!=='entry'||!p.classification.explicit)throw new Error('Entryの編集には更新種別: New Entryが必要です。');
+      d.entrySymbol=p.fields.symbol??null;d.entryFields=entryImportFields(p.fields,raw,trade,d.target);
       e={type:'Entry',datetime:p.fields.entryAt,price:p.fields.entryPrice,quantity:p.fields.positionSize,realizedPnl:d.event.realizedPnl,reason:p.fields.entryReason??d.event.reason,memo:p.fields.review??d.event.memo};
       if(Object.hasOwn(p.fields,'entryFee'))e.fee=p.fields.entryFee;
       if(!e.datetime||!e.price||!e.quantity)throw new Error('Entry日時・価格・数量が必要です。');
     }else{
-      const p=parseUpdateImportText(raw, { editing: true });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
+      const p=parseUpdateImportText(raw, { editing: true, indentedContinuation });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
       e=d.target==='summary'?p.summary:p.event;exit=p.exitUpdate;
       if (d.target !== 'summary' && !Object.hasOwn(p.fields, 'realizedPnl')) delete e.realizedPnl;
       if((p.summary?'Final Summary':p.event.type)!==d.type)throw new Error('編集中eventと更新種別が一致しません。');
     }
-    d.parseNotice=notices.join('\n');d.rawText=raw;d.event={...d.event,...e,rawText:raw};d.exitUpdate={...d.exitUpdate,...exit,analysis:{...d.exitUpdate.analysis,...exit.analysis}};
+    d.parseNotice=notices.join('\n');d.rawText=raw;d.event={...d.event,...e,rawText:raw};if (formatChoice) d.event.rawTextFormat = indentedContinuation ? 'bulk-v1' : 'individual';d.exitUpdate={...d.exitUpdate,...exit,analysis:{...d.exitUpdate.analysis,...exit.analysis}};
     renderEventEditor();previewEventEdit();
   }catch(e){document.getElementById('event-edit-preview').textContent=e.message;document.getElementById('event-edit-save').disabled=true;d.preview=null;}
 }
 function readEventEditPatch(){
   const d=eventEditDraft,summary=d.target==='summary',event={...d.event};
+  const formatChoice = document.getElementById('event-edit-bulk-format');
+  if (formatChoice && formatChoice.checked !== (d.event.rawTextFormat === 'bulk-v1')) throw new Error('選択した形式でテキストを再解析してください。');
   if(document.getElementById('event-edit-text').value!==d.rawText)throw new Error('貼り付けテキストを先に解析してください。');
   for(const [key] of eventEditorFields(d.type)){
     if(summary&&['reason','memo'].includes(key))continue;

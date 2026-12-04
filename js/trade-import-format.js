@@ -83,3 +83,18 @@ function parseTradeMoney(raw) {
 function missingTradeImportFields(format, fields) {
   return format.filter(([, key, required]) => required && fields[key] == null).map(([label]) => label);
 }
+
+// Bulk envelope; each fill body uses the existing individual format.
+const BULK_TRADE_IMPORT_FORMAT = {
+  header: 'Bulk Trade Import: 1',
+  trade: 'Trade: ',
+  event: 'Event: ',
+  endTrade: 'End Trade',
+  endEvent: 'End Event',
+  imageLabel: '画像ファイル名',
+  idPattern: '[A-Za-z0-9_-]{1,40}',
+  continuation: '  ',
+  reviewType: 'Exit Review',
+  reviewFields: [IMPORT_TYPE_FIELD, ['メモ', 'memo'], ...TRADE_IMPORT_FORMAT_SPEC['Final Exit']
+    .filter(([, key]) => key === 'reason' || key === 'review' || key.startsWith('exit'))],
+};

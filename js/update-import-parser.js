@@ -38,10 +38,11 @@ function updateImportDatetime(raw) {
   return validTradeEventDateTime(result) ? result : undefined;
 }
 
-function parseUpdateImportText(rawText, { editing = false } = {}) {
+function parseUpdateImportText(rawText, { editing = false, indentedContinuation = false } = {}) {
   const fields = {}, units = {}, errors = [], warnings = [], unknown = [], blocks = [];
   let current = null;
   for (const line of rawText.split(/\r?\n/)) {
+    if (indentedContinuation && line.startsWith('  ') && current) { current.value += '\n' + line.slice(2); continue; }
     const clean = line.trim().replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '');
     if (/^```/.test(clean)) continue;
     const match = clean.match(/^([^:：]{1,80})[:：]\s*(.*)$/);

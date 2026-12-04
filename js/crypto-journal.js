@@ -251,18 +251,20 @@ async function saveCryptoJournalTrade(options = {}) {
     const old = editingId ? load().find(t => t.id === editingId) : null;
     const entryRawText = document.getElementById('crypto-analysis-text').value;
     if (!editingId && document.getElementById('update-import-text').value.trim() && document.getElementById('update-import-text').value !== entryRawText) throw new Error('統一フォームで解析して確認してから保存してください。');
-    const textKind = classifyChatgptText(document.getElementById('crypto-analysis-text').value);
-    if (textKind.kind === 'update' || textKind.kind === 'invalid' || (textKind.explicit && editingId && entryRawText !== old?.cryptoJournal?.analysisText)) {
+    const indentedContinuation = (old?.cryptoJournal?.analysisTextFormat ?? (old?.bulkImportReceipt ? 'bulk-v1' : null)) === 'bulk-v1';
+    const textKind = classifyChatgptText(entryRawText, { indentedContinuation });
+    if (textKind.kind === 'update' || textKind.kind === 'invalid' || (textKind.explicit && editingId && !indentedContinuation && entryRawText !== old?.cryptoJournal?.analysisText)) {
       throw new Error(textKind.kind === 'update' ? '更新テキストは既存取引のUpdate Import欄へ貼り付けてください。' : 'New Entryは新規取引画面で登録してください。更新種別も確認してください。');
     }
     const asset = selectedCryptoChoice('crypto-asset');
     const enteredSymbol = asset === 'その他' ? normalizeEnteredSymbol(document.getElementById('crypto-symbol-other').value) : asset;
     const symbol = old?.symbol && normalizeEnteredSymbol(old.symbol) === enteredSymbol ? old.symbol : enteredSymbol;
     if (entryRawText && (!old || entryRawText !== old.cryptoJournal?.analysisText)) {
-      const parsed = parseAnalysisText(entryRawText, { registration: !old });
+      const parsed = parseAnalysisText(entryRawText, { registration: !old, indentedContinuation });
       if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
     }
     const c = readCryptoJournalDraft(old, symbol);
+    if (indentedContinuation) c.analysisTextFormat = 'bulk-v1';
     if (!symbol) throw new Error('銘柄を入力してください。');
     const trade = { ...(old || {}), id: old?.id || uid(), symbol, type: old?.type || 'stock', date: c.entryAt.split('T')[0],
       screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages || [])]),
