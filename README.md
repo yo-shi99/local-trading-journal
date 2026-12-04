@@ -497,3 +497,5 @@ Zero external libraries. Pure HTML, CSS, and vanilla JavaScript — no npm, no b
 | `@xenova/transformers` | Local AI — embeddings (`bge-small-en-v1.5`) + summarization (`distilbart-cnn-6-6`); runs fully offline |
 | `fast-xml-parser` | RSS/Atom parsing |
 | `node-cron` | Crawl scheduling |
+
+Current release: v1.19.0
