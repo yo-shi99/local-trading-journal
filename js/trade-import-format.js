@@ -1,3 +1,6 @@
+// The signed fee rule applies to every required fill fee, including the legacy Entry baseline.
+const TRADE_IMPORT_FEE_RULE = '手数料は有限の正数・0・負数を入力できます。負数はメイカーリベートです。符号を維持し、Net P&LはGross P&Lから符号付きの累積手数料を引きます。';
+
 // Ordered rows: [canonical label, parser key, required = false, section break = false].
 const IMPORT_TYPE_FIELD = ['更新種別', 'type', true];
 const IMPORT_FEE_FIELD = ['手数料', 'fee', true];

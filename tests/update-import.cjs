@@ -179,11 +179,68 @@ ROE: -3.96%
       await page.reload(); await page.waitForFunction(() => load().length === 1); assert.deepEqual(await snapshot(page), before);
     });
 
+    await test('320px: per-image category overrides survive reanalysis and invalid types without changing saved images', async page => {
+      await page.setViewportSize({ width: 320, height: 760 });
+      const id = await create(page, true);
+      const old = (await snapshot(page)).trades[0].screenshots[0];
+      await edit(page, id);
+      const input = page.locator('#update-import-text');
+      const status = page.locator('#update-import-category-status');
+      const images = page.locator('#update-import-images select');
+      const values = () => images.evaluateAll(nodes => nodes.map(node => node.value));
+      assert.match(await status.innerText(), /テキスト未入力.*初期値: Update/);
+      const sample = await image(page);
+      await page.setInputFiles('#update-import-input', [{ ...sample, name: 'first.png' }, { ...sample, name: 'second.png' }]);
+      await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 2);
+      assert.deepEqual(await values(), ['Update', 'Update']);
+      for (const type of ['Add Entry', 'Partial TP', 'Partial SL']) {
+        await input.fill(text(type));
+        assert.match(await status.innerText(), /自動分類: Update/);
+      }
+      await input.fill(actual);
+      assert.deepEqual(await values(), ['Exit', 'Exit']);
+      await images.nth(0).selectOption('Other');
+      await input.fill(text('Partial SL'));
+      assert.deepEqual(await values(), ['Other', 'Update']);
+
+      for (const [raw, expected] of [
+        ['日時: 2026-10-27 10:15', /更新種別が未指定/],
+        ['更新種別: 不明', /更新種別が不正/],
+        ['更新種別: Add Entry\n更新種別: Final Exit', /更新種別が複数/],
+        ['更新種別: New Entry', /対象Tradeと更新種別が不整合/],
+        ['更新種別: Final Exit', /テキスト解析に失敗/],
+      ]) {
+        await analyse(page, raw);
+        assert.match(await status.innerText(), expected);
+        assert.deepEqual(await values(), ['Other', 'Update']);
+        assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
+      }
+      await analyse(page, actual.replace('手数料: 0','手数料: -0.25 USDT'));
+      assert.deepEqual(await values(), ['Other', 'Exit']);
+      assert.equal(await page.locator('#update-import-images').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      await confirm(page, 1);
+      const t = (await snapshot(page)).trades[0];
+      assert.deepEqual(t.screenshots[0], old);
+      assert.deepEqual(t.screenshots.slice(1).map(shot => shot.category), ['Other', 'Exit']);
+      assert.equal(t.screenshots.slice(1).some(shot => 'categoryManual' in shot), false);
+      assert.equal(t.events[0].fee, -.25);
+
+      const other = await page.evaluate(async () => {
+        const trade = { ...load()[0], id: 'other-fixture', screenshots: [], events: [] };
+        await dbPut('trades', trade);
+        await _initStorageCore();
+        return trade.id;
+      });
+      await edit(page, other);
+      assert.equal(await images.count(), 0);
+      assert.match(await status.innerText(), /テキスト未入力.*初期値: Update/);
+    });
+
     await test('backup/delete/restore preserves seconds, raw text, event, Exit metadata, categories and Blob bytes', async page => {
       const id = await create(page, true); await edit(page, id);
       await page.setInputFiles('#update-import-input', await image(page)); await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
-      await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual); await confirm(page, 1);
-      const expected = (await snapshot(page)).trades[0]; assert.equal(expected.screenshots[1].category, 'Other');
+      await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual.replace('手数料: 0', '手数料: -0.125 USDC')); await confirm(page, 1);
+      const expected = (await snapshot(page)).trades[0]; assert.equal(expected.screenshots[1].category, 'Other'); assert.equal(expected.events[0].fee, -.125);
       await page.evaluate(() => closeModal()); const dl = page.waitForEvent('download'); await page.evaluate(() => backupData()); const backup = await fs.readFile(await (await dl).path());
       assert.equal(JSON.parse(backup).version, 10); assert.equal(JSON.parse(backup).databaseVersion, 5);
       await page.evaluate(id => deleteTrade(id), id); await page.waitForFunction(() => load().length === 0);

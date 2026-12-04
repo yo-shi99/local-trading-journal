@@ -4,7 +4,7 @@ let updateImportTargetId = null;
 let updateImportGeneration = 0;
 let updateImportPending = null;
 let updateImportImages = [];
-let updateImportCategoryTouched = false;
+let updateImportCategoryState;
 let updateImportEntryAppliedText = null;
 
 function renderUpdateImportTarget(trade) {
@@ -23,21 +23,43 @@ function resetUpdateImport(trade) {
   updateImportTargetId = trade?.id || null;
   updateImportImagesBusy = false;
   updateImportImages = [];
-  updateImportCategoryTouched = false;
   updateImportEntryAppliedText = null;
   document.getElementById('update-import').hidden = false;
   document.getElementById('update-import-text').value = '';
   document.getElementById('update-import-input').value = '';
   document.getElementById('update-import-images').innerHTML = '';
-  document.getElementById('update-import-category').value = trade ? 'Update' : 'Entry';
+  syncUpdateImportCategory();
   invalidateUpdateImport();
   renderUpdateImportTarget(trade);
 }
+function syncUpdateImportCategory(analysisFailed = false) {
+  const text = document.getElementById('update-import-text').value;
+  const { kind, type, explicit, reason } = classifyChatgptText(text);
+  const fallback = updateImportTargetId ? 'Update' : 'Entry';
+  let category = fallback, status;
+  if (!text.trim()) status = 'テキスト未入力';
+  else if (reason === 'duplicate-type') status = '更新種別が複数あります';
+  else if (kind === 'invalid') status = '更新種別が不正です';
+  else if (!explicit) status = '更新種別が未指定です';
+  else if (updateImportTargetId ? kind !== 'update' : kind !== 'entry') status = '対象Tradeと更新種別が不整合です';
+  else if (analysisFailed) status = 'テキスト解析に失敗しました';
+  else category = screenshotCategoryForTradeAction(type ?? 'New Entry');
+  const message = status ? `未判定（${status}）・初期値: ${category}` : `自動分類: ${category}`;
+  const changed = updateImportCategoryState?.message !== message;
+  updateImportCategoryState = { category, automatic: !status, message };
+  document.getElementById('update-import-category-status').textContent = message;
+  document.getElementById('update-import-category').value = category;
+  for (const image of updateImportImages) if (!image.categoryManual) image.category = category;
+  return changed;
+}
+
 function renderUpdateImportImages() {
-  const category = document.getElementById('update-import-category').value;
   document.getElementById('update-import-images').innerHTML = updateImportImages.map(image =>
     `<figure class="screenshot-tile"><img class="exit-draft-image" src="${screenshotSource(image)}" alt="${escHtml(image.name)}">
-      <figcaption>${escHtml(category)} · ${escHtml(image.name)}</figcaption><button type="button" class="screenshot-remove" data-update-import-remove="${escHtml(image.id)}">追加を取り消す</button></figure>`).join('');
+      <figcaption>${escHtml(image.name)} · ${image.categoryManual ? '手動指定' : updateImportCategoryState.automatic ? '自動分類' : '未判定・初期値'}</figcaption>
+      <label>種別<select data-update-import-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}の種別">${savedScreenshotCategoryOptions(image.category)}</select></label>
+      <button type="button" class="screenshot-remove" data-update-import-remove="${escHtml(image.id)}">追加を取り消す</button></figure>`).join('');
+  scheduleScreenshotCleanup();
 }
 function newEntryImportProof() {
   return JSON.stringify({ cryptoJournal: readCryptoJournalDraft(null), symbol: selectedCryptoChoice('crypto-asset'), otherSymbol: document.getElementById('crypto-symbol-other').value,
@@ -90,7 +112,8 @@ function renderImportPreview(preview) {
     if (preview.unknown.length) lines.push('\n未認識項目（原文に保持）:', ...preview.unknown.map(item => `${item.label}: ${item.value}`));
     if (preview.warnings.length) lines.push('\n注意:', ...preview.warnings);
   }
-  lines.push(`追加画像: ${updateImportImages.length}枚 / ${document.getElementById('update-import-category').value}`);
+  lines.push(`追加画像: ${updateImportImages.length}枚`,
+    ...updateImportImages.map(image => `${image.name}: ${image.category}${image.categoryManual ? '（手動）' : ''}`));
   document.getElementById('update-import-preview').textContent = lines.join('\n');
 }
 async function analyseUpdateImport() {
@@ -108,7 +131,7 @@ async function analyseUpdateImport() {
       preview = { ...previewUpdateImport(trade, text), kind: 'update', text };
       renderUpdateImportTarget(trade);
     }
-    if (!updateImportCategoryTouched) document.getElementById('update-import-category').value = preview.kind === 'new' ? 'Entry' : preview.summary || preview.event.type === 'Final Exit' ? 'Exit' : 'Update';
+    syncUpdateImportCategory(Boolean(preview.errors?.length));
     renderUpdateImportImages();
     renderImportPreview(preview);
     if (preview.errors?.length) document.getElementById('update-import-status').textContent = preview.errors.join('\n');
@@ -117,7 +140,13 @@ async function analyseUpdateImport() {
       document.getElementById('update-import-confirm').disabled = false;
       document.getElementById('update-import-status').textContent = '対象・内容を確認して「保存」で確定してください。まだ保存していません。';
     }
-  } catch (error) { if (generation === updateImportGeneration) invalidateUpdateImport(error.message); }
+  } catch (error) {
+    if (generation === updateImportGeneration) {
+      syncUpdateImportCategory(true);
+      renderUpdateImportImages();
+      invalidateUpdateImport(error.message);
+    }
+  }
 }
 async function confirmUpdateImport() {
   if (!updateImportPending || updateImportSaving || updateImportImagesBusy || exitScreenshotsBusy || screenshotsBusy || exitUpdateSaving || cryptoSaving || legacyTradeSaving) return;
@@ -126,8 +155,7 @@ async function confirmUpdateImport() {
   updateImportSaving = true;
   document.getElementById('update-import-confirm').disabled = true;
   try {
-    const category = document.getElementById('update-import-category').value;
-    const images = updateImportImages.map(image => ({ ...image, category }));
+    const images = updateImportImages.map(({ categoryManual, ...image }) => image);
     if (pending.kind === 'new') {
       if (pending.proof !== newEntryImportProof()) throw new Error('手動編集の内容が変わりました。再解析してプレビューを確認してください。');
       const saved = await saveCryptoJournalTrade({ unified: true, importImages: images });
@@ -153,13 +181,35 @@ async function addUpdateImportImages(files) {
     const images = [];
     for (const file of files) { if (generation !== updateImportGeneration) return; images.push(await compressScreenshot(file)); }
     if (generation !== updateImportGeneration) return;
-    validateScreenshots(images); updateImportImages = [...updateImportImages, ...images]; renderUpdateImportImages();
+    validateScreenshots(images);
+    updateImportImages = [...updateImportImages, ...images.map(image => ({ ...image, category: updateImportCategoryState.category, categoryManual: false }))];
+    renderUpdateImportImages();
     invalidateUpdateImport('画像を準備しました。「解析して確認」を押してください。');
   } catch (error) { if (generation === updateImportGeneration) invalidateUpdateImport('画像を追加できませんでした。既存画像は変更していません。'); }
   finally { if (generation === updateImportGeneration) updateImportImagesBusy = false; }
 }
-document.getElementById('update-import-text').addEventListener('input', () => invalidateUpdateImport('変更した原文を再解析してください。'));
-document.getElementById('update-import-category').addEventListener('change', () => { updateImportCategoryTouched = true; renderUpdateImportImages(); invalidateUpdateImport('画像分類を変更しました。再解析してください。'); });
+document.getElementById('update-import-text').addEventListener('input', () => {
+  if (syncUpdateImportCategory() && updateImportImages.length) renderUpdateImportImages();
+  invalidateUpdateImport('変更した原文を再解析してください。');
+});
+function setUpdateImportImageCategories(category, id) {
+  if (updateImportSaving || !SCREENSHOT_CATEGORIES.includes(category)) return;
+  for (const image of updateImportImages) {
+    if (id && image.id !== id) continue;
+    image.category = category;
+    image.categoryManual = true;
+  }
+  renderUpdateImportImages();
+  invalidateUpdateImport('画像分類を変更しました。再解析してください。');
+}
+document.getElementById('update-import-category').addEventListener('change', event => {
+  setUpdateImportImageCategories(event.target.value);
+  event.target.value = updateImportCategoryState.category;
+});
+document.getElementById('update-import-images').addEventListener('change', event => {
+  const select = event.target.closest('[data-update-import-category]');
+  if (select) setUpdateImportImageCategories(select.value, select.dataset.updateImportCategory);
+});
 document.getElementById('update-import-input').addEventListener('change', event => { const files = [...event.target.files]; event.target.value = ''; addUpdateImportImages(files); });
 document.getElementById('update-import-images').addEventListener('click', event => {
   const button = event.target.closest('[data-update-import-remove]');

@@ -1,5 +1,5 @@
 function validOptionalTradeFee(value) {
-  return value == null || (Number.isFinite(value) && value >= 0);
+  return value == null || Number.isFinite(value);
 }
 
 /* Additive crypto journal records. Legacy trades and IndexedDB schema are unchanged. */
@@ -223,7 +223,7 @@ function setupCryptoForm(t) {
 }
 function validateCryptoJournal(c) {
   validateOptionalAnalysis(c?.entryAnalysis, ENTRY_ANALYSIS_FIELDS);
-  if (!validOptionalTradeFee(c?.entryFee)) throw new Error('手数料は有限の0以上の数値で入力してください。');
+  if (!validOptionalTradeFee(c?.entryFee)) throw new Error('手数料は有限の数値で入力してください。');
   if (!c || c.version !== 1 || !['Long', 'Short'].includes(c.direction) ||
       !validCryptoDateTime(c.entryAt) ||
       (c.exitAt != null && c.exitAt !== '' && (!validCryptoDateTime(c.exitAt) || cryptoDateTimeKey(c.exitAt) < cryptoDateTimeKey(c.entryAt))) ||
@@ -353,7 +353,7 @@ function readCryptoJournalDraft(old, symbol) {
     const missing = missingTradeImportFields(TRADE_IMPORT_FORMAT_SPEC['New Entry'], {
       ...c, type: 'New Entry', symbol: (symbol ?? selectedCryptoChoice('crypto-asset')) || null,
       direction: c.direction || null, entryAt: validCryptoDateTime(c.entryAt) ? c.entryAt : null,
-      entryFee: entryFee >= 0 ? entryFee : null,
+      entryFee,
       entryPrice: c.entryPrice > 0 ? c.entryPrice : null,
       positionSize: c.positionSize > 0 ? c.positionSize : null,
     });

@@ -3,6 +3,19 @@ let screenshotDraft = [];
 let screenshotsBusy = false;
 let screenshotGeneration = 0;
 const SCREENSHOT_CATEGORIES = ['Entry', 'Update', 'Exit', 'Other'];
+function screenshotCategoryForTradeAction(type) {
+  switch (type) {
+    case 'New Entry': return 'Entry';
+    case 'Add Entry':
+    case 'Partial TP':
+    case 'Partial SL': return 'Update';
+    case 'Final Exit':
+    case 'Final Summary':
+    case 'Exit Review': return 'Exit';
+    default: return undefined;
+  }
+}
+
 function screenshotBytes(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${(bytes / 1024).toFixed(1)} KB`;
 }
@@ -272,7 +285,7 @@ async function addScreenshotFiles(files) {
     for (let i = 0; i < files.length; i++) {
       if (generation !== screenshotGeneration) return;
       status.textContent = `画像を圧縮中… ${i + 1}/${files.length}`;
-      compressed.push({ ...await compressScreenshot(files[i]), category: 'Entry' });
+      compressed.push({ ...await compressScreenshot(files[i]), category: screenshotCategoryForTradeAction('New Entry') });
     }
     if (generation !== screenshotGeneration) return;
     validateScreenshots(compressed);

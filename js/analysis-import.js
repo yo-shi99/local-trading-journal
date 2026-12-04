@@ -18,11 +18,11 @@ function classifyChatgptText(text) {
     if (match && entryImportKey(match[1]) === 'type') types.push(match[2].replace(/[*`]/g, '').trim());
   }
   if (!types.length) return { kind: 'entry', explicit: false };
-  if (types.length !== 1) return { kind: 'invalid', explicit: true };
+  if (types.length !== 1) return { kind: 'invalid', explicit: true, reason: 'duplicate-type' };
   const type = tradeImportType(types[0]);
   if (type === 'New Entry') return { kind: 'entry', explicit: true };
-  if (type) return { kind: 'update', explicit: true };
-  return { kind: 'invalid', explicit: true };
+  if (type) return { kind: 'update', explicit: true, type };
+  return { kind: 'invalid', explicit: true, reason: 'invalid-type' };
 }
 function normalizeAnalysisKey(key) {
   return key.normalize('NFKC').toLowerCase().replace(/[\s_\-/／・&＆().（）*`]/g, '');
@@ -97,7 +97,7 @@ function parseAnalysisText(text, { registration = false } = {}) {
     const value = body.trim();
     if (key === 'entryFee') {
       const fee = /^null$/i.test(value) ? null : parseTradeMoney(value);
-      if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の0以上の数値を入力してください）`);
+      if (!validOptionalTradeFee(fee) || fee === undefined) errors.push(`${label}（有限の数値を入力してください）`);
       else if (Object.hasOwn(fields, key)) errors.push(`${label}（重複）`);
       else fields[key] = fee;
       continue;

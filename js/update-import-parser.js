@@ -69,7 +69,6 @@ function parseUpdateImportText(rawText, { editing = false } = {}) {
       if (summaryInput && key === 'price' && value === '') parsed = null;
       else if (['realizedPnl','fee'].includes(key)) {
         parsed = /^null$/i.test(value) ? null : parseTradeMoney(value);
-        if (key === 'fee' && parsed < 0) parsed = undefined;
       } else {
         const numeric = updateImportNumber(value);
         parsed = numeric && numeric.unit !== '%' ? numeric.number : undefined;

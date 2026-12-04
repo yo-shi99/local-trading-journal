@@ -138,6 +138,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       await page.locator('.header-add-btn').click(); await page.waitForSelector('#crypto-entry-price', { state: 'visible' });
       await page.locator('#crypto-entry-price').fill('80000'); await page.locator('#crypto-size').fill('0.01'); await page.locator('#crypto-entry-fee').fill('0');
       await page.locator('#crypto-review').fill('Entry時メモ'); await page.locator('#exit-update-editor').evaluate(el => el.open = true); await page.locator('#exit-update-review').fill('Exitレビュー');
+      assert.equal(await page.locator('#exit-update-category').inputValue(), 'Exit');
       await page.locator('#exit-update-category').selectOption('Update');
       await page.locator('#exit-update-editor').evaluate(el => el.open = true); await page.setInputFiles('#exit-update-input', await image(page, 'update.png'));
       await page.waitForFunction(() => !exitScreenshotsBusy && exitScreenshotDraft.length === 1);
