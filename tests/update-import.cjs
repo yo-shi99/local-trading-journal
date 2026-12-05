@@ -42,7 +42,7 @@ ROE: -3.96%
     await page.waitForFunction(() => load().length === 1 && document.getElementById('trade-form').style.display === 'none');
     await page.evaluate(() => closeModal()); return page.evaluate(() => load()[0].id);
   }
-  async function edit(page, id) { await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id); await page.waitForFunction(() => editingId !== null && document.getElementById('trade-form').style.display === 'block'); }
+  async function edit(page, id) { await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id); await page.waitForFunction(() => editingId !== null && document.getElementById('trade-form').style.display === 'block'); await revealJournalField(page,'#update-import-text'); }
   async function analyse(page, raw) {
     await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(raw); await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
     await page.waitForFunction(() => document.getElementById('update-import-status').textContent !== '解析しています…');
