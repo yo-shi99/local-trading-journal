@@ -24,6 +24,8 @@ const generated = [
   'Eventの先頭は `更新種別: <種別>`。上記の個別フォーマットの項目名・必須条件を使います。一括登録ではFinal Summaryを使いません。',
   '行頭に半角空白' + bulk.continuation.length + '個を付けた行は、直前の入力項目の継続です。区切り行に見える文章も同様にインデントします。',
   '各Eventに任意の `' + bulk.imageLabel + ': ["1000005550.png"]` を指定できます。ファイル名はJSON配列で、空欄または `[]` は画像なしです。',
+  'Tradeの外側に任意の `' + bulk.imageMetadataPrefix + '{"name":"1000005550.png","kind":"chart","raw":"12/03 09:00","datetime":"2026-12-03T09:00","timeframe":"15m","offset":"+09:00","meaning":"bar-start","readable":true}` を1画像1行で指定できます。',
+  '元ファイル名は完全一致。分からない値は省略し、年・秒・時差を推測しません。sourceはチャートサービス名、kindはchart / execution / other、meaningはbar-start / instant / unknownです。cropは任意の[x,y,幅,高さ]（元画像の表示向きを基準とする0〜1の値）です。',
   '', '### ' + bulk.reviewType, '', '約定を追加せず、既存のExit Reviewに反映します。Tradeの最後に1回だけ指定できます。', '',
   '```text', ...bulk.reviewFields.map(([label, key]) => label + ':' + (key === 'type' ? ' ' + bulk.reviewType : '')), '```',
   '<!-- END GENERATED -->',

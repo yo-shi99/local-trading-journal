@@ -1,6 +1,9 @@
 let bulkTradePreview;
 let bulkTradeFiles = [];
 let bulkTradeBusy = false;
+let bulkReviewMode = 'gallery', bulkReviewIndex = 0, bulkReviewColumns = 2, bulkReviewFilter = 'all';
+let bulkReviewOffset = '', bulkReviewSort = 'time';
+
 
 function bulkTradeElement(id) { return document.getElementById('bulk-trade-' + id); }
 
@@ -11,6 +14,9 @@ function openBulkTradeImport() {
 function resetBulkTradeImport() {
   for (const file of bulkTradeFiles) if (file.thumbnail) URL.revokeObjectURL(file.thumbnail);
   bulkTradeFiles = [];
+  bulkReviewMode = 'gallery';
+  bulkReviewIndex = 0;
+  bulkReviewFilter = 'all';
   bulkTradePreview = null;
   bulkTradeElement('text').value = '';
   bulkTradeElement('omit-images').checked = false;
@@ -22,6 +28,10 @@ function bulkTradeTargetKey(draft, event) {
   const fill = event?.event;
   const identity = fill ? [fill.type, fill.datetime, fill.price, fill.quantity] : [event?.type ?? null];
   return JSON.stringify([draft.key, bulkTradeEntryKey(draft.trade, false), event?.key ?? null, identity]);
+}
+
+function bulkLinkDatetime(target) {
+  return target.event?.event?.datetime ?? (target.event?.type === 'New Entry' ? target.draft.trade.cryptoJournal.entryAt : null);
 }
 
 function getBulkTradeImagePlan(drafts, files) {
@@ -56,21 +66,29 @@ function getBulkTradeImagePlan(drafts, files) {
           manualCategory: edit?.category !== undefined };
       });
     const stale = [...overrides].some(([key, edit]) => !edit.removed && (!targets.has(key) || !keys.has(key)));
-    return { file, ambiguous, stale, links };
+    const metadata = file.cursorOverride ?? bulkTradePreview?.metadata?.get(file.name);
+    for (const link of links) link.cursorStatus = cursorMatch(metadata, bulkLinkDatetime(targets.get(link.key)), bulkReviewOffset);
+    const issues = [file.error, ambiguous && '同名の異なる画像', stale && '手動指定先が変更されました',
+      !links.length && '未紐付け', bulkTradePreview?.conflicts?.has(file.name) && '画像情報に矛盾があります',
+      ...new Set(links.map(link => link.cursorStatus).filter(status => ['時間範囲外', '判定不能', 'カーソル判読不可'].includes(status)))].filter(Boolean);
+    const signature = JSON.stringify([links, metadata, bulkReviewOffset, Boolean(file.excluded)]);
+    return { file, ambiguous, stale, links, metadata, issues, signature,
+      needsReview: !file.excluded && issues.length > 0, reviewed: file.reviewSignature === signature };
+
   });
   return { targets, missing, images };
 }
 
 function bulkTradeImageRecords(plan, drafts) {
   const records = new Map(drafts.map(draft => [draft.key, []]));
-  for (const { file, links } of plan.images) {
+  for (const { file, links, metadata } of plan.images) {
     // A single compressed payload per file; reuse its Blob across references.
     const groups = new Map();
     for (const link of links) {
       const { draft, event } = plan.targets.get(link.key);
       const groupKey = JSON.stringify([draft.key, link.category]);
       if (!groups.has(groupKey)) {
-        const record = { ...file.image, id: uid(), category: link.category, importImageRefs: [] };
+        const record = { ...file.image, id: uid(), category: link.category, importImageRefs: [], ...(metadata ? { cursorMetadata: metadata } : {}) };
         records.get(draft.key).push(record);
         groups.set(groupKey, record);
       }
@@ -100,6 +118,7 @@ async function selectBulkTradeFiles(input) {
         record.image = await compressScreenshot(file);
         record.digest = digest;
         record.thumbnail = URL.createObjectURL(record.image.blob);
+        record.original = file;
       } catch (error) { record.error = error.message; }
       bulkTradeFiles.push(record);
     }
@@ -147,21 +166,25 @@ function bulkTradeDraftHtml(draft, plan, duplicateMatches) {
       const key = bulkTradeTargetKey(draft, event);
       const files = plan.images.filter(image => image.links.some(link => link.key === key));
       return `<li>${escHtml(event.key)} · ${event.type}${fill ? ` · ${fill.datetime} · 価格 ${fill.price} · 数量 ${fill.quantity} · 手数料 ${fill.fee} · 実現損益 ${fill.realizedPnl ?? '—'}` : ''}
-        <br>画像: ${files.map(({ file }) => escHtml(file.name)).join('、') || 'なし'}</li>`;
+        <br>画像: ${files .map(({file, links}) => `<button type="button" data-bulk-image="${bulkTradeFiles.indexOf(file)}">${escHtml(file.name)}${links.length > 1 ? '（共有 ' + links.length + '件）' : ''}</button>`).join(' ') || 'なし'}</li>`;
     }).join('')}</ul></details>`;
 }
 
 function bulkTradeImageHtml(image, index, plan) {
   const { file, links, stale, ambiguous } = image;
   const categories = category => SCREENSHOT_CATEGORIES.map(value => `<option${value === category ? ' selected' : ''}>${value}</option>`).join('');
-  const diagnostics = [
-    file.error, ambiguous && '同名の異なる画像。手動で指定してください。', stale && '変更された紐付け先があります。再指定してください。',
-    !file.excluded && !links.length && '未紐付け',
-  ].filter(Boolean);
-  return `<details><summary>${escHtml(file.name || 'ファイル名なし')} · ${file.excluded ? '除外' : links.length + '件の紐付け'}</summary>
-    ${file.thumbnail ? `<img src="${file.thumbnail}" alt="" loading="lazy" width="80" height="80">` : ''}
+  const diagnostics = file.excluded ? [] : image.issues;
+  const metadata = image.metadata;
+  return `${file.thumbnail && bulkReviewMode === 'gallery' ? `<button class="bulk-image-thumb" type="button" data-bulk-image="${index}" aria-label="画像を個別確認"><img src="${file.thumbnail}" loading="lazy" alt="${escHtml(file.name)}"></button>` : ''}
+    ${bulkReviewMode === 'gallery' ? `<label class="bulk-review-select"><input type="checkbox" data-bulk-select ${file.selectedForEdit ? 'checked' : ''}> 一括操作の対象</label>` : ''}
+    <details><summary>${escHtml(file.name || 'ファイル名なし')} · ${file.excluded ? '除外' : links.length + '件の紐付け'}</summary>
+    ${file.thumbnail && bulkReviewMode === 'single' ? `<img class="bulk-image-large" src="${file.thumbnail}" alt="${escHtml(file.name)}">` : ''}
+    <p>${image.reviewed ? 'レビュー済み' : '未レビュー'}${links.length > 1 ? ' · 共有 ' + links.length + '件' : ''}</p>
+    ${metadata ? '<p>画像内カーソル ' + escHtml(metadata.raw ?? metadata.datetime ?? '—') + ' · ' + escHtml(metadata.timeframe ?? '時間足不明') + '</p>' : ''}
+    ${metadata?.crop && file.thumbnail ? '<button type="button" data-cursor-crop>カーソル部分を拡大</button><canvas hidden></canvas>' : ''}
+    <button type="button" data-mark-reviewed>レビュー状態を切替</button>${file.image ? '<button type="button" data-cursor-edit>カーソル情報を編集</button>' : ''}
     ${diagnostics.length ? '<p>' + diagnostics.map(escHtml).join(' ') + '</p>' : ''}
-    ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${link.manualTarget ? '紐付け: 手動' : '紐付け: 自動'}${link.manualCategory ? ' · 種別: 手動' : ''}</span>
+    ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${link.manualTarget ? '紐付け: 手動' : '紐付け: 自動'}${link.manualCategory ? ' · 種別: 手動' : ''}<br>${escHtml(bulkLinkDatetime(plan.targets.get(link.key)) ?? '—')} · ${link.cursorStatus}</span>
       <select aria-label="画像種別" data-category="${i}">${categories(link.category)}</select>
       <button type="button" data-remove="${i}">解除</button></div>`).join('')}
     ${file.image && !file.excluded && plan.targets.size ? `<div class="bulk-trade-link">
@@ -186,23 +209,138 @@ function renderBulkTradeImport() {
   const linked = plan.images.filter(image => image.links.length).length;
   const unlinked = plan.images.filter(image => !image.file.excluded && !image.links.length).length;
   const links = plan.images.reduce((total, image) => total + image.links.length, 0);
-  const expanded = [...display.querySelectorAll('details')].map(detail => detail.open);
+  const expanded = new Set([...display.querySelectorAll('[data-file] details[open]')].map(detail => Number(detail.closest('[data-file]').dataset.file)));
+  const attention = plan.images.filter(image => image.needsReview).length;
+  const filters = { all: 'すべて', attention: '要確認', unlinked: '未紐付け', shared: '共有画像', pending: '未レビュー',
+    reviewed: 'レビュー済み', manual: '手動変更あり', excluded: '除外済み', Entry: 'Entry', Update: 'Update', Exit: 'Exit', Other: 'Other' };
+  const order = plan.images.map((image, index) => ({ image, index })).filter(({ image }) => ({
+    all: true, attention: image.needsReview, unlinked: !image.file.excluded && !image.links.length, shared: image.links.length > 1,
+    pending: !image.file.excluded && !image.reviewed, reviewed: image.reviewed, manual: Boolean(image.file.overrides?.size),
+    excluded: Boolean(image.file.excluded),
+  })[bulkReviewFilter] ?? image.links.some(link => link.category === bulkReviewFilter));
+  const datetimeKey = image => image.links.map(link => bulkLinkDatetime(plan.targets.get(link.key))).filter(Boolean).sort()[0] ?? '未設定';
+  if (bulkReviewSort !== 'selection') order.sort((a,b) => {
+    if (bulkReviewSort === 'name') return a.image.file.name.localeCompare(b.image.file.name);
+    if (bulkReviewSort === 'trade') return (a.image.links[0]?.key ?? '未設定').localeCompare(b.image.links[0]?.key ?? '未設定','ja',{numeric:true});
+    if (bulkReviewSort === 'attention' && a.image.needsReview !== b.image.needsReview) return Number(b.image.needsReview) - Number(a.image.needsReview);
+    return datetimeKey(a.image).localeCompare(datetimeKey(b.image));
+  });
+  const position = Math.max(0, order.findIndex(item => item.index === bulkReviewIndex));
+  const shared = plan.images.filter(image => image.links.length > 1).length;
+  const excluded = plan.images.filter(image => image.file.excluded).length;
+  const pending = plan.images.filter(image => !image.file.excluded && !image.reviewed).length;
+  const selected = plan.images.filter(item => item.file.selectedForEdit);
+  const shown = bulkReviewMode === 'gallery' ? order : bulkReviewMode === 'single' ? order.slice(position, position + 1) : [];
+
   display.innerHTML = `${preview ? `<p>Trade ${drafts.length}件 / 約定 ${drafts.reduce((n, draft) => n + draft.events.filter(e => e.type !== 'Exit Review').length, 0)}件
     / Open ${drafts.filter(d => d.state.status === 'Open').length}件 / Closed ${drafts.filter(d => d.state.status === 'Closed').length}件</p>
     <p>Gross ${sum('grossRealizedPnl')} / 手数料 ${sum('totalFees')} / Net ${sum('netRealizedPnl')}</p>
     <p>エラー ${errors.length}件 / 重複候補Trade ${preview.duplicates.size}件</p>
     ${errors.length ? '<ul>' + errors.map(error => '<li>' + escHtml(error) + '</li>').join('') + '</ul>' : ''}
     ${!active ? '<p>テキスト変更後は再解析してください。</p>' : ''}
-    ${drafts.map(draft => bulkTradeDraftHtml(draft, plan, preview.duplicates.get(draft.key))).join('')}` : ''}
-    <h3>画像</h3>
+    ${(bulkReviewMode === 'trades' || preview.duplicates.size) ? drafts.map(draft => bulkTradeDraftHtml(draft, plan, preview.duplicates.get(draft.key))).join('') : ''}` : ''}
+    <div class="bulk-review-controls">
+      <button type="button" data-review-mode="gallery">画像一覧</button><button type="button" data-review-mode="single">個別確認</button><button type="button" data-review-mode="trades">Trade別レビュー</button>
+      <button type="button" data-review-attention>要確認 ${attention}枚</button>
+      <label>画像絞り込み<select data-review-filter>${Object.entries(filters).map(([value, label]) => `<option value="${value}" ${value === bulkReviewFilter ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>並び順<select data-review-sort>${Object.entries({time:'約定日時',trade:'Trade別',name:'ファイル名',attention:'要確認優先',selection:'選択順'}).map(([value,label]) => `<option value="${value}" ${value === bulkReviewSort ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>列数<select data-review-columns>${[1,2,3].map(n => `<option ${n === bulkReviewColumns ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>約定のUTCオフセット<input data-review-offset placeholder="+09:00" value="${escHtml(bulkReviewOffset)}"></label>
+      <button type="button" data-review-clean>要確認なしをレビュー済みにする</button>
+    </div>
+    ${bulkReviewMode === 'gallery' && selected.length ? `<fieldset class="bulk-review-controls"><legend>${selected.length}枚 · 現在の紐付け ${selected.reduce((n,item) => n+item.links.length,0)}件</legend>
+      <select data-batch-operation aria-label="一括操作"><option value="exclude">一括除外</option><option value="include">除外取消</option><option value="auto">自動へ戻す</option><option value="review">レビュー済み</option><option value="add">紐付け追加</option><option value="category">種別変更</option></select>
+      <select data-batch-target aria-label="対象の紐付け先"><option value="">紐付け先</option>${[...plan.targets].map(([key, target]) => `<option value="${escHtml(key)}">${escHtml(target.label)}</option>`).join('')}</select>
+      <select data-batch-category aria-label="変更する種別">${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select>
+      <button type="button" data-batch-apply>一括操作を適用</button></fieldset>` : ''}
+    ${bulkReviewMode === 'single' ? '<p><button type="button" data-review-step="-1">前へ</button> ' + (order.length ? position + 1 : 0) + '/' + order.length + ' <button type="button" data-review-step="1">次へ</button></p>' : ''}
+    ${preview?.warnings?.length ? '<ul>' + preview.warnings.map(warning => '<li>' + escHtml(warning) + '</li>').join('') + '</ul>' : ''}
+
     <p>選択 ${bulkTradeFiles.length}枚 / 紐付け済み ${linked}枚（${links}件の紐付け） / 未紐付け ${unlinked}枚 / 未選択 ${plan.missing.length}枚</p>
+    <p>共有 ${shared}枚 · 未レビュー ${pending}枚 · 除外 ${excluded}枚</p>
     ${plan.missing.length ? '<p>未選択: ' + plan.missing.map(escHtml).join('、') + '</p>' : ''}
-    <fieldset ${bulkTradeBusy || !active && preview ? 'disabled' : ''}>${plan.images.map((image, index) =>
+    <fieldset class="bulk-review-grid" data-columns="${bulkReviewMode === 'gallery' ? bulkReviewColumns : 1}" ${bulkTradeBusy || !active && preview ? 'disabled' : ''}>${shown.map(({ image, index }) =>
       `<section data-file="${index}">${bulkTradeImageHtml(image, index, plan)}</section>`).join('')}</fieldset>`;
-  display.querySelectorAll('details').forEach((detail, i) => { detail.open = Boolean(expanded[i]); });
+  display.querySelectorAll('[data-file] details').forEach(detail => { detail.open = bulkReviewMode === 'single' || expanded.has(Number(detail.closest('[data-file]').dataset.file)); });
+  const bind = (selector, action, event = 'click') => {
+    for (const control of display.querySelectorAll(selector)) control.addEventListener(event, () => { action(control); renderBulkTradeImport(); });
+  };
+  bind('[data-review-mode]', button => { bulkReviewMode = button.dataset.reviewMode; });
+  bind('[data-bulk-image]', button => { bulkReviewIndex = Number(button.dataset.bulkImage); if (bulkReviewMode === 'trades') bulkReviewFilter = 'all'; bulkReviewMode = 'single'; });
+  bind('[data-review-attention]', () => { bulkReviewMode = 'gallery'; bulkReviewFilter = 'attention'; });
+  bind('[data-review-filter]', select => { bulkReviewFilter = select.value; }, 'change');
+  bind('[data-review-sort]', select => { bulkReviewSort = select.value; }, 'change');
+  bind('[data-review-columns]', select => { bulkReviewColumns = Number(select.value); }, 'change');
+  bind('[data-review-offset]', input => { bulkReviewOffset = input.value.trim(); }, 'change');
+  bind('[data-batch-apply]', () => {
+    const op = display.querySelector('[data-batch-operation]').value;
+    const key = display.querySelector('[data-batch-target]').value;
+    const category = display.querySelector('[data-batch-category]').value;
+    const affected = selected.filter(image => op === 'category' ? image.links.some(link => link.key === key) :
+      op === 'add' ? Boolean(plan.targets.has(key) && image.file.image && !image.file.excluded && !image.links.some(link => link.key === key)) : true);
+    const count = op === 'category' || op === 'add' ? affected.length : affected.reduce((n,image)=>n+image.links.length,0);
+    if (!affected.length || !confirm(affected.length + '枚・紐付け ' + count + '件にこの一括操作を適用しますか？')) return;
+    for (const image of affected) {
+      const file = image.file;
+      if (op === 'exclude' || op === 'include') file.excluded = op === 'exclude';
+      if (op === 'auto') delete file.overrides;
+      if (op === 'review') file.reviewSignature = image.signature;
+      if (op === 'add' || op === 'category') {
+        file.overrides ??= new Map();
+        const current = file.overrides.get(key);
+        file.overrides.set(key, op === 'add' ? { added: true } : { ...current, category });
+      }
+    }
+  });
+  bind('[data-review-clean]', () => { for (const image of plan.images) if (!image.file.excluded && !image.needsReview) image.file.reviewSignature = image.signature; });
+  bind('[data-review-step]', button => { bulkReviewIndex = order[Math.min(order.length - 1, Math.max(0, position + Number(button.dataset.reviewStep)))]?.index ?? 0; });
+
   for (const section of display.querySelectorAll('[data-file]')) {
     const image = plan.images[Number(section.dataset.file)], { file } = image;
     const overrides = () => file.overrides ??= new Map();
+    const selection = section.querySelector('[data-bulk-select]');
+    if (selection) selection.onchange = () => { file.selectedForEdit = selection.checked; renderBulkTradeImport(); };
+    const large = section.querySelector('.bulk-image-large');
+    if (large) {
+      let start;
+      large.addEventListener('touchstart', event => { start = event.touches.length === 1 && visualViewport.scale <= 1 ? event.touches[0].clientX : null; }, { passive: true });
+      large.addEventListener('touchend', event => {
+        if (typeof start !== 'number' || event.touches.length || visualViewport.scale > 1) return;
+        const distance = event.changedTouches[0].clientX - start;
+        if (Math.abs(distance) < 65) return;
+        bulkReviewIndex = order[Math.min(order.length - 1, Math.max(0, position + (distance < 0 ? 1 : -1)))]?.index ?? 0;
+        renderBulkTradeImport();
+      }, { passive: true });
+    }
+    section.querySelector('[data-mark-reviewed]').onclick = () => {
+      file.reviewSignature = image.reviewed ? null : image.signature;
+      renderBulkTradeImport();
+    };
+    const editor = section.querySelector('[data-cursor-edit]');
+    if (editor) editor.onclick = () => {
+      const input = prompt('画像情報 JSON', JSON.stringify({ name: file.name, kind: 'chart', ...image.metadata }));
+      if (input === null) return;
+      const result = parseBulkImageMetadata(BULK_TRADE_IMPORT_FORMAT.imageMetadataPrefix + input);
+      const metadata = result.metadata.get(file.name);
+      if (!metadata || result.warnings.length) { alert('画像ファイル名と画像情報の形式を確認してください。'); return; }
+      file.cursorOverride = metadata;
+      renderBulkTradeImport();
+    };
+    const crop = section.querySelector('[data-cursor-crop]');
+    if (crop) crop.onclick = async () => {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(file.original ?? file.image.blob);
+        const [x, y, w, h] = image.metadata.crop;
+        const canvas = section.querySelector('canvas');
+        canvas.width = Math.min(640, Math.ceil(w * bitmap.width * 2));
+        canvas.height = Math.max(1, Math.min(640, Math.round(canvas.width * h * bitmap.height / (w * bitmap.width))));
+        canvas.getContext('2d').drawImage(bitmap, x * bitmap.width, y * bitmap.height, w * bitmap.width, h * bitmap.height, 0, 0, canvas.width, canvas.height);
+        canvas.hidden = false;
+      } catch { bulkTradeElement('status').textContent = '部分拡大に失敗しました。画像全体を確認してください。'; }
+      finally { bitmap?.close(); }
+    };
+
     for (const select of section.querySelectorAll('[data-category]')) select.onchange = () => {
       const link = image.links[Number(select.dataset.category)];
       overrides().set(link.key, { ...overrides().get(link.key), category: select.value });
@@ -233,7 +371,7 @@ async function confirmBulkTradeImport() {
   const plan = getBulkTradeImagePlan(drafts, bulkTradeFiles);
   if (duplicates.size && !confirm('重複候補があります。既存Tradeとは別に新規登録しますか？')) return;
   const omitImages = bulkTradeElement('omit-images').checked;
-  if (!omitImages && (plan.missing.length || plan.images.some(image => !image.file.excluded && (!image.links.length || image.stale)))
+  if (!omitImages && (plan.missing.length || plan.images.some(image => !image.file.excluded && image.needsReview))
     && !confirm('未選択または未紐付けの画像があります。未解決の画像を省略して保存しますか？')) return;
   bulkTradeBusy = true;
   bulkTradeElement('status').textContent = '一括保存しています。';

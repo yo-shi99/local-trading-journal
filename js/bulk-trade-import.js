@@ -40,6 +40,59 @@ function parseBulkTradeEnvelope(text) {
   return trades;
 }
 
+const BULK_CURSOR_SPANS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
+function validCursorOffset(offset) {
+  return typeof offset === 'string' && /^(?:Z|[+-](?:0[0-9]|1[0-4]):[0-5][0-9])$/.test(offset);
+}
+
+function parseBulkImageMetadata(text) {
+  const metadata = new Map(), warnings = [], conflicts = new Set();
+  const prefix = BULK_TRADE_IMPORT_FORMAT.imageMetadataPrefix;
+  let inside = false;
+  const body = text.split(/\r?\n/).map((line, index) => {
+    if (line.startsWith(BULK_TRADE_IMPORT_FORMAT.trade)) inside = true;
+    if (line === BULK_TRADE_IMPORT_FORMAT.endTrade) inside = false;
+    if (inside || !line.startsWith(prefix)) return line;
+    let name;
+    try {
+      const item = JSON.parse(line.slice(prefix.length));
+      ({ name } = item);
+      if (typeof name !== 'string' || !name.trim() || /[\/\\\r\n]/.test(name)) throw new Error();
+      const { source, kind, raw, datetime, timeframe, offset, meaning, readable, crop } = item;
+      const strings = [source, kind, raw, datetime, timeframe, offset, meaning];
+      if (strings.some(value => value != null && typeof value !== 'string') ||
+          (datetime && !validTradeEventDateTime(datetime)) || (offset && !validCursorOffset(offset)) ||
+          (kind && !['chart', 'execution', 'other'].includes(kind)) ||
+          (meaning && !['bar-start', 'instant', 'unknown'].includes(meaning)) ||
+          (readable != null && typeof readable !== 'boolean') ||
+          (crop != null && (!Array.isArray(crop) || crop.length !== 4 || !crop.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+            || crop[2] <= 0 || crop[3] <= 0 || crop[0] + crop[2] > 1 || crop[1] + crop[3] > 1))) throw new Error();
+      const value = { source, kind, raw, datetime, timeframe, offset, meaning, readable, crop };
+      if (conflicts.has(name) || metadata.has(name) && JSON.stringify(metadata.get(name)) !== JSON.stringify(value)) throw new Error();
+      metadata.set(name, value);
+    } catch {
+      if (typeof name === 'string') { conflicts.add(name); metadata.delete(name); }
+      warnings.push((index + 1) + '行目: 画像情報が不正、または競合しています。' + (typeof name === 'string' ? ' ' + name : ''));
+    }
+    return '';
+  }).join('\n');
+  return { body, metadata, warnings, conflicts };
+}
+
+function cursorMatch(metadata, datetime, tradeOffset) {
+  if (!metadata) return 'カーソル情報なし';
+  if (metadata.kind === 'execution' || !datetime) return '対象外';
+  if (metadata.readable === false) return 'カーソル判読不可';
+  if (!metadata.datetime || !validTradeEventDateTime(metadata.datetime) || !validTradeEventDateTime(datetime)
+      || !validCursorOffset(metadata.offset) || !validCursorOffset(tradeOffset)) return '判定不能';
+  const seconds = metadata.meaning === 'bar-start' ? BULK_CURSOR_SPANS[metadata.timeframe]
+    : metadata.meaning === 'instant' ? (metadata.datetime.length === 16 ? 60 : 1) : null;
+  if (!Number.isFinite(seconds)) return '判定不能';
+  const start = Date.parse(metadata.datetime + metadata.offset), fill = Date.parse(datetime + tradeOffset);
+  if (!Number.isFinite(start) || !Number.isFinite(fill)) return '判定不能';
+  return start <= fill && fill < start + seconds * 1000 ? '時間範囲内' : '時間範囲外';
+}
+
 function parseBulkTradeEvent(block) {
   const format = BULK_TRADE_IMPORT_FORMAT;
   const type = /^更新種別: (.+)$/.exec(block.lines[0])?.[1];
@@ -108,9 +161,10 @@ function newBulkCryptoTrade({ fields: f, rawText }) {
 
 function previewBulkTradeImport(text) {
   const errors = [], drafts = [];
+  const { body, metadata, warnings, conflicts } = parseBulkImageMetadata(text);
   let blocks;
-  try { blocks = parseBulkTradeEnvelope(text); }
-  catch (error) { return { drafts, errors: [error.message] }; }
+  try { blocks = parseBulkTradeEnvelope(body); }
+  catch (error) { return { drafts, errors: [error.message], metadata, warnings, conflicts }; }
   for (const block of blocks) {
     const events = block.events.map(item => {
       try { return { ...parseBulkTradeEvent(item), key: item.key }; }
@@ -148,7 +202,7 @@ function previewBulkTradeImport(text) {
       drafts.push({ key: block.key, trade, events, state: getResolvedTradeState(trade) });
     } catch (error) { errors.push('Trade ' + block.key + ': ' + error.message); }
   }
-  return { drafts, errors };
+  return { drafts, errors, metadata, warnings, conflicts };
 }
 
 function bulkTradeEntryKey(trade, baseAsset = true) {

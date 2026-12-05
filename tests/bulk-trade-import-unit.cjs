@@ -145,5 +145,38 @@ test('duplicate warnings share crypto normalization but retain direction, fills 
   assert.equal(matches.find(x => x.id === 'different-history').exact, false);
   assert.equal(matches.some(x => x.id === 'wrapped' || x.id === 'unknown' || x.id === 'stock'), false);
 });
+test('cursor windows are half-open with confirmed offsets and preserve minute precision', () => {
+  const cursor = { kind: 'chart', datetime: '2026-12-03T23:55', offset: '+09:00', timeframe: '15m', meaning: 'bar-start' };
+  assert.equal(cursorMatch(cursor, '2026-12-03T14:55:00', 'Z'), '時間範囲内');
+  assert.equal(cursorMatch(cursor, '2026-12-04T00:09:59', '+09:00'), '時間範囲内');
+  assert.equal(cursorMatch(cursor, '2026-12-04T00:10:00', '+09:00'), '時間範囲外');
+  assert.equal(cursorMatch(cursor, '2026-12-03T14:55:00', ''), '判定不能');
+  assert.equal(cursorMatch({...cursor,timeframe:'1d'}, '2026-12-03T14:55:00', 'Z'), '判定不能');
+  assert.equal(cursorMatch({...cursor,readable:false}, '2026-12-03T14:55:00', 'Z'), 'カーソル判読不可');
+  assert.equal(cursorMatch({...cursor,kind:'execution'}, '2026-12-03T14:55:00', 'Z'), '対象外');
+  for (const [timeframe, seconds] of Object.entries(BULK_CURSOR_SPANS)) {
+    const from = '2026-12-03T09:00';
+    const end = new Date(Date.parse(from + 'Z')+seconds*1000).toISOString().slice(0,19);
+    assert.equal(cursorMatch({...cursor,datetime:from,offset:'Z',timeframe},end,'Z'),'時間範囲外');
+  }
+});
+test('optional image metadata conflicts or invalid crop do not block valid fills', () => {
+  const row = { name:'1000005550.png', kind:'chart', raw:'12/03 09:00', crop:[0,.8,.2,.1] };
+  const suffix = item => String.fromCharCode(10) + '画像情報: ' + JSON.stringify(item);
+  let result = previewBulkTradeImport(samples[6] + suffix(row));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.metadata.get(row.name).raw, row.raw);
+  result = previewBulkTradeImport(samples[6] + suffix(row) + suffix({...row,raw:'other'}));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.metadata.has(row.name), false);
+  assert.equal(result.conflicts.has(row.name), true);
+  result = previewBulkTradeImport(samples[6] + suffix({...row,crop:[0,.95,.2,.2]}));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.warnings.length, 1);
+});
+test('bulk parser reports source line and noncanonical whitespace', () => {
+  const result = previewBulkTradeImport(samples[6].replace('ポジションサイズ: 2','　継続行'));
+  assert.ok(result.errors[0].includes('U+3000'));
+});
 console.log(passed + ' tests passed');
 `, context);

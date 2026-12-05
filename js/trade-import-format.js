@@ -92,6 +92,7 @@ const BULK_TRADE_IMPORT_FORMAT = {
   endTrade: 'End Trade',
   endEvent: 'End Event',
   imageLabel: '画像ファイル名',
+  imageMetadataPrefix: '画像情報: ',
   idPattern: '[A-Za-z0-9_-]{1,40}',
   continuation: '  ',
   reviewType: 'Exit Review',
