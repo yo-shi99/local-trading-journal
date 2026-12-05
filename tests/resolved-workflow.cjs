@@ -98,7 +98,7 @@ const update = (type='Partial SL',quantity='.005',pnl='-2.5892',hour=11) => `更
       await page.goto(base+'/version.json');await page.goto(base);await page.waitForSelector('.day-cell');
       await page.locator('.header-add-btn').click();await analyse(page,entry);const count=dialogs.length;
       await page.goBack();await page.waitForFunction(()=>!hasTradeEditorNavigation());assert.equal(await page.locator('#trade-form').isVisible(),false);
-      assert.equal(dialogs.length,count);assert.equal(await page.evaluate(()=>load().length),0);
+      assert.deepEqual(dialogs.slice(count),['未保存の変更を破棄しますか？']);assert.equal(await page.evaluate(()=>load().length),0);
       await page.goBack();assert.ok(new URL(page.url()).pathname.endsWith('/version.json'));
     });
     for(const width of [320,412,915])await test('unified preview, Summary and manual details fit mobile '+width,async page=>{const id=await create(page);await edit(page,id);await analyse(page,summary);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await confirm(page);await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);});assert.ok((await page.locator('.trade-state-panel').innerText()).includes('途中イベント未記録'));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));},width);
