@@ -107,7 +107,7 @@ ROE: -3.96%
       const { events, exitUpdate, screenshots, ...rest } = after, { screenshots: oldImages, ...oldRest } = before;
       assert.deepEqual(rest, oldRest); assert.deepEqual(screenshots.slice(0, oldImages.length), oldImages); assert.equal(screenshots[1].category, 'Exit');
       assert.deepEqual(screenshots[1].importImageRefs, [{type:'Final Exit', eventId:events[0].id}]);
-      await page.locator('[data-event-images]').click();
+      await page.locator(`[data-event-images="${events[0].id}"]`).click();
       assert.equal(await page.locator('[data-saved-shots] figure:visible').count(),1);
       await page.locator('[data-detail-tab=events]').click();
       assert.equal(events[0].datetime, '2026-10-26T17:41:04'); assert.equal(events[0].price, 80339.3); assert.equal(events[0].quantity, .01); assert.equal(events[0].realizedPnl, -3.1737);
