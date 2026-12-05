@@ -41,6 +41,7 @@ const baseline = process.env.BASELINE === '1';
       await revealJournalField(page,'#f-notes'); await page.locator('#f-notes').fill('mobile-test');
       for (const [field, fn, checkbox] of [['f-new-tag', 'addTagOnTheFly', '.tag-check'],
         ['f-new-mistake', 'addMistakeOnTheFly', '.mistake-check'], ['f-new-rule', 'addRuleOnTheFly', '.rule-check']]) {
+        await revealJournalField(page, '#' + field);
         await page.locator('#' + field).fill('テスト項目');
         await page.locator(`button[onclick="${fn}()"]`).click();
         if (!(await page.locator(checkbox).first().isChecked())) await page.locator(checkbox).first().check();
