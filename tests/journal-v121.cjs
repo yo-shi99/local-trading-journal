@@ -171,6 +171,10 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
         document.getElementById('update-import-status').textContent.includes('ポジションサイズ'));
       assert.equal(await page.locator('#update-import-confirm').isDisabled(),true);
       await page.locator('#update-import-status').scrollIntoViewIfNeeded();
+      assert.match(await page.locator('#update-import-status strong').textContent(), /件の入力エラー/);
+      assert.ok(await page.locator('#update-import-status li').count() > 0);
+      await page.getByRole('button',{name:'原文を修正'}).click();
+      assert.equal(await page.locator('#update-import-text').evaluate(el => el === document.activeElement), true);
       await capture('16-import-error');
       await textArea.fill(raw);
       await page.locator('#update-import-analyse').click();

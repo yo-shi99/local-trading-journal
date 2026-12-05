@@ -26,7 +26,7 @@ document.getElementById('trade-form').addEventListener('change',invalidateReview
 function renderUpdateImportTarget(trade) {
   if (!trade) { document.getElementById('update-import-target').textContent = '新規Trade · New Entry（更新種別なしの旧Entry形式も利用可）'; return; }
   const c = trade.cryptoJournal, baseline = getLegacyEntryBaseline(trade), s = getResolvedTradeState(trade);
-  document.getElementById('update-import-target').textContent = `対象取引: ${trade.symbol} / ${c?.direction || trade.side || '—'}\nEntry ${c?.entryAt || baseline?.datetime || trade.date}\nEntry価格 ${c?.entryPrice ?? baseline?.price ?? '—'}\n現在残数量 ${s.remainingQuantity ?? '—'} ${trade.symbol} / ${s.status}`;
+  document.getElementById('update-import-target').textContent = `対象取引: ${trade.symbol} / ${c?.direction || trade.side || '—'}\nEntry ${c?.entryAt || baseline?.datetime || trade.date}\n平均Entry ${formatJournalDisplayNumber(s.averageEntryPrice ?? c?.entryPrice ?? baseline?.price)}\n現在残数量 ${s.remainingQuantity ?? '—'} ${trade.symbol} / ${s.status}`;
 }
 function invalidateUpdateImport(message = '') {
   updateImportPending = null;
@@ -35,6 +35,24 @@ function invalidateUpdateImport(message = '') {
   document.getElementById('update-import-duplicates').replaceChildren();
   document.getElementById('update-import-card').replaceChildren();
   document.getElementById('update-import-status').textContent = message;
+}
+function showUpdateImportErrors(messages) {
+  const input = document.getElementById('update-import-text');
+  const container = document.getElementById('update-import-status');
+  const list = document.createElement('ul');
+  for (const message of messages) {
+    const item = document.createElement('li');
+    item.textContent = message;
+    list.append(item);
+  }
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'btn btn-ghost';
+  link.textContent = '原文を修正';
+  link.onclick = () => { document.getElementById('update-import-source').open = true; input.focus(); };
+  const count = document.createElement('strong');
+  count.textContent = messages.length + '件の入力エラー';
+  container.replaceChildren(count, list, link);
 }
 function resetUpdateImport(trade) {
   updateImportGeneration++;
@@ -194,7 +212,7 @@ async function analyseUpdateImport() {
     renderUpdateImportImages();
     renderImportPreview(preview);
     if (preview.errors?.length) document.getElementById('update-import-source').open = true;
-    if (preview.errors?.length) document.getElementById('update-import-status').textContent = preview.errors.join('\n');
+    if (preview.errors?.length) showUpdateImportErrors(preview.errors);
     else {
       updateImportPending = preview;
       document.getElementById('update-import-source').open = false;
@@ -206,7 +224,8 @@ async function analyseUpdateImport() {
       document.getElementById('update-import-source').open = true;
       syncUpdateImportCategory(true);
       renderUpdateImportImages();
-      invalidateUpdateImport(error.message);
+      invalidateUpdateImport();
+      showUpdateImportErrors(error.message.split('\n').filter(Boolean));
     }
   }
 }
