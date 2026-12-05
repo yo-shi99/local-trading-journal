@@ -27,6 +27,10 @@ function parseBulkTradeEnvelope(text) {
       trades.push(trade);
       trade = null;
     } else if (event && !tradeMatch && !eventMatch && line !== format.endTrade) {
+      if (/^(?:\t|　|\u00a0| (?! ))/.test(line)) {
+        throw new Error((i + 1) + '行目: 継続行には半角空白2個を使用してください（' +
+          [...line.slice(0, 2)].map(char => 'U+' + char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ') + '）。');
+      }
       event.lines.push(line);
     } else {
       throw new Error(i + 1 + '行目: Trade / Eventの区切り、または識別子の重複を確認してください。');
@@ -169,7 +173,7 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
     matches.get(draft.key).push({ id: trade.id, label, exact: signature(draft.trade) === signature(trade) });
   };
   for (const trade of existing) for (const draft of keys.get(bulkTradeEntryKey(trade)) ?? []) {
-    match(draft, trade, trade.symbol + ' ' + (trade.cryptoJournal?.entryAt ?? trade.date));
+    match(draft, trade, entryDuplicateDescription(trade));
   }
   for (const group of keys.values()) for (const draft of group) for (const other of group) {
     if (other !== draft) match(draft, other.trade, 'Trade ' + other.key);
@@ -177,8 +181,51 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
   return matches;
 }
 
+function entryDuplicateDescription(trade) {
+  const entry = trade.events?.find(event => event.type === 'Entry') || getLegacyEntryBaseline(trade);
+  const state = getResolvedTradeState(trade);
+  return [trade.symbol, trade.cryptoJournal?.direction ?? trade.side, entry?.datetime,
+    entry?.price !== undefined ? '価格 ' + formatFinancialNumber(entry.price) : '',
+    entry?.quantity !== undefined ? '数量 ' + formatFinancialNumber(entry.quantity) : '',
+    state.status, (trade.events?.length ?? 0) + ' 更新'].filter(Boolean).join(' · ');
+}
+
+async function addJournalTradeWithDuplicateCheck(trade) {
+  const key = bulkTradeEntryKey(trade);
+  const candidates = (await dbGetAll('trades')).filter(existing => bulkTradeEntryKey(existing) === key);
+  const approved = new Map(candidates.map(existing => [existing.id, updateImportRevision(existing)]));
+  if (candidates.length && !confirm('初回約定が一致するTradeがあります。独立した取引として登録しますか？\n\n' +
+      candidates.map(entryDuplicateDescription).join('\n'))) return false;
+  const db = await _openTjDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('trades', 'readwrite');
+    const store = tx.objectStore('trades');
+    let failure;
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(failure || tx.error || new Error('登録できませんでした。'));
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      try {
+        const row = cursor.result;
+        if (!row) { store.add(trade); return; }
+        const existing = row.value;
+        if (bulkTradeEntryKey(existing) === key && approved.get(existing.id) !== updateImportRevision(existing)) {
+          throw new Error('重複候補が変更されました。現在の候補を確認してから保存してください。');
+        }
+        row.continue();
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  });
+  bulkTradeChannel?.postMessage([trade.id]);
+  return true;
+}
+
 async function bulkImportDigest(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function bulkImportReceiptForText(text) {
+  return bulkImportDigest(new TextEncoder().encode(text.replace(/\r\n/g, '\n').trimEnd()));
 }
 
 // Only committed batch insertions are broadcast. Each tab reads the records from IndexedDB.
@@ -203,7 +250,7 @@ if (bulkTradeChannel) bulkTradeChannel.onmessage = async ({ data }) => {
 
 async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
   if (!drafts.length || trades.length !== drafts.length) throw new Error('有効なプレビューを確認してください。');
-  const receipt = await bulkImportDigest(new TextEncoder().encode(text.replace(/\r\n/g, '\n').trimEnd()));
+  const receipt = await bulkImportReceiptForText(text);
   for (const trade of trades) {
     validateScreenshots(trade.screenshots);
     validateTradeEvents(trade.events);

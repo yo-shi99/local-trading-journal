@@ -277,7 +277,7 @@ async function saveCryptoJournalTrade(options = {}) {
     validateTradeEvents(trade.events);
     validateTradeSummary(trade);
     if(old) await replaceTradeDraftAtomic(trade, tradeEntryDraftRevision);
-    else await dbPut('trades', trade);
+    else if (!await addJournalTradeWithDuplicateCheck(trade)) return;
     _trades = old ? load().map(t => t.id === trade.id ? trade : t) : [...load(), trade];
     if (generation !== analysisFormGeneration) { renderStats(); renderCalendar(); if (state.view === 'trades') renderTrades(); return trade; }
     hideForm(); clearForm();

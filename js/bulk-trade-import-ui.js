@@ -110,13 +110,28 @@ async function selectBulkTradeFiles(input) {
   }
 }
 
-function analyseBulkTradeImport() {
+async function analyseBulkTradeImport() {
   if (bulkTradeBusy) return;
   const text = bulkTradeElement('text').value;
-  bulkTradePreview = { text, ...previewBulkTradeImport(text) };
-  bulkTradePreview.duplicates = bulkTradeDuplicateCandidates(bulkTradePreview.drafts, load());
-  bulkTradeElement('status').textContent = 'プレビューを確認してください。';
+  bulkTradeBusy = true;
+  bulkTradeElement('status').textContent = '解析・登録履歴を確認しています。';
   renderBulkTradeImport();
+  try {
+    const preview = { text, ...previewBulkTradeImport(text) };
+    const existing = preview.drafts.length ? await dbGetAll('trades') : [];
+    const receipt = preview.drafts.length ? await bulkImportReceiptForText(text) : null;
+    preview.duplicates = bulkTradeDuplicateCandidates(preview.drafts, existing);
+    preview.alreadyRegistered = Boolean(receipt && existing.some(trade => trade.bulkImportReceipt === receipt));
+    bulkTradePreview = preview;
+    bulkTradeElement('status').textContent = preview.alreadyRegistered
+      ? '同じ一括Importテキストは登録済みです。' : 'プレビューを確認してください。';
+  } catch (error) {
+    bulkTradePreview = null;
+    bulkTradeElement('status').textContent = '登録履歴の確認に失敗しました。再解析してください。';
+  } finally {
+    bulkTradeBusy = false;
+    renderBulkTradeImport();
+  }
 }
 
 function bulkTradeDraftHtml(draft, plan, duplicateMatches) {
@@ -208,7 +223,7 @@ function renderBulkTradeImport() {
     const auto = section.querySelector('[data-auto]');
     if (auto) auto.onclick = () => { delete file.overrides; renderBulkTradeImport(); };
   }
-  bulkTradeElement('save').disabled = bulkTradeBusy || !active || !drafts.length || Boolean(errors.length);
+  bulkTradeElement('save').disabled = bulkTradeBusy || !active || !drafts.length || Boolean(errors.length) || Boolean(preview?.alreadyRegistered);
   for (const key of ['text', 'files', 'analyse', 'close', 'omit-images']) bulkTradeElement(key).disabled = bulkTradeBusy;
 }
 
@@ -225,6 +240,11 @@ async function confirmBulkTradeImport() {
   renderBulkTradeImport();
   let saved = false;
   try {
+    const receipt = await bulkImportReceiptForText(text);
+    if ((await dbGetAll('trades')).some(trade => trade.bulkImportReceipt === receipt)) {
+      bulkTradePreview.alreadyRegistered = true;
+      throw new Error('同じ一括Importテキストは登録済みです。');
+    }
     const trades = omitImages ? drafts.map(draft => draft.trade) : bulkTradeImageRecords(plan, drafts);
     const bytes = trades.reduce((total, trade) => total + trade.screenshots.reduce((size, image) => size + image.size, 0), 0);
     const storage = await navigator.storage?.estimate?.().catch(() => null);

@@ -35,6 +35,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
   const analyse = async (page, text) => {
     await page.locator('#bulk-trade-text').fill(text);
     await page.locator('#bulk-trade-analyse').click();
+    await page.waitForFunction(() => !bulkTradeBusy);
   };
   const waitStatus = (page, text) => page.waitForFunction(text => document.querySelector('#bulk-trade-status').textContent.includes(text), text);
   try {
@@ -103,8 +104,8 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.evaluate(() => openBulkTradeImport());
       await analyse(page, samples[0]);
       assert.match(await page.locator('#bulk-trade-preview').innerText(), /重複候補Trade 1件/);
-      await page.locator('#bulk-trade-save').click();
       await waitStatus(page, '同じ一括Importテキストは登録済み');
+      assert.equal(await page.locator('#bulk-trade-save').isDisabled(), true);
       assert.equal(await page.evaluate(async () => (await dbGetAll('trades')).length), 1);
     });
 
