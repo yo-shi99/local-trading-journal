@@ -1,6 +1,6 @@
 const state = { view: 'calendar', tradesVisited: false };
 
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -41,7 +41,7 @@ document.addEventListener('click', function(e) {
 });
 
 function switchView(v) {
-  if (isSimpleJournal() && !['calendar', 'trades'].includes(v)) v = 'calendar';
+  if (isSimpleJournal() && !['calendar', 'trades', 'reports'].includes(v)) v = 'calendar';
   if (typeof _bulkIsActive === 'function' && _bulkIsActive() && !_bulkConfirmLeave()) return;
   if (typeof _bulkCleanup === 'function') _bulkCleanup();
   state.view = v;

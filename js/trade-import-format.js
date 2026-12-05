@@ -92,9 +92,27 @@ const BULK_TRADE_IMPORT_FORMAT = {
   endTrade: 'End Trade',
   endEvent: 'End Event',
   imageLabel: '画像ファイル名',
+  imageMetadataPrefix: '画像情報: ',
   idPattern: '[A-Za-z0-9_-]{1,40}',
   continuation: '  ',
   reviewType: 'Exit Review',
   reviewFields: [IMPORT_TYPE_FIELD, ['メモ', 'memo'], ...TRADE_IMPORT_FORMAT_SPEC['Final Exit']
     .filter(([, key]) => key === 'reason' || key === 'review' || key.startsWith('exit'))],
+};
+
+const TRADE_IMAGE_INFO_SCHEMA = {
+  type: 'object',
+  required: ['name'],
+  properties: {
+    name: { type: 'string', minLength: 1, description: 'ディレクトリパスではなくFile.nameと完全一致する元ファイル名' },
+    source: { type: ['string','null'] },
+    kind: { enum: ['chart','execution','other',null] },
+    raw: { type: ['string','null'] },
+    datetime: { type: ['string','null'], pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::[0-5]\\d)?$' },
+    offset: { type: ['string','null'], pattern: '^(?:Z|[+-](?:0[0-9]|1[0-4]):[0-5][0-9])$' },
+    timeframe: { type: ['string','null'], description: '1m、5m、15m、30m、1h、4hは足照合可能。その他の値は保存し判定不能。' },
+    meaning: { enum: ['bar-start','instant','unknown',null] },
+    readable: { type: ['boolean','null'] },
+    crop: { type: ['array','null'], minItems: 4, maxItems: 4, items: {type: 'number', minimum: 0, maximum: 1} },
+  },
 };

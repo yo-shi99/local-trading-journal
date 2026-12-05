@@ -8,7 +8,9 @@ const guide = fs.readFileSync(path.join(root, 'docs/bulk-trade-import.md'), 'utf
 const contract = fs.readFileSync(path.join(root, 'docs/chatgpt-format.md'), 'utf8');
 const contractSample = contract.match(/```text\n(Bulk Trade Import: 1[\s\S]*?)\n```/)[1];
 const samples = [...guide.matchAll(/```text\n(Bulk Trade Import: 1[\s\S]*?)\n```/g)].map(match => match[1]);
-const context = vm.createContext({ structuredClone, assert, samples, contractSample, console, performance, document: { getElementById: () => ({ addEventListener() {} }) } });
+const contractExamples = [...fs.readFileSync(path.join(root,'docs/journal-import-samples.md'),'utf8')
+  .matchAll(/```text\n([\s\S]*?)\n```/g)].map(match=>match[1]);
+const context = vm.createContext({ structuredClone, assert, samples, contractSample, contractExamples, console, performance, document: { getElementById: () => ({ addEventListener() {} }) } });
 for (const script of ['storage', 'calc', 'crypto-journal', 'trade-events', 'trade-state', 'trade-import-format',
   'analysis-import', 'update-import-parser', 'exit-update', 'screenshots', 'bulk-trade-import', 'bulk-trade-import-ui']) {
   vm.runInContext(fs.readFileSync(path.join(root, 'js', script + '.js'), 'utf8'), context, { filename: script });
@@ -16,8 +18,8 @@ for (const script of ['storage', 'calc', 'crypto-journal', 'trade-events', 'trad
 vm.runInContext(`
 let passed = 0;
 function test(name, run) { run(); passed++; console.log('PASS', name); }
-test('all ten guide samples parse against the shared contract', () => {
-  assert.equal(samples.length, 10);
+test('all eleven guide samples parse against the shared contract', () => {
+  assert.equal(samples.length, 11);
   assert.equal(contractSample, samples[6]);
   for (const sample of samples) assert.deepEqual(Array.from(previewBulkTradeImport(sample).errors), []);
 });
@@ -144,6 +146,57 @@ test('duplicate warnings share crypto normalization but retain direction, fills 
   assert.equal(matches.length, variants.length + 1);
   assert.equal(matches.find(x => x.id === 'different-history').exact, false);
   assert.equal(matches.some(x => x.id === 'wrapped' || x.id === 'unknown' || x.id === 'stock'), false);
+});
+test('cursor windows are half-open with confirmed offsets and preserve minute precision', () => {
+  const cursor = { kind: 'chart', datetime: '2026-12-03T23:55', offset: '+09:00', timeframe: '15m', meaning: 'bar-start' };
+  assert.equal(cursorMatch(cursor, '2026-12-03T14:55:00', 'Z'), '時間範囲内');
+  assert.equal(cursorMatch(cursor, '2026-12-04T00:09:59', '+09:00'), '時間範囲内');
+  assert.equal(cursorMatch(cursor, '2026-12-04T00:10:00', '+09:00'), '時間範囲外');
+  assert.equal(cursorMatch(cursor, '2026-12-03T14:55:00', ''), '判定不能');
+  assert.equal(cursorMatch({...cursor,timeframe:'1d'}, '2026-12-03T14:55:00', 'Z'), '判定不能');
+  assert.equal(cursorMatch({...cursor,readable:false}, '2026-12-03T14:55:00', 'Z'), 'カーソル判読不可');
+  assert.equal(cursorMatch({...cursor,kind:'execution'}, '2026-12-03T14:55:00', 'Z'), '対象外');
+  for (const [timeframe, seconds] of Object.entries(BULK_CURSOR_SPANS)) {
+    const from = '2026-12-03T09:00';
+    const end = new Date(Date.parse(from + 'Z')+seconds*1000).toISOString().slice(0,19);
+    assert.equal(cursorMatch({...cursor,datetime:from,offset:'Z',timeframe},end,'Z'),'時間範囲外');
+  }
+});
+test('optional image metadata conflicts or invalid crop do not block valid fills', () => {
+  const row = { name:'1000005550.png', kind:'chart', raw:'12/03 09:00', crop:[0,.8,.2,.1] };
+  const suffix = item => String.fromCharCode(10) + '画像情報: ' + JSON.stringify(item);
+  let result = previewBulkTradeImport(samples[6] + suffix(row));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.metadata.get(row.name).raw, row.raw);
+  result = previewBulkTradeImport(samples[6] + suffix(row) + suffix({...row,raw:'other'}));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.metadata.has(row.name), false);
+  assert.equal(result.conflicts.has(row.name), true);
+  result = previewBulkTradeImport(samples[6] + suffix({...row,crop:[0,.95,.2,.2]}));
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.warnings.length, 1);
+});
+test('bulk parser reports source line and noncanonical whitespace', () => {
+  const result = previewBulkTradeImport(samples[6].replace('ポジションサイズ: 2','　継続行'));
+  assert.ok(result.errors[0].includes('U+3000'));
+});
+test('journal display suppresses floating-point noise while retaining rebates', () => {
+  assert.equal(formatJournalDisplayNumber(37.243700000000004), '37.2437');
+  assert.equal(formatJournalDisplayNumber(65066.66666666667), '65066.666667');
+  assert.notEqual(formatJournalDisplayNumber(-0.000000000001), '0');
+});
+test('all sixteen contract examples parse via the registration parsers', () => {
+  assert.equal(contractExamples.length, 16);
+  contractExamples.forEach((text,index)=>{
+    if (index < 10) assert.equal(previewBulkTradeImport(text).errors.length,0,text);
+    else if (index===10) assert.equal(parseAnalysisText(text,{registration:true}).errors.length,0,text);
+    else if (index<15) assert.equal(parseUpdateImportText(text).errors.length,0,text);
+    else assert.equal(parseBulkTradeEvent({lines:text.split(String.fromCharCode(10))}).type,'Exit Review');
+  });
+  const shared = previewBulkTradeImport(contractExamples[3]);
+  const metadata = shared.metadata.get('1000005550.png');
+  assert.equal(cursorMatch(metadata,'2026-12-03T12:00:05','+09:00'),'時間範囲内');
+  assert.equal(cursorMatch(metadata,'2026-12-03T12:32:05','+09:00'),'時間範囲外');
 });
 console.log(passed + ' tests passed');
 `, context);

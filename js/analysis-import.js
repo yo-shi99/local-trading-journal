@@ -167,7 +167,7 @@ function applyAnalysisText(options = {}) {
   const parsed = parseAnalysisText(text);
   const { fields } = parsed;
   if (parsed.errors.length) {
-    document.getElementById('analysis-status').textContent = parsed.errors.join('\n');
+    document.getElementById('analysis-status').textContent = parsed.errors.length + '件のエラー\n' + parsed.errors.join('\n');
     return;
   }
   if (parsed.classification.kind !== 'entry' || (editingId && parsed.classification.explicit)) {

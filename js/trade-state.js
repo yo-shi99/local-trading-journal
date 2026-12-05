@@ -340,3 +340,19 @@ function formatFinancialNumber(value){
   if(value===null||value===undefined||!Number.isFinite(value))return '—';
   return value!==0&&Math.abs(value)<1e-10?String(value):value.toLocaleString('en-US',{useGrouping:false,maximumFractionDigits:12});
 }
+
+function formatJournalDisplayNumber(value) {
+  if (!Number.isFinite(value) || Math.abs(value) < 1) return formatFinancialNumber(value);
+  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: Math.abs(value) >= 10000 ? 6 : 8 });
+}
+
+function journalTradeStatus(state) {
+  if (!state.isValid || state.status === 'Invalid') return { key: 'invalid', label: 'INVALID' };
+  if (state.status === 'Open') return { key: 'open', label: 'OPEN' };
+  const result = ['Win', 'Loss', 'BE'].includes(state.result) ? state.result : '';
+  return { key: result.toLowerCase() || 'pending', label: 'CLOSED · ' + (result.toUpperCase() || '判定保留') };
+}
+function journalStatusHtml(state) {
+  const status = journalTradeStatus(state);
+  return `<span class="journal-status status-${status.key}">${status.label}</span>`;
+}

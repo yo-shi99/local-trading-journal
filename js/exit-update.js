@@ -14,13 +14,14 @@ function validateExitUpdate(update) {
 }
 
 // Patch only Exit/Update fields, reading the latest persisted Entry and history.
-async function saveTradeExitUpdate(tradeId, fields, images = []) {
+async function saveTradeExitUpdate(tradeId, fields, images = [], expectedRevision = null) {
   if (typeof tradeId !== 'string' || !tradeId) throw new Error('トレードIDを指定してください。');
-  validateExitUpdate(fields);
   if (!fields) throw new Error('Exit / Update情報を指定してください。');
+  validateExitUpdate(expectedRevision ? { review: '', reason: '', memo: '', ...fields } : fields);
   validateScreenshots(images);
-  if (images.some(image => !['Update', 'Exit'].includes(image.category))) throw new Error('更新画像の分類はUpdateまたはExitにしてください。');
-  const patch = { review: fields.review, reason: fields.reason, memo: fields.memo };
+  if (!expectedRevision && images.some(image => !['Update', 'Exit'].includes(image.category))) throw new Error('更新画像の分類はUpdateまたはExitにしてください。');
+  const patch = Object.fromEntries(['review', 'reason', 'memo'].filter(key => Object.hasOwn(fields, key)).map(key => [key, fields[key]]));
+  if (typeof fields.rawText === 'string') patch.rawText = fields.rawText;
   if (fields.analysis !== undefined) patch.analysis = structuredClone(fields.analysis);
   const additions = screenshotsAsBlobs(images);
   const db = await _openTjDb();
@@ -32,7 +33,8 @@ async function saveTradeExitUpdate(tradeId, fields, images = []) {
     request.onsuccess = () => {
       try {
         if (!request.result) throw new Error('トレードが見つかりません。');
-        result = { ...request.result, exitUpdate: { ...request.result.exitUpdate, ...patch } };
+        if (expectedRevision && updateImportRevision(request.result) !== expectedRevision) throw new Error('対象取引が変更されました。再解析してください。');
+        result = { ...request.result, exitUpdate: { review: '', reason: '', memo: '', ...request.result.exitUpdate, ...patch } };
         if (patch.analysis) result.exitUpdate.analysis = { ...request.result.exitUpdate?.analysis, ...patch.analysis };
         validateExitUpdate(result.exitUpdate);
         if (additions.length) result.screenshots = [...(request.result.screenshots || []), ...additions];

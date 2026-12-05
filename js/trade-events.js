@@ -67,7 +67,7 @@ async function appendTradeEvent(tradeId, input, options = {}) {
           validateExitUpdate(updated.exitUpdate);
         }
         if (images.length) {
-          updated.screenshots = [...(updated.screenshots || []), ...images];
+          updated.screenshots = [...(updated.screenshots || []), ...images.map(image => options.referenceImages ? {...image, importImageRefs:[{type:event.type, eventId:event.id}]} : image)];
           validateScreenshots(updated.screenshots);
         }
       } catch (error) {

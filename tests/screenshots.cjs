@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // JOURNAL_TEST_URL=http://127.0.0.1:8085 node tests/screenshots.cjs
 // Synthetic images and isolated browser contexts only; no personal photos or records.
 const { chromium } = require('playwright');
@@ -28,7 +29,7 @@ const fs = require('node:fs/promises');
   }
   async function begin(page) {
     await page.locator('.header-add-btn').click();
-    await page.locator('#crypto-entry-price').fill('65000'); await page.locator('#crypto-size').fill('0.01'); await page.locator('#crypto-entry-fee').fill('0');
+    await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('65000'); await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('0.01'); await revealJournalField(page,'#crypto-entry-fee'); await page.locator('#crypto-entry-fee').fill('0');
   }
   async function attach(page, files) {
     await page.setInputFiles('#screenshot-input', files);
@@ -36,7 +37,7 @@ const fs = require('node:fs/promises');
     assert.ok((await page.locator('#screenshot-status').innerText()).includes('圧縮が完了'));
   }
   async function save(page) {
-    await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+    await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
     await page.waitForFunction(() => load().length === 1 && document.getElementById('trade-form').style.display === 'none');
     await page.evaluate(() => closeModal());
   }
@@ -57,8 +58,9 @@ const fs = require('node:fs/promises');
       assert.equal(await page.evaluate(() => load().length), 0);
       await save(page); await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.equal(await page.evaluate(async () => { const t = await dbGet('trades', load()[0].id); return t.screenshots[0].blob instanceof Blob && t.screenshots[0].dataUrl === undefined; }), true);
-      assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup({ trades: load() })).trades[0].screenshots), draft);
+      assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup({ trades: load() })).trades[0].screenshots), draft.map(image => ({...image, importImageRefs:[{type:'New Entry'}]})));
       await page.evaluate(() => openTradeDetail(load()[0].id));
+      await page.locator('[data-detail-tab=images]').click();
       await page.locator('.trade-screenshots .screenshot-open').click();
       assert.equal(await page.locator('#screenshot-viewer').isVisible(), true);
       assert.equal(await page.locator('#screenshot-full').evaluate(img => img.complete && img.naturalWidth === 1600), true);
@@ -142,7 +144,7 @@ const fs = require('node:fs/promises');
         const original = IDBObjectStore.prototype.put;
         IDBObjectStore.prototype.put = function(record) { const req = original.call(this, record); if (this.name === 'trades') this.transaction.abort(); return req; };
       });
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => _tjUnavailable);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup({ trades: load() })).trades[0]), original);
@@ -154,7 +156,7 @@ const fs = require('node:fs/promises');
     });
     await test('legacy form saves images atomically too', async page => {
       await begin(page); await page.locator('#crypto-legacy-options summary').click(); await page.locator('#crypto-legacy-toggle').click();
-      await page.locator('#f-sym').fill('OLD'); await page.locator('.leg-add-btn.buy').click();
+      await revealJournalField(page,'#f-sym'); await page.locator('#f-sym').fill('OLD'); await page.locator('.leg-add-btn.buy').click();
       await page.locator('.leg-row input[type=number]').nth(0).fill('100'); await page.locator('.leg-row input[type=number]').nth(1).fill('1');
       await attach(page, [await image(page)]); await save(page); await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.equal(await page.evaluate(() => load()[0].screenshots.length), 1);
@@ -186,6 +188,7 @@ const fs = require('node:fs/promises');
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.equal(await page.evaluate(() => typeof load()[0].screenshots[0].dataUrl), 'string');
       await page.evaluate(() => openTradeDetail(load()[0].id));
+      await page.locator('[data-detail-tab=images]').click();
       const img = page.locator('.trade-screenshots .screenshot-open img');
       assert.ok((await img.getAttribute('src')).startsWith('blob:'));
       await page.waitForFunction(() => document.querySelector('.trade-screenshots img').naturalWidth === 1600);
@@ -219,6 +222,7 @@ const fs = require('node:fs/promises');
       await save(page);
       await page.waitForFunction(url => urlAudit.revoked.includes(url), draftUrl);
       await page.evaluate(() => openTradeDetail(load()[0].id));
+      await page.locator('[data-detail-tab=images]').click();
       const detailUrl = await page.locator('.trade-screenshots img').getAttribute('src');
       await page.locator('.trade-screenshots .screenshot-open').click();
       const previewUrl = await page.locator('#screenshot-full').getAttribute('src');

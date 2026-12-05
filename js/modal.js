@@ -571,7 +571,7 @@ function detachTradeStrategyFromForm(tradeId) {
 
 function closeModal() {
   if (!hasTradeEditorNavigation() && activeTradeDetailId) { closeTradeDetail(); return; }
-  if (hasTradeEditorNavigation()) { discardTradeEditorNavigation(); return; }
+  if (hasTradeEditorNavigation()) { cancelForm(); return; }
   hideForm(); clearForm();
   resetScreenshotDraft(null);
   document.getElementById('day-overlay').classList.remove('open');
@@ -1037,6 +1037,7 @@ function hideForm() {
 }
 
 function cancelForm() {
+  if (tradeEditorHasChanges() && !confirmJournalDiscard()) return;
   discardTradeEditorNavigation();
 }
 

@@ -88,7 +88,7 @@ let screenshotCleanupPending = false;
 function cleanupScreenshotUrls() {
   screenshotCleanupPending = false;
   const needed = new Set(Array.from(document.querySelectorAll('img[src^="blob:"]'))
-    .filter(image => image.getClientRects().length).map(image => image.src));
+    .filter(image => image.getClientRects().length || image.closest('#trade-detail-overlay.open [data-detail-panel=images]')).map(image => image.src));
   for (const url of screenshotUrls) {
     if (!needed.has(url)) { URL.revokeObjectURL(url); screenshotUrls.delete(url); }
   }
@@ -124,12 +124,19 @@ function savedScreenshotCategoryOptions(category) {
 const savedScreenshotBusy = new Set();
 function screenshotTiles(images, tradeId, manage = false) {
   const disabled = savedScreenshotBusy.has(tradeId) ? 'disabled' : '';
+  const trade = manage ? load().find(item=>item.id===tradeId) : null;
+  const dates = trade ? new Map((trade.events ?? []).map(event=>[event.id,event.datetime])) : new Map();
+  const matches = image => image.cursorMetadata && trade ? (image.importImageRefs ?? []).map(ref => {
+    const time = ref.eventId ? dates.get(ref.eventId) : ref.type === 'New Entry' ? trade.cryptoJournal?.entryAt : ref.type === 'Final Summary' ? trade.finalSummary?.datetime : null;
+    return time ? '<br>' + escHtml(ref.type + ' ' + time + ' · ' + cursorMatch(image.cursorMetadata,time,image.cursorMetadata.tradeOffset)) : '';
+  }).join('') : '';
   return images.map(image => `<figure class="screenshot-tile">
     <button type="button" class="screenshot-open" data-shot-id="${escHtml(image.id)}" ${tradeId ? `data-shot-trade="${escHtml(tradeId)}"` : ''} aria-label="${escHtml(image.name)}を拡大">
       <img src="${screenshotSource(image)}" alt="${escHtml(image.name)}" loading="lazy"></button>
-    <figcaption>${escHtml(image.name)}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}</figcaption>
+    <figcaption>${escHtml(image.name)}${image.description ? '<br>' + escHtml(String(image.description)) : ''}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}${image.cursorMetadata?.raw ? '<br>画像内カーソル ' + escHtml(String(image.cursorMetadata.raw)) : ''}${image.importImageRefs?.length > 1 ? '<br>共有 ' + image.importImageRefs.length + '件' : ''}${matches(image)}</figcaption>
     ${manage ? `<div class="saved-shot-actions">
       <label>カテゴリ<select data-saved-shot-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}のカテゴリ" ${disabled}>${savedScreenshotCategoryOptions(image.category)}</select></label>
+      <button type="button" data-saved-shot-edit="${escHtml(image.id)}" ${disabled}>説明・紐付け</button>
       <button type="button" data-saved-shot-delete="${escHtml(image.id)}" aria-label="${escHtml(image.name)}を削除" ${disabled}>削除</button>
     </div>` : tradeId ? '' : `<button type="button" class="screenshot-remove" data-shot-remove="${escHtml(image.id)}">この画像を削除</button>`}
   </figure>`).join('');
@@ -141,27 +148,43 @@ function renderScreenshotDraft() {
   const total = screenshotDraft.reduce((sum, image) => sum + image.size, 0);
   document.getElementById('screenshot-total').textContent = `${screenshotDraft.length}枚・画像本体合計 ${screenshotBytes(total)}`;
 }
+const savedScreenshotSort = new Map();
+function sortedScreenshotGroups(trade, mode) {
+  const images = trade.screenshots ?? [];
+  if (mode === 'category') return [...SCREENSHOT_CATEGORIES,undefined].map(category =>
+    [category ?? '未分類',images.filter(image => image.category === category)]);
+  const events = new Map((trade.events ?? []).map(event => [event.id,event.datetime]));
+  const time = image => (image.importImageRefs ?? []).map(ref => events.get(ref.eventId)).filter(Boolean).sort()[0] ?? '';
+  const ordered = [...images].reverse();
+  if (mode === 'name') ordered.sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
+  if (mode === 'event') ordered.sort((a,b)=>(time(a)||'9999').localeCompare(time(b)||'9999'));
+  return [['',ordered]];
+}
 function screenshotsHtml(trade, manage = false, category = 'Other', status = '') {
   const images = trade.screenshots || [];
   if (!manage && !images.length) return '';
   const total = images.reduce((sum, image) => sum + image.size, 0);
-  const groups = [...SCREENSHOT_CATEGORIES, undefined].map(category =>
-    [category ?? '未分類', images.filter(image => image.category === category)]);
+  const sort = manage ? savedScreenshotSort.get(trade.id) ?? 'category' : 'category';
+  const groups = sortedScreenshotGroups(trade,sort);
   const busy = savedScreenshotBusy.has(trade.id);
   const disabled = busy ? 'disabled' : '';
   return `<section class="trade-screenshots" aria-label="添付画像" ${manage ? `data-saved-shots="${escHtml(trade.id)}"` : ''}>
     <strong>スクリーンショット ${images.length}枚・合計 ${screenshotBytes(total)}</strong>
     ${manage ? `<div class="saved-shot-picker">
+      <label>カテゴリ絞り込み<select data-saved-filter><option value="">すべて</option>${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select></label>
+      <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + e.datetime)}</option>`).join('')}${['New Entry','Final Summary','Exit Review'].filter(type => trade.screenshots?.some(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type))).map(type => `<option value="@${type}">${type}</option>`).join('')}</select></label>
+      <label>並び順<select data-saved-sort>${Object.entries({category:'カテゴリ',newest:'最後に登録した順',name:'ファイル名',event:'約定日時'}).map(([value,label])=>`<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label>
+      <label>表示列数<select data-saved-columns><option>1</option><option selected>2</option><option>3</option></select></label>
       <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
       <button type="button" data-saved-shot-add ${disabled}>画像を追加</button>
       <input type="file" data-saved-shot-input accept="image/*" multiple hidden ${disabled}>
     </div><p data-saved-shot-status role="status">${escHtml(status || (busy ? '画像を処理しています…' : ''))}</p>` : ''}
-    ${groups.filter(([, items]) => items.length).map(([label, items]) => `<h4>${label}</h4><div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
+    ${groups.filter(([, items]) => items.length).map(([label, items]) => `${label ? '<h4>' + label + '</h4>' : ''}<div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
     ${!manage ? '<p class="crypto-hint">タップで拡大。画像はTrade詳細で管理できます。</p>' : ''}</section>`;
 }
 
 // Patch the latest trade atomically. Stored image bytes and all non-image fields stay intact.
-async function mutateSavedScreenshots(tradeId, update) {
+async function mutateSavedScreenshots(tradeId, update, refs = null) {
   const db = await _openTjDb();
   const saved = await new Promise((resolve, reject) => {
     const tx = db.transaction('trades', 'readwrite');
@@ -172,6 +195,8 @@ async function mutateSavedScreenshots(tradeId, update) {
     request.onsuccess = () => {
       try {
         if (!request.result) throw new Error('トレードが見つかりません。');
+        if (refs && (refs.eventIds.some(id => !request.result.events?.some(event => event.id === id))
+          || !request.result.screenshots?.some(image => image.id === refs.imageId))) throw new Error('画像または約定が変更されました。開き直してください。');
         result = { ...request.result, screenshots: update(request.result.screenshots || []) };
       } catch (error) { reject(error); return; }
       try { store.put(result); } catch (error) { tx.abort(); reject(error); }
@@ -301,6 +326,59 @@ async function addScreenshotFiles(files) {
     }
   }
 }
+async function drawJournalCursorCrop(source, crop, canvas) {
+  if (!Array.isArray(crop) || crop.length !== 4 ||
+      !crop.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) throw new Error('画像座標が無効です。');
+  const [x,y,w,h] = crop;
+  if (!w || !h || x+w > 1 || y+h > 1) throw new Error('画像範囲が無効です。');
+  const bitmap = await createImageBitmap(source);
+  try {
+    const ratio = Math.min(2, 640 / Math.max(w * bitmap.width, h * bitmap.height));
+    canvas.width = Math.max(1, Math.round(w * bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(h * bitmap.height * ratio));
+    canvas.getContext('2d').drawImage(bitmap, x*bitmap.width, y*bitmap.height, w*bitmap.width, h*bitmap.height,
+      0, 0, canvas.width, canvas.height);
+    canvas.hidden = false;
+  } finally { bitmap.close(); }
+}
+
+function bindJournalImageViewport(image, reset, move) {
+  const stage = image.parentElement;
+  const pointers = new Map();
+  let scale = 1, x = 0, y = 0, swipe = null;
+  const paint = () => { image.style.transform = `translate(${x}px,${y}px) scale(${scale})`; };
+  const clear = () => { x = y = 0; scale = 1; swipe = null; pointers.clear(); paint(); };
+  if (reset) reset.onclick = clear;
+  stage.onpointerdown = event => {
+    stage.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, [event.clientX,event.clientY]);
+    swipe = pointers.size === 1 && scale === 1 ? event.clientX : null;
+  };
+  stage.onpointermove = event => {
+    const prior = pointers.get(event.pointerId);
+    if (!prior) return;
+    const next = [event.clientX,event.clientY], other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+    if (other) {
+      swipe = null;
+      const oldDistance = Math.hypot(other[0]-prior[0],other[1]-prior[1]);
+      if (oldDistance) scale = Math.max(1, Math.min(6, scale * Math.hypot(other[0]-next[0],other[1]-next[1]) / oldDistance));
+      if (scale === 1) x = y = 0;
+    } else if (scale > 1) {
+      x += next[0] - prior[0]; y += next[1] - prior[1];
+    }
+    pointers.set(event.pointerId,next);
+    paint();
+  };
+  stage.onpointerup = event => {
+    pointers.delete(event.pointerId);
+    const distance = typeof swipe === 'number' ? event.clientX - swipe : 0;
+    swipe = null;
+    if (scale === 1 && Math.abs(distance) >= 65) move?.(distance < 0 ? 1 : -1);
+  };
+  stage.onpointercancel = event => { pointers.delete(event.pointerId); swipe = null; };
+  return clear;
+}
+
 function initScreenshotUI() {
   // Rendering and visibility changes retire URLs once their image is no longer displayed.
   const observer = new MutationObserver(scheduleScreenshotCleanup);
@@ -316,7 +394,28 @@ function initScreenshotUI() {
     const control = event.target;
     const section = control.closest('[data-saved-shots]');
     if (!section) return;
-    if (control.matches('[data-saved-shot-input]')) {
+    if (control.matches('[data-saved-sort]')) {
+      const trade = load().find(item => item.id === section.dataset.savedShots);
+      if (!trade) return;
+      const values = ['data-saved-filter','data-saved-event-filter','data-saved-columns'].map(attr=>[attr,section.querySelector('['+attr+']').value]);
+      savedScreenshotSort.set(trade.id,control.value);
+      const container = document.createElement('div');
+      container.innerHTML = screenshotsHtml(trade,true,section.querySelector('[data-saved-shot-add-category]').value);
+      const replacement = container.firstElementChild;
+      section.replaceWith(replacement);
+      for (const [attr,value] of values) replacement.querySelector('['+attr+']').value = value;
+      replacement.querySelector('[data-saved-filter]').dispatchEvent(new Event('change',{bubbles:true}));
+    } else if (control.matches('[data-saved-filter], [data-saved-event-filter], [data-saved-columns]')) {
+      const trade = load().find(item => item.id === section.dataset.savedShots);
+      const category = section.querySelector('[data-saved-filter]').value;
+      const ref = section.querySelector('[data-saved-event-filter]').value;
+      section.querySelectorAll('.screenshot-grid').forEach(grid => grid.dataset.columns = section.querySelector('[data-saved-columns]').value);
+      section.querySelectorAll('[data-shot-id]').forEach(button => {
+        const image = trade.screenshots.find(item => item.id === button.dataset.shotId);
+        button.closest('figure').hidden = (category && image.category !== category) ||
+          (ref && !image.importImageRefs?.some(item => (item.eventId ?? '@' + item.type) === ref));
+      });
+    } else if (control.matches('[data-saved-shot-input]')) {
       const files = Array.from(control.files);
       control.value = '';
       if (!files.length) return;
@@ -342,6 +441,33 @@ function initScreenshotUI() {
     const section = event.target.closest('[data-saved-shots]');
     if (savedScreenshotManagerIsActive(section) && !savedScreenshotBusy.has(section.dataset.savedShots)) {
       if (event.target.closest('[data-saved-shot-add]')) section.querySelector('[data-saved-shot-input]').click();
+      const edit = event.target.closest('[data-saved-shot-edit]');
+      if (edit) {
+        const trade = load().find(item => item.id === section.dataset.savedShots);
+        const id = edit.dataset.savedShotEdit;
+        const image = trade.screenshots.find(item => item.id === id);
+        const description = prompt('画像の説明', image.description ?? '');
+        if (description === null) return;
+        const events = trade.events ?? [];
+        const selected = events.map((event, index) => image.importImageRefs?.some(ref => ref.eventId === event.id) ? index + 1 : null).filter(Boolean);
+        let indices = selected;
+        if (events.length) {
+          const answer = prompt('紐付ける約定番号（カンマ区切り。空欄は約定との紐付けなし）\n' +
+            events.map((item,index) => (index + 1) + ' ' + item.type + ' · ' + item.datetime).join('\n'), selected.join(','));
+          if (answer === null) return;
+          indices = answer.trim() ? answer.split(',').map(value => Number(value.trim())) : [];
+          if (indices.some(n => !Number.isInteger(n) || n < 1 || n > events.length)) { alert('約定番号を確認してください。'); return; }
+        }
+        runSavedScreenshotOperation(section, tradeId => mutateSavedScreenshots(tradeId, current => current.map(item => {
+          if (item.id !== id) return item;
+          const unchanged = (item.importImageRefs ?? []).filter(ref => !ref.eventId);
+          return { ...item, description, importImageRefs: [...unchanged, ...[...new Set(indices)].map(index => {
+            const event = events[index - 1];
+            return { eventId: event.id, type: event.type };
+          })] };
+        }), { eventIds: indices.map(index => events[index - 1].id), imageId: id }), '画像情報を保存しました。');
+        return;
+      }
       const deletion = event.target.closest('[data-saved-shot-delete]');
       if (deletion) updateSavedScreenshot(section, deletion.dataset.savedShotDelete);
     }
@@ -354,13 +480,35 @@ function initScreenshotUI() {
     }
     const open = event.target.closest('[data-shot-id]');
     if (!open) return;
-    const images = open.dataset.shotTrade ? load().find(t => t.id === open.dataset.shotTrade)?.screenshots : screenshotDraft;
-    const image = images?.find(image => image.id === open.dataset.shotId);
-    if (!image) return;
+    const images = open.hasAttribute('data-shot-import') ? updateImportImages
+      : open.dataset.shotTrade ? load().find(t => t.id === open.dataset.shotTrade)?.screenshots : screenshotDraft;
+    const buttons = [...(open.closest('[data-saved-shots],#update-import-images,#screenshot-draft') ?? open.parentElement).querySelectorAll('[data-shot-id]')];
+    const shown = images?.filter(image => buttons.some(button => button.dataset.shotId === image.id && !button.closest('figure').hidden)) ?? [];
+    let index = shown.findIndex(image => image.id === open.dataset.shotId);
+    if (index < 0) return;
     const viewer = document.getElementById('screenshot-viewer');
     const preview = document.getElementById('screenshot-full');
-    preview.src = screenshotSource(image); preview.alt = image.name;
-    document.getElementById('screenshot-viewer-caption').textContent = `${image.name}・${image.width}×${image.height}・${screenshotBytes(image.size)}`;
+    const reset = bindJournalImageViewport(preview, document.getElementById('screenshot-reset-zoom'), increment => move(increment));
+    const render = () => {
+      const image = shown[index];
+      reset();
+      preview.src = screenshotSource(image); preview.alt = image.name;
+      const metadata = image.cursorMetadata;
+      document.getElementById('screenshot-viewer-caption').textContent =
+        `${image.name}・${image.width}×${image.height}・${screenshotBytes(image.size)} · ${index + 1}/${shown.length}` +
+        (metadata?.raw ? ' · 画像内カーソル ' + metadata.raw : '');
+      const crop = document.getElementById('screenshot-crop-button'), canvas = document.getElementById('screenshot-crop-canvas');
+      canvas.hidden = true;
+      crop.hidden = !metadata?.crop;
+      crop.onclick = async () => {
+        try { await drawJournalCursorCrop(screenshotBlob(image), metadata.crop, canvas); }
+        catch { document.getElementById('screenshot-viewer-caption').textContent += ' · 部分拡大できませんでした'; }
+      };
+    };
+    const move = increment => { index = Math.max(0, Math.min(shown.length - 1, index + increment)); render(); };
+    document.getElementById('screenshot-prev').onclick = () => move(-1);
+    document.getElementById('screenshot-next').onclick = () => move(1);
+    render();
     viewer.showModal();
   });
   const viewer = document.getElementById('screenshot-viewer');

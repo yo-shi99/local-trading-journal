@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // Browser coverage with synthetic images and a fresh IndexedDB per scenario.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -66,7 +67,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       }
       await dbPut('trades', t);
       await _initStorageCore();
-      openTradeDetail(t.id);
+      openTradeDetail(t.id); document.querySelector('[data-detail-tab=images]').click();
     }, { closed, legacy, other });
   }
   const snapshot = page => page.evaluate(async () => {
@@ -94,7 +95,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
   async function openAgain(page) {
     await page.reload();
     await page.waitForFunction(() => load().some(t => t.id === 'target'));
-    await page.evaluate(() => openTradeDetail('target'));
+    await page.evaluate(() => { openTradeDetail('target'); document.querySelector('[data-detail-tab=images]').click(); });
   }
   try {
     await test('Open trade single and multiple additions across all categories, delete cancel and restart', async page => {
@@ -158,7 +159,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.setInputFiles('#restore-input', { name: 'images.json', mimeType: 'application/json', buffer: backup });
       await reloaded; await page.waitForFunction(() => load().length === 1);
       assert.deepEqual(await snapshot(page), after);
-      await page.evaluate(() => openTradeDetail('target'));
+      await page.evaluate(() => { openTradeDetail('target'); document.querySelector('[data-detail-tab=images]').click(); });
       await remove(page, 'retained.png'); await remove(page, 'legacy.webp');
       await openAgain(page);
       assert.deepEqual((await snapshot(page)).records[0].screenshots, []);
@@ -181,8 +182,8 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       assert.equal(await section(page).locator('[data-saved-shot-add-category]').isDisabled(), true);
       assert.equal(await section(page).locator('.screenshot-tile').count(), 0);
       await page.evaluate(() => editTradeEntry('fields'));
-      await page.locator('#crypto-review').fill('concurrent save');
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('concurrent save');
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => !tradeEditorHistoryClosing && load()[0].cryptoJournal.review === 'concurrent save');
       await page.evaluate(() => resumeCompression());
       await waitStatus(page, '画像を追加しました');
@@ -207,19 +208,19 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await seed(page, { legacy: true });
       await holdCompression(page);
       await page.evaluate(() => editTradeEntry('fields'));
-      await page.locator('#crypto-review').fill('first draft');
+      await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('first draft');
       await page.evaluate(() => resumeCompression());
       await page.waitForFunction(() => load()[0].screenshots.length === 2);
       const before = await snapshot(page);
       const rejected = page.waitForEvent('dialog', { predicate: dialog => dialog.message().includes('別操作') });
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await rejected;
       assert.deepEqual(await snapshot(page), before);
       await page.evaluate(() => cancelForm());
       await page.waitForFunction(() => !tradeEditorHistoryClosing);
       await page.evaluate(() => editTradeEntry('fields'));
-      await page.locator('#crypto-review').fill('retry');
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('retry');
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => load()[0].cryptoJournal.review === 'retry');
       const after = await snapshot(page);
       assert.deepEqual(after.records[0].screenshots, before.records[0].screenshots);
@@ -268,7 +269,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await seed(page, { legacy: true, other: true });
       const other = (await snapshot(page)).records.find(t => t.id === 'other');
       await holdCompression(page);
-      await page.evaluate(() => openTradeDetail('other'));
+      await page.evaluate(() => { openTradeDetail('other'); document.querySelector('[data-detail-tab=images]').click(); });
       assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
       await page.evaluate(() => {
         const open = _openTjDb;
@@ -305,7 +306,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       });
       await addFiles(page, selected);
       await page.waitForFunction(() => typeof resumeImageSave === 'function');
-      await page.evaluate(() => { openTradeDetail('other'); resumeImageSave(); });
+      await page.evaluate(() => { openTradeDetail('other'); document.querySelector('[data-detail-tab=images]').click(); resumeImageSave(); });
       await page.waitForFunction(() => !savedScreenshotBusy.has('target'));
       assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
       assert.doesNotMatch(await section(page).innerText(), /saving.png/);

@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // Start a static server, then run JOURNAL_TEST_URL=http://127.0.0.1:8081 node tests/journal-mobile.cjs
 // Uses isolated browser contexts only. BASELINE=1 tests the original desktop workflow.
 const { chromium } = require('playwright');
@@ -31,29 +32,30 @@ const baseline = process.env.BASELINE === '1';
     await test('create, reload, tags/mistakes/rules, list, edit, calendar, backup/restore, delete', baseline ? 1280 : 390, async page => {
       if (baseline) await page.evaluate(() => openAddGlobal());
       else await page.locator('.header-add-btn').click();
-      if (!baseline) { await page.locator('#crypto-legacy-options summary').click(); await page.locator('#crypto-legacy-toggle').click(); }
-      await page.locator('#f-sym').fill('BTCUSDT');
+      if (!baseline) { await page.locator('button[data-entry-mode=manual]').click(); await page.locator('#crypto-legacy-options summary').click(); await page.locator('#crypto-legacy-toggle').click(); }
+      await revealJournalField(page,'#f-sym'); await page.locator('#f-sym').fill('BTCUSDT');
       await page.locator('.leg-add-btn.buy').click();
       const row = page.locator('.leg-row').first();
       await row.locator('input[type=number]').nth(0).fill('100');
       await row.locator('input[type=number]').nth(1).fill('2');
-      await page.locator('#f-notes').fill('mobile-test');
+      await revealJournalField(page,'#f-notes'); await page.locator('#f-notes').fill('mobile-test');
       for (const [field, fn, checkbox] of [['f-new-tag', 'addTagOnTheFly', '.tag-check'],
         ['f-new-mistake', 'addMistakeOnTheFly', '.mistake-check'], ['f-new-rule', 'addRuleOnTheFly', '.rule-check']]) {
+        await revealJournalField(page, '#' + field);
         await page.locator('#' + field).fill('テスト項目');
         await page.locator(`button[onclick="${fn}()"]`).click();
         if (!(await page.locator(checkbox).first().isChecked())) await page.locator(checkbox).first().check();
       }
       if (!baseline) await noOverflow(page);
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => load().length === 1);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.deepEqual(await page.evaluate(() => [load()[0].tags.length, load()[0].mistakes.length, load()[0].rules.length]), [1, 1, 1]);
       await page.locator('#nav-trades').click();
       if (!baseline) await noOverflow(page);
       await page.locator('#trades-body button[title=Edit]').click(); await page.locator('[data-detail-action=entry]').click();
-      await page.locator('#f-notes').fill('edited');
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#f-notes'); await page.locator('#f-notes').fill('edited');
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => load()[0].notes === 'edited' && !legacyTradeSaving && !hasTradeEditorNavigation() && !tradeEditorHistoryClosing);
       await page.evaluate(() => closeModal());
       await page.waitForFunction(()=>!detailHistoryClosing);
@@ -85,12 +87,12 @@ const baseline = process.env.BASELINE === '1';
           for (const sel of ['.header-add-btn', '.util-dropdown-toggle', '#nav-cal', '#nav-trades']) {
             const rect = await page.locator(sel).boundingBox(); assert.ok(rect.height >= 44 && rect.width >= 44, sel);
           }
-          await page.locator('#gf-dr-btn').click(); await noOverflow(page);
+          await page.locator('#journal-search > summary').click(); await page.locator('#gf-dr-btn').click(); await noOverflow(page);
           const bounds = await page.locator('#gf-dr-popover').boundingBox();
           assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, JSON.stringify(bounds));
           await page.locator('#gf-dr-popover .gf-dr-preset-btn').first().click();
           await page.locator('.header-add-btn').click();
-          await page.locator('#crypto-legacy-options summary').click();
+          await page.locator('button[data-entry-mode=manual]').click(); await page.locator('#crypto-legacy-options summary').click();
           await page.locator('#crypto-legacy-toggle').click();
           await page.locator('.leg-add-btn.buy').click();
           await page.getByLabel('価格 ($)', { exact: true }).fill('100000');
@@ -113,12 +115,15 @@ const baseline = process.env.BASELINE === '1';
           await dbPut('llmTradePlans', { id: 'llm-old', cardData: { symbol: 'OLD' } });
         });
         const before = await page.evaluate(() => dbSnapshot());
-        for (const name of ['plan', 'reports', 'banking', 'signal-intel', 'bulk', 'llm', 'unknown']) {
+        for (const name of ['plan', 'banking', 'signal-intel', 'bulk', 'llm', 'unknown']) {
           await page.evaluate(name => { switchView(name); openBulkTradesView(); }, name);
           assert.equal(await page.evaluate(() => state.view), 'calendar');
           for (const sel of ['#view-plan', '#view-reports', '#view-banking', '#view-signal-intel', '#view-bulk', '#add-dropdown-menu'])
             assert.equal(await page.locator(sel).isVisible(), false, sel);
         }
+        await page.locator('#nav-reports').click();
+        assert.equal(await page.evaluate(() => state.view), 'reports');
+        await page.locator('#nav-cal').click();
         for (const hash of ['#banking', '#signal-intel', '#plan', '#bulk', '#reports']) {
           await page.goto(base + '/?view=banking' + hash); await page.waitForSelector('.day-cell');
           assert.equal(await page.evaluate(() => state.view), 'calendar');
@@ -126,7 +131,7 @@ const baseline = process.env.BASELINE === '1';
         await page.locator('#nav-trades').click();
         await page.locator('#trades-body button[title=Edit]').click(); await page.locator('[data-detail-action=entry]').click();
         assert.equal(await page.locator('#opt-fields').isVisible(), false);
-        await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+        await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
         await page.evaluate(() => closeModal());
         const after = await page.evaluate(() => dbSnapshot());
         for (const name of ['trades', 'bankingEntries', 'ideas', 'llmTradePlans']) assert.deepEqual(after[name], before[name], name);

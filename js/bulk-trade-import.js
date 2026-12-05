@@ -27,6 +27,10 @@ function parseBulkTradeEnvelope(text) {
       trades.push(trade);
       trade = null;
     } else if (event && !tradeMatch && !eventMatch && line !== format.endTrade) {
+      if (/^(?:\t|　|\u00a0| (?! ))/.test(line)) {
+        throw new Error((i + 1) + '行目: 継続行には半角空白2個を使用してください（' +
+          [...line.slice(0, 2)].map(char => 'U+' + char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' ') + '）。');
+      }
       event.lines.push(line);
     } else {
       throw new Error(i + 1 + '行目: Trade / Eventの区切り、または識別子の重複を確認してください。');
@@ -34,6 +38,63 @@ function parseBulkTradeEnvelope(text) {
   }
   if (trade || !trades.length) throw new Error('Trade・Eventの終了行と登録内容を確認してください。');
   return trades;
+}
+
+const BULK_CURSOR_SPANS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
+function validCursorOffset(offset) {
+  return typeof offset === 'string' && new RegExp(TRADE_IMAGE_INFO_SCHEMA.properties.offset.pattern).test(offset);
+}
+
+function parseBulkImageMetadata(text) {
+  const metadata = new Map(), warnings = [], conflicts = new Set();
+  const prefix = BULK_TRADE_IMPORT_FORMAT.imageMetadataPrefix;
+  let inside = false;
+  const body = text.split(/\r?\n/).map((line, index) => {
+    if (line.startsWith(BULK_TRADE_IMPORT_FORMAT.trade)) inside = true;
+    if (line === BULK_TRADE_IMPORT_FORMAT.endTrade) inside = false;
+    if (inside || !line.startsWith(prefix)) return line;
+    let name;
+    try {
+      const item = JSON.parse(line.slice(prefix.length));
+      ({ name } = item);
+      if (typeof name !== 'string' || !name.trim() || /[\/\\\r\n]/.test(name)) throw new Error();
+      const { source, kind, raw, datetime, timeframe, offset, meaning, readable, crop } = item;
+      const strings = [source, kind, raw, datetime, timeframe, offset, meaning];
+      if (strings.some(value => value != null && typeof value !== 'string') ||
+          (datetime && !validTradeEventDateTime(datetime)) || (offset && !validCursorOffset(offset)) ||
+          (kind && !TRADE_IMAGE_INFO_SCHEMA.properties.kind.enum.includes(kind)) ||
+          (meaning && !TRADE_IMAGE_INFO_SCHEMA.properties.meaning.enum.includes(meaning)) ||
+          (readable != null && typeof readable !== 'boolean') ||
+          (crop != null && (!Array.isArray(crop) || crop.length !== 4 || !crop.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+            || crop[2] <= 0 || crop[3] <= 0 || crop[0] + crop[2] > 1 || crop[1] + crop[3] > 1))) throw new Error();
+      const value = { source, kind, raw, datetime, timeframe, offset, meaning, readable, crop };
+      if (conflicts.has(name) || metadata.has(name) && JSON.stringify(metadata.get(name)) !== JSON.stringify(value)) throw new Error();
+      metadata.set(name, value);
+    } catch {
+      if (typeof name === 'string') { conflicts.add(name); metadata.delete(name); }
+      warnings.push((index + 1) + '行目: 画像情報が不正、または競合しています。' + (typeof name === 'string' ? ' ' + name : ''));
+    }
+    return '';
+  }).join('\n');
+  return { body, metadata, warnings, conflicts };
+}
+
+function journalCursorMetadata(metadata, tradeOffset) {
+  return { ...metadata, ...(validCursorOffset(tradeOffset) ? { tradeOffset } : {}) };
+}
+
+function cursorMatch(metadata, datetime, tradeOffset) {
+  if (!metadata) return 'カーソル情報なし';
+  if (metadata.kind === 'execution' || !datetime) return '対象外';
+  if (metadata.readable === false) return 'カーソル判読不可';
+  if (!metadata.datetime || !validTradeEventDateTime(metadata.datetime) || !validTradeEventDateTime(datetime)
+      || !validCursorOffset(metadata.offset) || !validCursorOffset(tradeOffset)) return '判定不能';
+  const seconds = metadata.meaning === 'bar-start' ? BULK_CURSOR_SPANS[metadata.timeframe]
+    : metadata.meaning === 'instant' ? (metadata.datetime.length === 16 ? 60 : 1) : null;
+  if (!Number.isFinite(seconds)) return '判定不能';
+  const start = Date.parse(metadata.datetime + metadata.offset), fill = Date.parse(datetime + tradeOffset);
+  if (!Number.isFinite(start) || !Number.isFinite(fill)) return '判定不能';
+  return start <= fill && fill < start + seconds * 1000 ? '時間範囲内' : '時間範囲外';
 }
 
 function parseBulkTradeEvent(block) {
@@ -104,9 +165,10 @@ function newBulkCryptoTrade({ fields: f, rawText }) {
 
 function previewBulkTradeImport(text) {
   const errors = [], drafts = [];
+  const { body, metadata, warnings, conflicts } = parseBulkImageMetadata(text);
   let blocks;
-  try { blocks = parseBulkTradeEnvelope(text); }
-  catch (error) { return { drafts, errors: [error.message] }; }
+  try { blocks = parseBulkTradeEnvelope(body); }
+  catch (error) { return { drafts, errors: [error.message], metadata, warnings, conflicts }; }
   for (const block of blocks) {
     const events = block.events.map(item => {
       try { return { ...parseBulkTradeEvent(item), key: item.key }; }
@@ -144,7 +206,7 @@ function previewBulkTradeImport(text) {
       drafts.push({ key: block.key, trade, events, state: getResolvedTradeState(trade) });
     } catch (error) { errors.push('Trade ' + block.key + ': ' + error.message); }
   }
-  return { drafts, errors };
+  return { drafts, errors, metadata, warnings, conflicts };
 }
 
 function bulkTradeEntryKey(trade, baseAsset = true) {
@@ -166,10 +228,10 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
     .map(e => [e.type, validTradeEventDateTime(e.datetime) ? tradeEventTimeKey(e.datetime) : null, e.price, e.quantity, e.fee, e.realizedPnl]));
   const match = (draft, trade, label) => {
     if (!matches.has(draft.key)) matches.set(draft.key, []);
-    matches.get(draft.key).push({ id: trade.id, label, exact: signature(draft.trade) === signature(trade) });
+    matches.get(draft.key).push({ id: trade.id, label, exact: signature(draft.trade) === signature(trade), revision: signature(trade) });
   };
   for (const trade of existing) for (const draft of keys.get(bulkTradeEntryKey(trade)) ?? []) {
-    match(draft, trade, trade.symbol + ' ' + (trade.cryptoJournal?.entryAt ?? trade.date));
+    match(draft, trade, entryDuplicateDescription(trade));
   }
   for (const group of keys.values()) for (const draft of group) for (const other of group) {
     if (other !== draft) match(draft, other.trade, 'Trade ' + other.key);
@@ -177,8 +239,51 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
   return matches;
 }
 
+function entryDuplicateDescription(trade) {
+  const entry = trade.events?.find(event => event.type === 'Entry') || getLegacyEntryBaseline(trade);
+  const state = getResolvedTradeState(trade);
+  return [trade.symbol, trade.cryptoJournal?.direction ?? trade.side, entry?.datetime,
+    entry?.price !== undefined ? '価格 ' + formatFinancialNumber(entry.price) : '',
+    entry?.quantity !== undefined ? '数量 ' + formatFinancialNumber(entry.quantity) : '',
+    state.status, (trade.events?.length ?? 0) + ' 更新'].filter(Boolean).join(' · ');
+}
+
+async function addJournalTradeWithDuplicateCheck(trade) {
+  const key = bulkTradeEntryKey(trade);
+  const candidates = (await dbGetAll('trades')).filter(existing => bulkTradeEntryKey(existing) === key);
+  const approved = new Map(candidates.map(existing => [existing.id, updateImportRevision(existing)]));
+  if (candidates.length && !confirm('初回約定が一致するTradeがあります。独立した取引として登録しますか？\n\n' +
+      candidates.map(entryDuplicateDescription).join('\n'))) return false;
+  const db = await _openTjDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('trades', 'readwrite');
+    const store = tx.objectStore('trades');
+    let failure;
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(failure || tx.error || new Error('登録できませんでした。'));
+    const cursor = store.openCursor();
+    cursor.onsuccess = () => {
+      try {
+        const row = cursor.result;
+        if (!row) { store.add(trade); return; }
+        const existing = row.value;
+        if (bulkTradeEntryKey(existing) === key && approved.get(existing.id) !== updateImportRevision(existing)) {
+          throw new Error('重複候補が変更されました。現在の候補を確認してから保存してください。');
+        }
+        row.continue();
+      } catch (error) { failure = error; tx.abort(); }
+    };
+  });
+  bulkTradeChannel?.postMessage([trade.id]);
+  return true;
+}
+
 async function bulkImportDigest(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function bulkImportReceiptForText(text) {
+  return bulkImportDigest(new TextEncoder().encode(text.replace(/\r\n/g, '\n').trimEnd()));
 }
 
 // Only committed batch insertions are broadcast. Each tab reads the records from IndexedDB.
@@ -203,7 +308,7 @@ if (bulkTradeChannel) bulkTradeChannel.onmessage = async ({ data }) => {
 
 async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
   if (!drafts.length || trades.length !== drafts.length) throw new Error('有効なプレビューを確認してください。');
-  const receipt = await bulkImportDigest(new TextEncoder().encode(text.replace(/\r\n/g, '\n').trimEnd()));
+  const receipt = await bulkImportReceiptForText(text);
   for (const trade of trades) {
     validateScreenshots(trade.screenshots);
     validateTradeEvents(trade.events);
@@ -229,7 +334,7 @@ async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
         }
         const current = bulkTradeDuplicateCandidates(drafts, existing);
         for (const [key, matches] of current) {
-          if (matches.some(match => !duplicates.get(key)?.some(old => old.id === match.id && old.exact === match.exact))) {
+          if (matches.some(match => !duplicates.get(key)?.some(old => old.id === match.id && old.exact === match.exact && old.revision === match.revision))) {
             throw new Error('プレビュー後に重複候補が変わりました。再解析してください。');
           }
         }

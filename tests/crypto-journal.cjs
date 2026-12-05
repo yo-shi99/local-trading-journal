@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // JOURNAL_TEST_URL=http://127.0.0.1:8083 node tests/crypto-journal.cjs
 // All writes/deletions happen in isolated browser contexts, never a personal profile.
 const { chromium } = require('playwright');
@@ -21,21 +22,21 @@ const fs = require('node:fs/promises');
   }
   async function begin(page, symbol, direction, pnl) {
     await page.locator('.header-add-btn').click();
-    await page.locator(`input[name=crypto-asset][value=${symbol}]`).check();
-    await page.locator(`input[name=crypto-direction][value=${direction}]`).check();
-    await page.locator('#crypto-entry-at').fill('2026-10-22T12:34');
-    await page.locator('#crypto-entry-price').fill(symbol === 'BTC' ? '65000.125' : '2500.5');
-    await page.locator('#crypto-sl').fill(symbol === 'BTC' ? '64000' : '2600');
-    await page.locator('#crypto-tp').fill(symbol === 'BTC' ? '68000' : '2300');
-    await page.locator('#crypto-size').fill('0.015');
-    await page.locator('#crypto-entry-fee').fill('0');
+    await revealJournalField(page,'#crypto-entry-price'); await page.locator(`input[name=crypto-asset][value=${symbol}]`).check();
+    await revealJournalField(page,'#crypto-entry-price'); await page.locator(`input[name=crypto-direction][value=${direction}]`).check();
+    await revealJournalField(page,'#crypto-entry-at'); await page.locator('#crypto-entry-at').fill('2026-10-22T12:34');
+    await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill(symbol === 'BTC' ? '65000.125' : '2500.5');
+    await page.locator('#crypto-sl').locator('xpath=ancestor::details[1]').locator('summary').click(); await revealJournalField(page,'#crypto-sl'); await page.locator('#crypto-sl').fill(symbol === 'BTC' ? '64000' : '2600');
+    await revealJournalField(page,'#crypto-tp'); await page.locator('#crypto-tp').fill(symbol === 'BTC' ? '68000' : '2300');
+    await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('0.015');
+    await revealJournalField(page,'#crypto-entry-fee'); await page.locator('#crypto-entry-fee').fill('0');
     if (pnl !== null) {
-      await page.locator('#crypto-exit-at').fill('2026-10-22T14:00');
-      await page.locator('#crypto-pnl').fill(String(pnl));
+      await revealJournalField(page,'#crypto-exit-at'); await page.locator('#crypto-exit-at').fill('2026-10-22T14:00');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill(String(pnl));
     }
   }
   async function save(page, count) {
-    await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+    await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
     await page.waitForFunction(n => load().length === n && document.getElementById('trade-form').style.display === 'none', count);
     await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!savedTradeDetailPending&&activeTradeDetailId);
     await page.evaluate(() => closeModal());
@@ -45,13 +46,14 @@ const fs = require('node:fs/promises');
     await test('BTC Long and ETH Short: create/save/reload/list/detail/edit/backup/delete/restore', async page => {
       for (const [symbol, direction, pnl, strategy] of [['BTC', 'Long', 12.5, 'Breakout'], ['ETH', 'Short', -4.25, 'Absorption']]) {
         await begin(page, symbol, direction, pnl);
-        await page.locator(`input[name=crypto-strategy][value=${strategy}]`).check();
-        await page.locator('#crypto-reason').fill('出来高増加\n価格の反応を確認 <script>bad()</script>');
-        await page.locator('#crypto-review').fill('待てた\n次回も確認する');
+        await revealJournalField(page,'#crypto-entry-price'); await page.locator(`input[name=crypto-strategy][value=${strategy}]`).check();
+        await revealJournalField(page,'#crypto-reason'); await page.locator('#crypto-reason').fill('出来高増加\n価格の反応を確認 <script>bad()</script>');
+        await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('待てた\n次回も確認する');
         const details = page.locator('#crypto-fields .crypto-details').first();
         await details.locator('summary').click();
         for (const [key, value] of Object.entries({ cvd: '下降、価格は横ばい', oi: '12000 / 増加', fundingRate: '0.01%\nプラス', footprint: '上部でBuy Absorption',
           imbalance: 'Stacked Imbalance 3段', orderBook: '上に厚い売り板', marketProfile: 'VAHを上抜け' })) {
+          await revealJournalField(page,'#crypto-flow-' + key);
           await page.locator('#crypto-flow-' + key).fill(value);
         }
         await save(page, symbol === 'BTC' ? 1 : 2);
@@ -72,13 +74,13 @@ const fs = require('node:fs/promises');
         await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), trade.id);
         await page.waitForFunction(id => editingId === id && document.getElementById('crypto-fields').hidden === false, trade.id);
         assert.equal(await page.locator('#crypto-pnl').inputValue(), String(trade.cryptoJournal.realizedPnl));
-        assert.ok((await page.locator('#trade-detail-overlay').innerText()).includes('エントリー根拠'));
+        assert.ok((await page.locator('#trade-detail-overlay').textContent()).includes('エントリー根拠'));
         const flow = page.locator('.crypto-trade-details details').first();
         await flow.evaluate(el => { el.open = true; });
         assert.ok((await flow.innerText()).includes('下降、価格は横ばい'));
         assert.equal(await page.locator('#crypto-flow-footprint').inputValue(), '上部でBuy Absorption');
-        await page.locator('#crypto-review').fill('編集済み\n振り返り');
-        await page.locator('#crypto-size').fill('0.02');
+        await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('編集済み\n振り返り');
+        await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('0.02');
         await save(page, 2);
       }
       await page.locator('#nav-cal').click();
@@ -86,7 +88,7 @@ const fs = require('node:fs/promises');
       const day = page.locator('.day-cell[onclick="openDay(\'2026-10-22\')"]');
       assert.ok((await day.innerText()).includes('2 close'));
       await day.click();
-      await page.evaluate(()=>openTradeDetail(load()[0].id)); assert.ok((await page.locator('#trade-detail-overlay').innerText()).includes('編集済み'));
+      await page.evaluate(()=>openTradeDetail(load()[0].id)); await page.locator('[data-detail-tab=analysis]').click(); assert.ok((await page.locator('#trade-detail-overlay').innerText()).includes('編集済み'));
       await page.evaluate(() => closeModal());
       const before = await page.evaluate(() => load());
       const dl = page.waitForEvent('download'); await page.evaluate(() => backupData());
@@ -104,23 +106,23 @@ const fs = require('node:fs/promises');
 
     await test('pending, independent result/PnL, SOL/Other and validation', async (page, dialogs) => {
       await begin(page, 'SOL', 'Short', null);
-      await page.locator('input[name=crypto-strategy][value="その他"]').check();
-      await page.locator('#crypto-strategy-other').fill('独自の反転');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-strategy][value="その他"]').check();
+      await revealJournalField(page,'#crypto-strategy-other'); await page.locator('#crypto-strategy-other').fill('独自の反転');
       await save(page, 1);
       assert.deepEqual(await page.evaluate(() => ({ pnl: load()[0].cryptoJournal.realizedPnl, open: getOpenQty(load()[0]), byDate: getRealizationsByDate(load()[0]) })),
         { pnl: null, open: 0.015, byDate: {} });
       await begin(page, 'BTC', 'Long', 3);
-      await page.locator('input[name=crypto-asset][value="その他"]').check();
-      await page.locator('#crypto-symbol-other').fill('XRP');
-      await page.locator('input[name=crypto-result][value=Loss]').check();
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-asset][value="その他"]').check();
+      await revealJournalField(page,'#crypto-symbol-other'); await page.locator('#crypto-symbol-other').fill('XRP');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-result][value=Loss]').check();
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '3');
-      await page.locator('input[name=crypto-result][value=BE]').check();
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-result][value=BE]').check();
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '3');
-      await page.locator('#crypto-size').fill('0');
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('0');
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       assert.equal(await page.evaluate(() => load().length), 1);
       assert.ok(dialogs.some(m => m.includes('ポジションサイズ')));
-      await page.locator('#crypto-size').fill('1'); await save(page, 2);
+      await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('1'); await save(page, 2);
       assert.equal(await page.evaluate(() => load()[1].cryptoJournal.result), 'BE');
       assert.equal(await page.evaluate(() => getOpenQty(load()[1])), 0);
       const invalid = await page.evaluate(() => {
@@ -134,12 +136,12 @@ const fs = require('node:fs/promises');
       await begin(page, 'BTC', 'Long', null);
       await save(page, 1);
       await begin(page, 'BTC', 'Short', null);
-      await page.locator('input[name=crypto-asset][value="その他"]').check();
-      await page.locator('#crypto-symbol-other').fill(' btc / usdt ');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-asset][value="その他"]').check();
+      await revealJournalField(page,'#crypto-symbol-other'); await page.locator('#crypto-symbol-other').fill(' btc / usdt ');
       await save(page, 2);
       const id = await page.evaluate(() => load().find(t => t.symbol === 'BTC/USDT').id);
       await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id);
-      await page.locator('#crypto-symbol-other').fill('btc/usdc');
+      await revealJournalField(page,'#crypto-symbol-other'); await page.locator('#crypto-symbol-other').fill('btc/usdc');
       await save(page, 2);
       assert.equal(await page.evaluate(id => load().find(t => t.id === id).symbol, id), 'BTC/USDC');
       const result = await page.evaluate(() => {
@@ -164,7 +166,7 @@ const fs = require('node:fs/promises');
       assert.equal(result.reportRows, 1);
       assert.deepEqual(result.short, ['BTC/USDC']);
       await page.locator('#nav-trades').click();
-      assert.deepEqual((await page.locator('#trades-body tr td:nth-child(3) > div:first-child > strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
+      assert.deepEqual((await page.locator('#trades-body tr td:nth-child(3) > div:first-child strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
       const csv = page.waitForEvent('download');
       await page.evaluate(() => { activeDate = '2026-10-22'; activeWeekStart = null; exportDayTradesCSV(); });
       assert.match(await fs.readFile(await (await csv).path(), 'utf8'), /^BTC\/USDC,/m);
@@ -234,15 +236,15 @@ const fs = require('node:fs/promises');
       await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(() => (openTradeDetail('legacy'), editTradeEntry('fields')));
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
       assert.equal(await page.locator('#crypto-fields').isVisible(), false);
-      await page.locator('#f-notes').fill('updated'); await save(page, 1);
+      await revealJournalField(page,'#f-notes'); await page.locator('#f-notes').fill('updated'); await save(page, 1);
       const t = await page.evaluate(() => load()[0]);
       assert.equal(t.notes, 'updated'); assert.deepEqual(t.customFutureField, { keep: true }); assert.equal(t.cryptoJournal, undefined);
       assert.equal(await page.evaluate(() => getPnl(load()[0])), 0);
     });
     await test('cross-month trade realizes only on exit day, including daily and weekly details', async page => {
       await begin(page, 'BTC', 'Long', 12.5);
-      await page.locator('#crypto-entry-at').fill('2026-10-31T23:30');
-      await page.locator('#crypto-exit-at').fill('2026-11-02T01:15');
+      await revealJournalField(page,'#crypto-entry-at'); await page.locator('#crypto-entry-at').fill('2026-10-31T23:30');
+      await revealJournalField(page,'#crypto-exit-at'); await page.locator('#crypto-exit-at').fill('2026-11-02T01:15');
       await save(page, 1);
       assert.deepEqual(await page.evaluate(() => getRealizationsByDate(load()[0])), { '2026-11-02': 12.5 });
       assert.deepEqual(Object.keys(await page.evaluate(() => getRiskByDate(load()[0]))), ['2026-11-02']);
@@ -264,7 +266,7 @@ const fs = require('node:fs/promises');
 
     await test('pending amounts stay saved but are excluded from daily realized PnL', async page => {
       await begin(page, 'ETH', 'Short', null);
-      await page.locator('#crypto-pnl').fill('9.25');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill('9.25');
       await save(page, 1);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.realizedPnl), 9.25);
@@ -277,9 +279,9 @@ const fs = require('node:fs/promises');
 
     await test('BE with a small negative PnL survives editing, backup and restore', async page => {
       await begin(page, 'BTC', 'Long', -0.35);
-      await page.locator('input[name=crypto-result][value=BE]').check();
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-result][value=BE]').check();
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '-0.35');
-      await page.locator('#crypto-pnl').fill('-0.45');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill('-0.45');
       assert.equal(await page.locator('input[name=crypto-result][value=BE]').isChecked(), true);
       await save(page, 1);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
@@ -303,15 +305,15 @@ const fs = require('node:fs/promises');
     await test('stored manual labels survive but resolved results follow final PnL', async page => {
       await begin(page, 'BTC', 'Long', 50);
       assert.equal(await page.locator('input[name=crypto-result][value=Win]').isChecked(), true);
-      await page.locator('input[name=crypto-result][value=Loss]').check();
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-result][value=Loss]').check();
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '50');
-      await page.locator('#crypto-pnl').fill('60');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill('60');
       assert.equal(await page.locator('input[name=crypto-result][value=Loss]').isChecked(), true);
       await save(page, 1);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(() => (openTradeDetail(load()[0].id), editTradeEntry('fields')));
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
-      await page.locator('#crypto-pnl').fill('70');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill('70');
       assert.equal(await page.locator('input[name=crypto-result][value=Loss]').isChecked(), true);
       assert.equal(await page.evaluate(() => computeStats(load()).losses), 0);
       await page.locator('#crypto-result-auto').click();
@@ -320,7 +322,7 @@ const fs = require('node:fs/promises');
       await save(page, 1);
       await begin(page, 'ETH', 'Short', 0);
       assert.equal(await page.locator('input[name=crypto-result]:checked').count(), 0);
-      await page.locator('input[name=crypto-result][value=Win]').check();
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('input[name=crypto-result][value=Win]').check();
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '0');
       await save(page, 2);
       assert.equal(await page.evaluate(() => load()[1].cryptoJournal.result), 'Win');
@@ -340,13 +342,13 @@ const fs = require('node:fs/promises');
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
       assert.equal(await page.locator('#crypto-exit-at').inputValue(), '');
       assert.equal(await page.locator('#crypto-pnl').inputValue(), '25');
-      await page.locator('#crypto-review').fill('互換性確認');
+      await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('互換性確認');
       await save(page, 1);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.realizedPnl), 25);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.exitAt), '');
       await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(() => (openTradeDetail(load()[0].id), editTradeEntry('fields')));
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
-      await page.locator('#crypto-exit-at').fill('2026-10-23T09:00'); await save(page, 1);
+      await revealJournalField(page,'#crypto-exit-at'); await page.locator('#crypto-exit-at').fill('2026-10-23T09:00'); await save(page, 1);
       assert.deepEqual(await page.evaluate(() => getRealizationsByDate(load()[0])), { '2026-10-23': 25 });
     });
 
@@ -355,7 +357,7 @@ const fs = require('node:fs/promises');
         await page.setViewportSize({ width, height: 844 });
         await begin(page, 'ETH', 'Short', -0.5);
         await page.locator('#crypto-fields .crypto-details summary').first().click();
-        await page.locator('#crypto-flow-cvd').fill('下降、価格は横ばい\n文章と数値: 123.45');
+        await revealJournalField(page,'#crypto-flow-cvd'); await page.locator('#crypto-flow-cvd').fill('下降、価格は横ばい\n文章と数値: 123.45');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         for (const name of ['crypto-asset', 'crypto-direction', 'crypto-result', 'crypto-strategy']) {
           for (const span of await page.locator(`input[name="${name}"] + span`).all()) {

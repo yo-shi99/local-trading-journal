@@ -1,11 +1,12 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 const{chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs/promises');
 const base=process.env.JOURNAL_TEST_URL||'http://127.0.0.1:8088';
 const entry=(datetime='2026-11-11 00:38:58',qty='.045',fee='0')=>`更新種別: New Entry\n銘柄: BTC\n方向: Short\nエントリー日時: ${datetime}\nエントリー価格: 73400\nポジションサイズ: ${qty} BTC\n手数料: ${fee}\nFutures CVD: Entry分析\nエントリー根拠: 保持`;
 const update=(type='Partial TP',pnl='5.6373',fee='0.757153',qty='.023',datetime='2026-11-11 00:40:39')=>`更新種別: ${type}\n決済日時: ${datetime}\n決済価格: ${type==='Final Exit'?'73190.6':'73154.9'}\n決済数量: ${qty} BTC\n実現損益: ${pnl} USDT${fee===undefined?'':'\n手数料: '+fee+' USDT'}\n理由: 一部利確\n未知項目: raw保持`;
 (async()=>{let passed=0;const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 async function test(name,fn,width=412){const context=await browser.newContext({viewport:{width,height:915},isMobile:true,hasTouch:true,timezoneId:'Asia/Tokyo'});const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());try{await p.goto(base);await p.waitForSelector('.day-cell');await fn(p);assert.deepEqual(errors,[]);passed++;console.log('PASS',name);}finally{await context.close();}}
-async function analyse(p,raw){await p.locator('#update-import-text').fill(raw);await p.locator('#update-import-analyse').click();await p.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');}
-async function confirm(p){assert.equal(await p.locator('#update-import-confirm').isEnabled(),true,await p.locator('#update-import-status').innerText());await p.locator('#update-import-confirm').click();await p.waitForFunction(()=>!hasTradeEditorNavigation()&&!tradeEditorHistoryClosing&&!updateImportSaving&&activeTradeDetailId);}
+async function analyse(p,raw){await revealJournalField(p,'#update-import-source'); await p.locator('#update-import-source').waitFor(); if (await p.locator('#update-import-source').getAttribute('open') === null) await p.locator('#update-import-source > summary').click(); await revealJournalField(p,'#update-import-text'); await p.locator('#update-import-text').fill(raw);await revealJournalField(p,'#update-import-analyse'); await p.locator('#update-import-analyse').click();await p.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');}
+async function confirm(p){assert.equal(await p.locator('#update-import-confirm').isEnabled(),true,await p.locator('#update-import-status').innerText());await revealJournalField(p,'#update-import-confirm'); await p.locator('#update-import-confirm').click();await p.waitForFunction(()=>!hasTradeEditorNavigation()&&!tradeEditorHistoryClosing&&!updateImportSaving&&activeTradeDetailId);}
 async function create(p,raw=entry()){await p.locator('.header-add-btn').click();await analyse(p,raw);await confirm(p);return p.evaluate(()=>load()[0].id);}
 async function append(p,raw){await p.evaluate(()=>editTradeEntry('append'));await analyse(p,raw);await confirm(p);}
 async function real(p){await create(p);await append(p,update());await append(p,update('Final Exit','4.6068','0.724586','.022','2026-11-11 00:46:35'));}
@@ -18,8 +19,8 @@ await test('seconds source survives preview, changed wall clock and unintentiona
  await p.evaluate(()=>{document.getElementById('crypto-entry-at').value='2026-11-09T22:00';});await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-09T21:05:18');assert.equal(await p.evaluate(()=>load()[0].legs[0].date),'2026-11-09T21:05:18');await p.reload();await p.waitForFunction(()=>load().length===1);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-09T21:05:18');
  await p.evaluate(()=>openTradeDetail(load()[0].id));await append(p,update('Final Exit','1','0','.01','2026-11-09 21:38:52'));assert.equal(await p.evaluate(()=>getResolvedTradeState(load()[0]).status),'Closed');
 });
-await test('explicit post-parse manual Entry time survives re-preview and Save',async p=>{await p.locator('.header-add-btn').click();const text=entry();await analyse(p,text);await p.locator('#crypto-entry-at').fill('2026-11-11T00:39:12');await p.locator('#update-import-analyse').click();assert.ok((await p.locator('#update-import-preview').innerText()).includes('00:39:12'));await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:39:12');});
-await test('zero seconds survive browser normalization and later Entry memo edit',async p=>{await create(p,entry('2026-11-11 00:38:00'));await p.evaluate(()=>editTradeEntry('fields'));await p.locator('#crypto-review').fill('Entryメモ修正');await p.getByRole('button',{name:'Save Trade',exact:true}).click();await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation());assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:38:00');});
+await test('explicit post-parse manual Entry time survives re-preview and Save',async p=>{await p.locator('.header-add-btn').click();const text=entry();await analyse(p,text);await revealJournalField(p,'#crypto-entry-at'); await p.locator('#crypto-entry-at').fill('2026-11-11T00:39:12');await revealJournalField(p,'#update-import-analyse'); await p.locator('#update-import-analyse').click();assert.ok((await p.locator('#update-import-preview').innerText()).includes('00:39:12'));await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:39:12');});
+await test('zero seconds survive browser normalization and later Entry memo edit',async p=>{await create(p,entry('2026-11-11 00:38:00'));await p.evaluate(()=>editTradeEntry('fields'));await revealJournalField(p,'#crypto-review'); await p.locator('#crypto-review').fill('Entryメモ修正');await revealJournalField(p,'.journal-manual-actions button[onclick="saveTrade()"]'); await p.getByRole('button',{name:'Save Trade',exact:true}).click();await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation());assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:38:00');});
 await test('genuinely earlier Exit is rejected without changing Entry or events',async p=>{await create(p);const before=await p.evaluate(()=>JSON.stringify(load()[0]));await p.evaluate(()=>editTradeEntry('append'));await analyse(p,update('Final Exit','1','0','.045','2026-11-11 00:38:57'));assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);assert.ok((await p.locator('#update-import-status').innerText()).includes('EXIT_EXCEEDS_ENTRY'));assert.equal(await p.evaluate(()=>JSON.stringify(load()[0])),before);
  await p.evaluate(()=>cancelForm());await p.waitForFunction(()=>!tradeEditorHistoryClosing);
  await p.evaluate(async()=>{const t=await dbGet('trades',load()[0].id);t.events=[{id:'past-exit',type:'Final Exit',datetime:'2026-11-11T00:38:57',price:73190.6,quantity:.045,realizedPnl:1,fee:0,reason:'',memo:''}];await dbPut('trades',t);await _initStorageCore();});
@@ -27,7 +28,7 @@ await test('genuinely earlier Exit is rejected without changing Entry or events'
  await p.locator('#event-edit-text').fill(entry('2026-11-11 00:38:01'));await p.locator('#event-edit-analyse').click();await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditDraft&&!detailHistoryClosing);
  assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:38:01');assert.equal(await p.evaluate(()=>getResolvedTradeState(load()[0]).status),'Closed');assert.equal(await p.evaluate(()=>load()[0].events[0].id),'past-exit');
 });
-await test('untyped Entry registration is rejected and saved Entry stays editable',async p=>{await p.locator('.header-add-btn').click();await analyse(p,entry('2026-11-11 00:38').replace('更新種別: New Entry\n',''));assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);await analyse(p,entry('2026-11-11 00:38'));await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:38');await p.evaluate(()=>editTradeEntry('fields'));await p.locator('#crypto-entry-at').fill('2026-11-11T00:37:42');await p.getByRole('button',{name:'Save Trade',exact:true}).click();await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation());assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:37:42');});
+await test('untyped Entry registration is rejected and saved Entry stays editable',async p=>{await p.locator('.header-add-btn').click();await analyse(p,entry('2026-11-11 00:38').replace('更新種別: New Entry\n',''));assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);await analyse(p,entry('2026-11-11 00:38'));await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:38');await p.evaluate(()=>editTradeEntry('fields'));await revealJournalField(p,'#crypto-entry-at'); await p.locator('#crypto-entry-at').fill('2026-11-11T00:37:42');await revealJournalField(p,'.journal-manual-actions button[onclick="saveTrade()"]'); await p.getByRole('button',{name:'Save Trade',exact:true}).click();await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation());assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),'2026-11-11T00:37:42');});
 await test('provided real exchange sample preserves gross/fees/raw/Entry and books Net everywhere',async p=>{await real(p);const s=await p.evaluate(()=>getResolvedTradeState(load()[0]));near(s.grossRealizedPnl,10.2441);near(s.totalFees,1.481739);near(s.netRealizedPnl,8.762361);assert.equal(s.status,'Closed');assert.equal(s.result,'Win');assert.equal(s.remainingQuantity,0);const cards=await p.locator('.trade-event-card').allInnerTexts();assert.ok(cards[0].includes('13.43%'));assert.ok(cards[1].includes('15.73%'));assert.ok(cards[0].includes('0.757153'));assert.ok(cards[0].includes('4.880147'));assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('8.762361'));const t=await p.evaluate(()=>load()[0]);assert.equal(t.events[0].realizedPnl,5.6373);assert.equal(t.events[0].fee,.757153);assert.equal(t.events[1].price,73190.6);assert.equal(t.events[1].datetime,'2026-11-11T00:46:35');assert.equal(t.events[0].netRealizedPnl,undefined);assert.equal(t.cryptoJournal.entryAt,'2026-11-11T00:38:58');assert.ok(t.events[0].rawText.includes('未知項目'));
  await p.goBack();await p.waitForFunction(()=>!activeTradeDetailId);await p.evaluate(()=>{curMonth=new Date(2026,10,1);renderCalendar();switchView('trades');renderStats();});assert.ok((await p.locator('#trades-body').innerText()).includes('8.762361'));assert.ok((await p.locator('[onclick="openDay(\'2026-11-11\')"] .day-pnl').innerText()).includes('8.762361'));near(await p.evaluate(()=>computeStats(load()).totalPnl),8.762361);
  for(const weekly of [false,true]){await p.evaluate(weekly=>weekly?openWeek('2026-11-09','2026-11-15'):openDay('2026-11-11'),weekly);const text=await p.locator('#day-summary').innerText();for(const value of ['10.2441','1.481739','8.762361'])assert.ok(text.includes(value));}
@@ -56,8 +57,8 @@ await test('all five imported rebates persist, edit, and round-trip without crea
  assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.id)),before.events.map(e=>e.id));
  assert.deepEqual(await p.evaluate(()=>load()[0].events.map(e=>e.fee)),[-.25,-.5,-.75,-1]);
  assert.deepEqual(await p.evaluate(()=>load()[0].events.map(({fee,...facts})=>facts)),before.events.map(({fee,...facts})=>facts));
- await p.evaluate(()=>editTradeEntry('fields'));await p.locator('#crypto-entry-fee').fill('-.75 USDC');
- await p.getByRole('button',{name:'Save Trade',exact:true}).click();
+ await p.evaluate(()=>editTradeEntry('fields'));await revealJournalField(p,'#crypto-entry-fee'); await p.locator('#crypto-entry-fee').fill('-.75 USDC');
+ await revealJournalField(p,'.journal-manual-actions button[onclick="saveTrade()"]'); await p.getByRole('button',{name:'Save Trade',exact:true}).click();
  await p.waitForFunction(()=>!cryptoSaving&&!hasTradeEditorNavigation()&&!tradeEditorHistoryClosing);
  assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryFee),-.75);
  const download=p.waitForEvent('download');await p.evaluate(()=>backupData());
@@ -85,8 +86,8 @@ await test('invalid New Entry paste is blocked and a signed manual fee is saved'
  }
  await analyse(p,entry('2026-11-11 00:38:58','.045','0'));
  assert.equal(await p.evaluate(()=>load().length),0);
- await p.locator('#crypto-entry-fee').fill('-1');await p.locator('#update-import-analyse').click();
- await p.locator('#update-import-confirm').click();
+ await revealJournalField(p,'#crypto-entry-fee'); await p.locator('#crypto-entry-fee').fill('-1');await revealJournalField(p,'#update-import-analyse'); await p.locator('#update-import-analyse').click();
+ await revealJournalField(p,'#update-import-confirm'); await p.locator('#update-import-confirm').click();
  await p.waitForFunction(()=>load().length===1);
  assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryFee),-1);
  assert.equal(await p.evaluate(()=>getResolvedTradeState(load()[0]).netRealizedPnl),1);
@@ -113,6 +114,7 @@ await test('new amounts required with one error list and no writes, legacy incom
    await appendTradeEvent(t.id,{type:'Final Exit',datetime:'2026-11-13T00:00',price:73402,quantity:.025});
    renderTradeDetail();
  });
+ await p.locator('[data-detail-tab=events]').click();
  const detail=await p.locator('#trade-detail-overlay').innerText();
  assert.match(detail,/判定保留/);assert.match(detail,/登録済み分/);assert.match(detail,/未確定/);
  await p.evaluate(()=>openEventEditor(load()[0].events[1].id));
@@ -137,6 +139,7 @@ await test('legacy partial -> explicit zero switches every financial surface ato
  async function surfaces(complete){
   const s=await p.evaluate(()=>getResolvedTradeState(load()[0]));assert.equal(s.feeCoverage,complete?'complete':'partial');assert.equal(s.accountingBasis,complete?'net':'gross');near(s.realizedPnl,complete?-.2:.3);assert.equal(s.result,complete?'Loss':'Win');
   if(complete)near(s.netRealizedPnl,-.2);else assert.equal(s.netRealizedPnl,null);
+  await p.locator('[data-detail-tab=events]').click();
   const text=await p.locator('#trade-detail-overlay').innerText();assert.ok(text.includes(complete?'全約定登録済':'一部未登録・Net未確定'));
   const t=await p.evaluate(()=>load()[0]);assert.equal(Object.hasOwn(t.events[1],'fee'),complete);if(complete)assert.equal(t.events[1].fee,0);
   assert.deepEqual(t.events.map(e=>e.id),original.ids);assert.deepEqual(t.events.map(e=>e.realizedPnl),original.pnl);assert.deepEqual(t.cryptoJournal,original.entry);
@@ -168,7 +171,7 @@ for(const mode of ['seconds','minutes','manual-after-parse'])await test('Parse/P
  const datetime=mode==='minutes'?'2026-11-09 21:05':'2026-11-09 21:05:18';let raw=entry(datetime);
  await p.locator('.header-add-btn').click();await analyse(p,raw);
  let expected=datetime.replace(' ','T');assert.ok((await p.locator('#update-import-preview').innerText()).includes(expected));
- if(mode==='manual-after-parse'){expected='2026-11-09T21:06:07';await p.locator('#crypto-entry-at').fill(expected);await p.locator('#update-import-analyse').click();assert.ok((await p.locator('#update-import-preview').innerText()).includes(expected));}
+ if(mode==='manual-after-parse'){expected='2026-11-09T21:06:07';await revealJournalField(p,'#crypto-entry-at'); await p.locator('#crypto-entry-at').fill(expected);await revealJournalField(p,'#update-import-analyse'); await p.locator('#update-import-analyse').click();assert.ok((await p.locator('#update-import-preview').innerText()).includes(expected));}
  await confirm(p);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),expected);
  await p.reload();await p.waitForFunction(()=>load().length===1);
  assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.entryAt),expected);assert.equal(await p.evaluate(()=>load()[0].legs[0].date),expected);assert.equal(await p.evaluate(()=>load()[0].cryptoJournal.analysisText),raw);
