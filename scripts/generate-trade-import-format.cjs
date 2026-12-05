@@ -4,8 +4,8 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'js/trade-import-format.js'), 'utf8');
-const { formats, units, feeRule, bulk } = vm.runInNewContext(source + `
-  ({ bulk: BULK_TRADE_IMPORT_FORMAT, units: TRADE_MONEY_UNITS, feeRule: TRADE_IMPORT_FEE_RULE, formats: Object.entries(TRADE_IMPORT_FORMAT_SPEC).map(([type, fields]) =>
+const { formats, units, feeRule, bulk, imageSchema } = vm.runInNewContext(source + `
+  ({ imageSchema: TRADE_IMAGE_INFO_SCHEMA, bulk: BULK_TRADE_IMPORT_FORMAT, units: TRADE_MONEY_UNITS, feeRule: TRADE_IMPORT_FEE_RULE, formats: Object.entries(TRADE_IMPORT_FORMAT_SPEC).map(([type, fields]) =>
     [type, tradeImportTemplate(type), fields.filter(([, , required]) => required).map(([label]) => label)]) })
 `);
 const generated = [
@@ -26,6 +26,13 @@ const generated = [
   '各Eventに任意の `' + bulk.imageLabel + ': ["1000005550.png"]` を指定できます。ファイル名はJSON配列で、空欄または `[]` は画像なしです。',
   'Tradeの外側に任意の `' + bulk.imageMetadataPrefix + '{"name":"1000005550.png","kind":"chart","raw":"12/03 09:00","datetime":"2026-12-03T09:00","timeframe":"15m","offset":"+09:00","meaning":"bar-start","readable":true}` を1画像1行で指定できます。',
   '元ファイル名は完全一致。分からない値は省略し、年・秒・時差を推測しません。sourceはチャートサービス名、kindはchart / execution / other、meaningはbar-start / instant / unknownです。cropは任意の[x,y,幅,高さ]（元画像の表示向きを基準とする0〜1の値）です。',
+  '', '### 画像情報のJSONスキーマ', '',
+  '```json', JSON.stringify(imageSchema,null,2), '```', '',
+  'nameは必須。ファイル名だけを指定し、パス・改行・空白だけの名前は不可です。その他は任意です。datetimeは現実の暦日とし、タイムゾーンはoffsetへ分離します。',
+  '一括登録ではヘッダーに続くTradeブロックの外側、個別登録では取引テキストの末尾に、画像につき1行を記載します。共有画像には1つの画像情報を使い、各Eventの画像ファイル名配列に同じ元ファイル名を記載します。',
+  '読めない場合はreadable:false、約定履歴などカーソル対象外はkind:executionです。メタデータを省略しても登録できます。異なる内容が同一ファイル名に指定された場合や不正な座標は、その画像情報のみ採用せず警告します。',
+  'cropは向きを反映した全画像に対する[x,y,幅,高さ]で、幅・高さは正数、右端・下端は1以下です。画像名やrawから日時・時差・年・秒を補いません。',
+  '', '[16種類の貼り付け用サンプル](journal-import-samples.md)', '',
   '', '### ' + bulk.reviewType, '', '約定を追加せず、既存のExit Reviewに反映します。Tradeの最後に1回だけ指定できます。', '',
   '```text', ...bulk.reviewFields.map(([label, key]) => label + ':' + (key === 'type' ? ' ' + bulk.reviewType : '')), '```',
   '<!-- END GENERATED -->',

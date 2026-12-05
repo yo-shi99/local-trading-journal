@@ -42,7 +42,7 @@ function parseBulkTradeEnvelope(text) {
 
 const BULK_CURSOR_SPANS = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
 function validCursorOffset(offset) {
-  return typeof offset === 'string' && /^(?:Z|[+-](?:0[0-9]|1[0-4]):[0-5][0-9])$/.test(offset);
+  return typeof offset === 'string' && new RegExp(TRADE_IMAGE_INFO_SCHEMA.properties.offset.pattern).test(offset);
 }
 
 function parseBulkImageMetadata(text) {
@@ -62,8 +62,8 @@ function parseBulkImageMetadata(text) {
       const strings = [source, kind, raw, datetime, timeframe, offset, meaning];
       if (strings.some(value => value != null && typeof value !== 'string') ||
           (datetime && !validTradeEventDateTime(datetime)) || (offset && !validCursorOffset(offset)) ||
-          (kind && !['chart', 'execution', 'other'].includes(kind)) ||
-          (meaning && !['bar-start', 'instant', 'unknown'].includes(meaning)) ||
+          (kind && !TRADE_IMAGE_INFO_SCHEMA.properties.kind.enum.includes(kind)) ||
+          (meaning && !TRADE_IMAGE_INFO_SCHEMA.properties.meaning.enum.includes(meaning)) ||
           (readable != null && typeof readable !== 'boolean') ||
           (crop != null && (!Array.isArray(crop) || crop.length !== 4 || !crop.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
             || crop[2] <= 0 || crop[3] <= 0 || crop[0] + crop[2] > 1 || crop[1] + crop[3] > 1))) throw new Error();

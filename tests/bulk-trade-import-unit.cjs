@@ -8,7 +8,9 @@ const guide = fs.readFileSync(path.join(root, 'docs/bulk-trade-import.md'), 'utf
 const contract = fs.readFileSync(path.join(root, 'docs/chatgpt-format.md'), 'utf8');
 const contractSample = contract.match(/```text\n(Bulk Trade Import: 1[\s\S]*?)\n```/)[1];
 const samples = [...guide.matchAll(/```text\n(Bulk Trade Import: 1[\s\S]*?)\n```/g)].map(match => match[1]);
-const context = vm.createContext({ structuredClone, assert, samples, contractSample, console, performance, document: { getElementById: () => ({ addEventListener() {} }) } });
+const contractExamples = [...fs.readFileSync(path.join(root,'docs/journal-import-samples.md'),'utf8')
+  .matchAll(/```text\n([\s\S]*?)\n```/g)].map(match=>match[1]);
+const context = vm.createContext({ structuredClone, assert, samples, contractSample, contractExamples, console, performance, document: { getElementById: () => ({ addEventListener() {} }) } });
 for (const script of ['storage', 'calc', 'crypto-journal', 'trade-events', 'trade-state', 'trade-import-format',
   'analysis-import', 'update-import-parser', 'exit-update', 'screenshots', 'bulk-trade-import', 'bulk-trade-import-ui']) {
   vm.runInContext(fs.readFileSync(path.join(root, 'js', script + '.js'), 'utf8'), context, { filename: script });
@@ -182,6 +184,19 @@ test('journal display suppresses floating-point noise while retaining rebates', 
   assert.equal(formatJournalDisplayNumber(37.243700000000004), '37.2437');
   assert.equal(formatJournalDisplayNumber(65066.66666666667), '65066.666667');
   assert.notEqual(formatJournalDisplayNumber(-0.000000000001), '0');
+});
+test('all sixteen contract examples parse via the registration parsers', () => {
+  assert.equal(contractExamples.length, 16);
+  contractExamples.forEach((text,index)=>{
+    if (index < 10) assert.equal(previewBulkTradeImport(text).errors.length,0,text);
+    else if (index===10) assert.equal(parseAnalysisText(text,{registration:true}).errors.length,0,text);
+    else if (index<15) assert.equal(parseUpdateImportText(text).errors.length,0,text);
+    else assert.equal(parseBulkTradeEvent({lines:text.split(String.fromCharCode(10))}).type,'Exit Review');
+  });
+  const shared = previewBulkTradeImport(contractExamples[3]);
+  const metadata = shared.metadata.get('1000005550.png');
+  assert.equal(cursorMatch(metadata,'2026-12-03T12:00:05','+09:00'),'時間範囲内');
+  assert.equal(cursorMatch(metadata,'2026-12-03T12:32:05','+09:00'),'時間範囲外');
 });
 console.log(passed + ' tests passed');
 `, context);

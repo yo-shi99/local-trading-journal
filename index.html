@@ -597,6 +597,10 @@
       <div class="form-box" id="trade-form" style="display:none">
         <div class="form-box-title" id="form-title">New Trade</div>
 
+        <div class="journal-entry-modes" role="group" aria-label="入力方法">
+          <button type="button" data-entry-mode="import" onclick="setJournalEntryMode('import')">ChatGPT Import</button>
+          <button type="button" data-entry-mode="manual" onclick="setJournalEntryMode('manual')">手動入力・編集</button>
+        </div>
         <section id="update-import" hidden aria-label="ChatGPT取引テキスト取り込み">
           <h3>ChatGPT取引テキスト</h3>
           <p id="update-import-target"></p>
@@ -607,9 +611,10 @@
           <p id="update-import-category-status" role="status"></p>
           <div id="update-import-images" class="screenshot-grid"></div>
           <button type="button" id="update-import-analyse" class="btn btn-primary" onclick="analyseUpdateImport()">解析して確認</button>
-          <p id="update-import-status" role="status"></p><pre id="update-import-preview"></pre><div id="update-import-duplicates"></div>
+          <p id="update-import-status" role="status"></p><div id="update-import-card"></div><pre id="update-import-preview"></pre><div id="update-import-duplicates"></div>
           <div class="update-import-actions"><button type="button" class="btn btn-ghost" id="update-import-cancel" onclick="cancelUpdateImport()">キャンセル</button><button type="button" class="btn btn-primary" id="update-import-confirm" onclick="confirmUpdateImport()" disabled>保存</button></div>
         </section>
+        <div id="journal-manual-fields">
         <section id="crypto-fields" hidden aria-label="暗号資産トレード"></section>
         <div id="legacy-trade-fields">
         <!-- Symbol + Type -->
@@ -746,6 +751,8 @@
             <textarea id="f-notes" placeholder="Setup, reason for trade, lessons learned..."></textarea>
           </div>
         </div>
+        <details class="crypto-details"><summary>振り返り・タグ・ルール等</summary>
+          <div id="journal-manual-review"></div>
         <div class="form-row cols1">
           <div class="fg">
             <label>Custom Tags</label>
@@ -776,6 +783,7 @@
             </div>
           </div>
         </div>
+        </details>
         <details id="exit-update-editor" aria-label="Exit / Update手動編集"><summary>手動編集：Exit理由・レビュー・分析</summary>
           <h3>Exit / Update情報</h3>
           <p class="crypto-hint">売買の日時・価格・数量・損益はeventsが正本です。この欄は理由・メモ・レビュー専用です。</p>
@@ -789,6 +797,7 @@
           <button type="button" id="save-exit-update" class="btn btn-primary" onclick="saveExitUpdateFromForm()" disabled>Exit / Updateのみ保存（Entryは変更しません）</button>
           <p class="crypto-hint">既存取引の更新専用です。新規取引は下のSave TradeでEntryと一緒に保存してください。既存画像の編集は下のスクリーンショット欄で行えます。</p>
         </details>
+        </div><!-- journal-manual-fields -->
         <section id="screenshot-editor" aria-label="スクリーンショット添付">
           <h3>スクリーンショット（任意・複数可）</h3>
           <label class="screenshot-picker">画像を選択
@@ -800,8 +809,8 @@
           <p id="screenshot-status" role="status"></p>
           <div id="screenshot-draft" class="screenshot-grid"></div>
         </section>
-        <div class="form-actions">
-          <button class="btn btn-ghost" onclick="cancelForm()">Cancel</button>
+        <div class="form-actions journal-manual-actions">
+          <span role="status" id="journal-manual-status"></span><button class="btn btn-ghost" onclick="cancelForm()">Cancel</button>
           <button class="btn btn-primary" onclick="saveTrade()">Save Trade</button>
         </div>
       </div>
@@ -1025,6 +1034,14 @@
   <form method="dialog"><button type="submit">入力に戻る</button></form>
   <h2 id="journal-candidate-title">登録済みTrade</h2>
   <div id="journal-candidate-detail"></div>
+</dialog>
+<dialog id="journal-crop-dialog" class="journal-bottom-sheet" aria-labelledby="journal-crop-title">
+  <header><h3 id="journal-crop-title">元画像でカーソル範囲を指定</h3><form method="dialog"><button>キャンセル</button></form></header>
+  <p>画像上で範囲をドラッグします。拡大した画像はスクロールバーで移動できます。</p>
+  <label>拡大率 <input type="range" min="50" max="300" step="25" value="100" data-crop-zoom></label>
+  <div class="journal-crop-scroll"><div class="journal-crop-stage"><img alt="範囲指定する元画像" draggable="false"><span hidden></span></div></div>
+  <canvas hidden></canvas>
+  <div class="bulk-review-controls"><button type="button" data-crop-preview>部分拡大</button><button type="button" data-crop-clear>範囲を解除</button><button type="button" data-crop-apply>範囲を確定</button></div>
 </dialog>
 <dialog id="bulk-trade-dialog" aria-labelledby="bulk-trade-title" oncancel="if (bulkTradeBusy) event.preventDefault()" onclose="resetBulkTradeImport()">
   <button id="bulk-trade-close" type="button" class="close-btn" aria-label="閉じる" onclick="this.parentElement.close()">×</button>

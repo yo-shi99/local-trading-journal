@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // JOURNAL_TEST_URL=http://127.0.0.1:8088 node tests/analysis-import.cjs
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -46,11 +47,11 @@ TPO / Market Profile: Poor Lowあり
     } finally { await context.close(); }
   }
   async function apply(page, text) {
-    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(text);
-    await page.locator('#update-import-analyse').click();
+    await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(text);
+    await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
   }
   async function save(page) {
-    await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+    await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
     await page.waitForFunction(() => load().length === 1 && document.getElementById('trade-form').style.display === 'none');
     await page.evaluate(() => closeModal());
   }
@@ -80,10 +81,10 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await page.locator('#crypto-flow-orderBook').inputValue(), '下のBidが薄い');
       assert.equal(await page.locator('#crypto-flow-marketProfile').inputValue(), 'Poor Lowあり');
       assert.equal(await page.locator('#crypto-reason').inputValue(), 'レンジ下抜け＋CVD/OI確認\n出来高の増加も確認');
-      await page.locator('#crypto-entry-price').fill('64999');
-      await page.locator('#crypto-pnl').fill('-0.5');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('64999');
+      await revealJournalField(page,'#crypto-pnl'); await page.locator('#crypto-pnl').fill('-0.5');
       assert.equal(await page.locator('input[name=crypto-result][value=BE]').isChecked(), true);
-      await page.locator('#crypto-review').fill('手動修正済み');
+      await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('手動修正済み');
       await save(page); await page.reload(); await page.waitForFunction(() => load().length === 1);
       const record = await page.evaluate(() => load()[0]);
       assert.equal(record.cryptoJournal.analysisText, full);
@@ -128,10 +129,10 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await details.locator('img').count(), 0);
     });
     await test('uncertain values do not overwrite valid input; duplicate fields and dates are reported', async page => {
-      await page.locator('#crypto-entry-price').fill('100');
-      await page.locator('#crypto-size').fill('1');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('100');
+      await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('1');
       await page.locator('#crypto-flow-cvd').locator('xpath=ancestor::details').locator('summary').click();
-      await page.locator('#crypto-flow-cvd').fill('元のメモ');
+      await revealJournalField(page,'#crypto-flow-cvd'); await page.locator('#crypto-flow-cvd').fill('元のメモ');
       await apply(page, 'Entry: 60,000〜61,000\nSize: 不明\n方向: Long / Short\nCVD:\nEntry datetime: 2026-02-31 10:00\nExit datetime: 2020-01-01 10:00');
       assert.equal(await page.locator('#crypto-entry-price').inputValue(), '100');
       assert.equal(await page.locator('#crypto-size').inputValue(), '1');
@@ -152,8 +153,8 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await page.locator('#update-import-text').inputValue(), '');
       await page.locator('.header-add-btn').click();
       await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
-      await page.locator('#crypto-entry-price').fill('105');
-      await page.locator('#update-import-analyse').click(); await save(page);
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('105');
+      await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await save(page);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.entryPrice), 105);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
     });
@@ -165,7 +166,7 @@ TPO / Market Profile: Poor Lowあり
         element.value = text; element.dispatchEvent(new Event('input', { bubbles: true }));
       }, text);
       assert.equal(await page.locator('#crypto-entry-price').inputValue(), '');
-      await page.locator('#update-import-analyse').click();
+      await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
       await page.waitForFunction(() => document.getElementById('crypto-entry-price').value === '0.5');
       assert.equal(await page.locator('#crypto-symbol-other').inputValue(), 'XRP');
       assert.equal(await page.locator('#crypto-strategy-other').inputValue(), '独自の反転');
@@ -175,7 +176,7 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await page.evaluate(() => load()[0].symbol), 'XRP');
     });
     await test('unknown-only text is retained; missing metadata in existing records remains compatible', async page => {
-      await page.locator('#crypto-entry-price').fill('10'); await page.locator('#crypto-size').fill('1');
+      await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('10'); await revealJournalField(page,'#crypto-size'); await page.locator('#crypto-size').fill('1');
       const text = '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 10\nSize: 1\n不明指標: メモ\n続きの文章'; await apply(page, text); await save(page);
       await page.evaluate(async () => { const t = structuredClone(load()[0]); delete t.cryptoJournal.analysisText; await dbPut('trades', t); });
       await page.reload(); await page.waitForFunction(() => load().length === 1);
@@ -188,7 +189,7 @@ TPO / Market Profile: Poor Lowあり
         await page.setViewportSize({ width, height: 844 }); await apply(page, full);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const button = await page.locator('#update-import-analyse').boundingBox(); assert.ok(button.height >= 48);
-        await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); const textarea = await page.locator('#update-import-text').boundingBox(); assert.ok(textarea.height >= 210);
+        await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); const textarea = await page.locator('#update-import-text').boundingBox(); assert.ok(textarea.height >= 210);
       });
     }
     console.log(`${passed} tests passed`);

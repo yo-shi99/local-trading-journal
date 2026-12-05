@@ -22,19 +22,23 @@ function tradeStateAndEventsHtml(trade) {
         const position = s.positionTimeline?.[index + (s.baselineUsed ? 1 : 0)];
         return `<li class="trade-event-card event-${journalEventClass(e.type)}"><strong>${value(e?.type)}</strong>
         <p>${value(e?.datetime)} · <b>${value(e?.price)}</b> · 残数量 ${value(position?.remainingQuantity)}</p>${count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<button data-event-images="${value(e.id)}">画像 ${count}枚</button>` : ''}${typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<div class="event-actions"><button data-event-edit="${value(e.id)}">編集</button>${e.type !== 'Entry' ? `<button data-event-delete="${value(e.id)}">削除</button>` : ''}</div>` : ''}<dl><dt>価格</dt><dd>${value(e?.price)}</dd><dt>数量</dt><dd>${value(e?.quantity)}</dd>
-        <dt>実現損益（Gross）</dt><dd>${value(getEventFinancials(e).grossRealizedPnl)}</dd>${eventFinancialsHtml(e)}<dt>理由</dt><dd>${value(e?.reason)}</dd><dt>メモ</dt><dd>${value(e?.memo)}</dd></dl>
-        ${e?.rawText !== undefined ? `<details><summary>更新原文</summary><pre class="analysis-original">${value(e.rawText)}</pre></details>` : ''}</li>`; }).join('')}</ol></section>`;
+        <dt>実現損益（Gross）</dt><dd>${value(getEventFinancials(e).grossRealizedPnl)}</dd>${eventFinancialsHtml(e)}</dl>
+        <details><summary>理由・メモ・更新原文</summary><dl><dt>約定後平均建値</dt><dd>${value(position?.averageEntryPrice)}</dd>
+        <dt>理由</dt><dd>${value(e?.reason)}</dd><dt>メモ</dt><dd>${value(e?.memo)}</dd></dl>${e?.rawText !== undefined ? `<pre class="analysis-original">${value(e.rawText)}</pre>` : ''}</details></li>`; }).join('')}</ol></section>`;
 }
 
 function exitUpdateDetailsHtml(trade) {
   if (!trade.exitUpdate) return '';
   const resolved = getResolvedTradeState(trade);
   const update = trade.exitUpdate;
-  const field = (label, text) => `<div><strong>${label}</strong><p>${escHtml(text || '')}</p></div>`;
+  const field = (label, text) => text ? `<div class="journal-analysis-copy"><strong>${label}</strong><p>${escHtml(String(text))}</p></div>` : '';
   return `<section class="exit-update-panel" aria-label="Exit / Update情報"><h3>Exit / Update情報</h3>
-    ${(trade.historyMode === 'summary' || trade.events?.some(event => event.type === 'Final Exit')) && update.analysis ? `<details class="crypto-details"><summary>Exit分析</summary>${EXIT_ANALYSIS_FIELDS.map(([key, label]) => update.analysis[key] ? field(label, update.analysis[key]) : '').join('')}</details>` : ''}
+    ${field('Exit理由', update.reason)}
+    ${update.analysis ? `<details class="crypto-details"><summary>Exit分析</summary>${field('Price Structure',update.analysis.exitPriceStructure)}<h4>Order Flow</h4>
+      ${['exitFuturesCvd','exitSpotCvd','exitFundingRate','exitOi','exitVolume','exitFuturesBidAskDelta'].map(key=>field(EXIT_ANALYSIS_FIELDS.find(([k])=>k===key)[1],update.analysis[key])).join('')}
+      <h4>詳細分析</h4>${field('Footprint',update.analysis.exitFootprint)}${field('Order Book / Heatmap',update.analysis.exitOrderBookHeatmap)}</details>` : ''}
     ${resolved.result ? field('結果', resolved.result) : ''}
-    ${field('Exit理由', update.reason)}${field('Exit時メモ', update.memo)}${field('Exitレビュー', update.review)}</section>`;
+    ${field('Exit時メモ', update.memo)}${field('Exitレビュー', update.review)}${update.rawText ? `<details><summary>ChatGPT登録原文</summary><pre class="analysis-original">${escHtml(update.rawText)}</pre></details>` : ''}</section>`;
 }
 
 function resolvedTradeSummaryHtml(trade) {

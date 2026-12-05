@@ -142,29 +142,35 @@ function initCryptoFields() {
     ${cryptoInput('crypto-entry-at', 'エントリー日時', 'datetime-local')}
     ${cryptoInput('crypto-exit-at', '決済日時（Exit datetime・未決済は空欄）', 'datetime-local')}
     ${cryptoInput('crypto-entry-price', 'エントリー価格', 'number', 'min="0"')}
+    ${cryptoInput('crypto-size', 'ポジションサイズ（銘柄の数量）', 'number', 'min="0"')}
+    ${cryptoInput('crypto-entry-fee', '初回Entry手数料', 'text', 'inputmode="decimal"')}
     <details><summary>取引計画</summary>
+    ${cryptoChoices('crypto-strategy', CRYPTO_STRATEGIES, '戦略タグ（任意）')}
+    ${cryptoInput('crypto-strategy-other', 'その他の戦略', 'text')}
     ${cryptoInput('crypto-sl', '損切り価格（SL・任意）', 'number', 'min="0"')}
     ${cryptoInput('crypto-tp', '利確価格（TP・任意）', 'number', 'min="0"')}
     </details>
-    ${cryptoInput('crypto-size', 'ポジションサイズ（銘柄の数量）', 'number', 'min="0"')}
-    ${cryptoInput('crypto-entry-fee', '初回Entry手数料', 'text', 'inputmode="decimal"')}
     <p class="crypto-hint">価格と損益は同じ決済通貨で入力してください（例：USDT）。レバレッジ・契約枚数の換算は行いません。</p>
     ${cryptoInput('crypto-pnl', '実現損益（手数料等を含む確定額・未決済は空欄）', 'text', 'inputmode="decimal"')}
     ${cryptoChoices('crypto-result', ['Win', 'Loss', 'BE'], '保存ラベル（参考・Closedの結果は損益から自動判定）')}
     <button type="button" id="crypto-result-auto">損益から結果を再判定</button>
     <p class="crypto-hint">保存ラベルは参考値です。Closedの表示・集計は最終実現損益からWin / Loss / BEを自動判定します。Openでは結果を確定しません。</p>
-    ${cryptoChoices('crypto-strategy', CRYPTO_STRATEGIES, '戦略タグ（任意）')}
-    ${cryptoInput('crypto-strategy-other', 'その他の戦略', 'text')}
-    ${cryptoText('crypto-reason', 'エントリー根拠')}
-    ${cryptoText('crypto-review', '振り返り（従来欄・Entry時メモ）')}
-    <details class="crypto-details"><summary>Entry分析・オーダーフロー（任意）</summary>
-      <p class="crypto-hint">数値・文章のどちらでも記録できます。</p>
-      ${ENTRY_ANALYSIS_FIELDS.map(([key, label]) => cryptoText('crypto-analysis-' + key, label)).join('')}
-      ${CRYPTO_FLOW_FIELDS.map(([key, label]) => cryptoText('crypto-flow-' + key, label)).join('')}
+    <details class="crypto-details"><summary>エントリー根拠・Price Structure</summary>
+      ${cryptoText('crypto-reason', 'エントリー根拠')}
+      ${ENTRY_ANALYSIS_FIELDS.filter(([key])=>['invalidation','priceStructure','keyLevelZone'].includes(key)).map(([key,label])=>cryptoText('crypto-analysis-'+key,label)).join('')}
     </details>
+    <details class="crypto-details"><summary>オーダーフロー分析</summary>
+      ${ENTRY_ANALYSIS_FIELDS.filter(([key])=>!['invalidation','priceStructure','keyLevelZone'].includes(key)).map(([key,label])=>cryptoText('crypto-analysis-'+key,label)).join('')}
+      ${CRYPTO_FLOW_FIELDS.filter(([key])=>['cvd','fundingRate','oi'].includes(key)).map(([key,label])=>cryptoText('crypto-flow-'+key,label)).join('')}
+    </details>
+    <details class="crypto-details"><summary>詳細分析</summary>
+      ${CRYPTO_FLOW_FIELDS.filter(([key])=>!['cvd','fundingRate','oi'].includes(key)).map(([key,label])=>cryptoText('crypto-flow-'+key,label)).join('')}
+    </details>
+    ${cryptoText('crypto-review', '振り返り（従来欄・Entry時メモ）')}
     <details class="crypto-details" id="crypto-legacy-options"><summary>従来の入力形式</summary>
       <button type="button" id="crypto-legacy-toggle">従来形式で入力する</button>
     </details>`;
+  document.getElementById('journal-manual-review').append(document.getElementById('crypto-review').closest('label'));
   initAnalysisImport(root);
   root.querySelectorAll('input[name="crypto-asset"], input[name="crypto-strategy"]').forEach(input => input.addEventListener('change', updateCryptoChoices));
   const suggestResult = () => {
@@ -269,7 +275,7 @@ async function saveCryptoJournalTrade(options = {}) {
     if (indentedContinuation) c.analysisTextFormat = 'bulk-v1';
     if (!symbol) throw new Error('銘柄を入力してください。');
     const trade = { ...(old || {}), id: old?.id || uid(), symbol, type: old?.type || 'stock', date: c.entryAt.split('T')[0],
-      screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages || [])]),
+      screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages ?? (!old ? updateImportImages.map(({categoryManual,...image})=>image) : []))]),
       side: c.direction.toLowerCase(), cryptoJournal: c, notes: old?.notes || '',
       tags: getCheckedTagIds(), mistakes: getCheckedMistakeIds(), rules: getCheckedRuleIds(),
       legs: [{ ...(old?.legs?.[0] || {}), id: old?.legs?.[0]?.id || uid(), action: c.direction === 'Long' ? 'buy' : 'sell',
@@ -310,15 +316,21 @@ function cryptoTradeDetails(t) {
   if (!isCryptoTrade(t)) return '';
   const c = t.cryptoJournal;
   const entry = Array.isArray(t.events) ? t.events.filter(e=>e.type==='Entry').slice().sort((a,b)=>tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime)))[0] : null;
-  const text = (label, value) => value ? `<div><strong>${label}</strong><p>${escHtml(value)}</p></div>` : '';
+  const text = (label, value) => value ? `<div class="journal-analysis-copy"><strong>${label}</strong><p>${escHtml(String(value))}</p></div>` : '';
   const entryInfo = hasResolvedTradeState(t) ? `<div class="crypto-summary"><strong>初期Entry · ${escHtml(c.direction)}</strong><span>Entry ${escHtml((entry?.datetime||c.entryAt).replace('T', ' '))} / ${entry?.price??c.entryPrice}</span><span>初期SL ${c.stopLossPrice ?? '—'} / 初期TP ${c.takeProfitPrice ?? '—'} / 初期数量 ${entry?.quantity??c.positionSize}</span><span>戦略 ${escHtml(c.strategy === 'その他' ? c.strategyOther : c.strategy)}</span></div>` : cryptoTradeSummary(t);
   return `<section class="crypto-trade-details"><h3>Entry情報・Entry時分析</h3>${entryInfo}
     ${hasResolvedTradeState(t) ? '' : `<p>実現損益: ${c.realizedPnl ?? '未入力'}（手入力・${cryptoRealizationDate(t) ? '決済日集計' : '決済日時または金額未登録のため集計対象外'}）</p>`}
     ${c.analysisText ? `<details class="crypto-details"><summary>ChatGPT解析テキスト（原文）</summary><pre class="analysis-original">${escHtml(c.analysisText)}</pre></details>` : ''}
     ${text('エントリー根拠', c.entryReason)}${text('振り返り（従来欄・Entry時メモ）', c.review)}
     <details class="crypto-details"><summary>Entry分析 / オーダーフロー・デリバティブ情報</summary>
-      ${ENTRY_ANALYSIS_FIELDS.map(([key, label]) => text(label, c.entryAnalysis?.[key])).join('')}
-      ${CRYPTO_FLOW_FIELDS.map(([key, label]) => text(label, c.orderFlow?.[key])).join('')}
+      ${['invalidation','priceStructure','keyLevelZone'].map(key => text(ENTRY_ANALYSIS_FIELDS.find(([k])=>k===key)[1], c.entryAnalysis?.[key])).join('')}
+      <h4>Order Flow</h4>
+      ${['futuresCvd','spotCvd','fundingRate','oi','volume','futuresBidAskDelta','cvd'].map(key => {
+        const analysis = ENTRY_ANALYSIS_FIELDS.find(([k])=>k===key);
+        return analysis ? text(analysis[1],c.entryAnalysis?.[key]) : text(CRYPTO_FLOW_FIELDS.find(([k])=>k===key)[1],c.orderFlow?.[key]);
+      }).join('')}
+      <h4>詳細分析</h4>
+      ${CRYPTO_FLOW_FIELDS.filter(([key])=>!['fundingRate','oi','cvd'].includes(key)).map(([key,label])=>text(label,c.orderFlow?.[key])).join('')}
     </details></section>`;
 }
 

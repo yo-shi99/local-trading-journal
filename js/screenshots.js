@@ -124,10 +124,16 @@ function savedScreenshotCategoryOptions(category) {
 const savedScreenshotBusy = new Set();
 function screenshotTiles(images, tradeId, manage = false) {
   const disabled = savedScreenshotBusy.has(tradeId) ? 'disabled' : '';
+  const trade = manage ? load().find(item=>item.id===tradeId) : null;
+  const dates = trade ? new Map((trade.events ?? []).map(event=>[event.id,event.datetime])) : new Map();
+  const matches = image => image.cursorMetadata && trade ? (image.importImageRefs ?? []).map(ref => {
+    const time = ref.eventId ? dates.get(ref.eventId) : ref.type === 'New Entry' ? trade.cryptoJournal?.entryAt : null;
+    return time ? '<br>' + escHtml(ref.type + ' ' + time + ' · ' + cursorMatch(image.cursorMetadata,time,image.cursorMetadata.tradeOffset)) : '';
+  }).join('') : '';
   return images.map(image => `<figure class="screenshot-tile">
     <button type="button" class="screenshot-open" data-shot-id="${escHtml(image.id)}" ${tradeId ? `data-shot-trade="${escHtml(tradeId)}"` : ''} aria-label="${escHtml(image.name)}を拡大">
       <img src="${screenshotSource(image)}" alt="${escHtml(image.name)}" loading="lazy"></button>
-    <figcaption>${escHtml(image.name)}${image.description ? '<br>' + escHtml(String(image.description)) : ''}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}${image.cursorMetadata?.raw ? '<br>画像内カーソル ' + escHtml(String(image.cursorMetadata.raw)) : ''}${image.importImageRefs?.length > 1 ? '<br>共有 ' + image.importImageRefs.length + '件' : ''}</figcaption>
+    <figcaption>${escHtml(image.name)}${image.description ? '<br>' + escHtml(String(image.description)) : ''}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}${image.cursorMetadata?.raw ? '<br>画像内カーソル ' + escHtml(String(image.cursorMetadata.raw)) : ''}${image.importImageRefs?.length > 1 ? '<br>共有 ' + image.importImageRefs.length + '件' : ''}${matches(image)}</figcaption>
     ${manage ? `<div class="saved-shot-actions">
       <label>カテゴリ<select data-saved-shot-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}のカテゴリ" ${disabled}>${savedScreenshotCategoryOptions(image.category)}</select></label>
       <button type="button" data-saved-shot-edit="${escHtml(image.id)}" ${disabled}>説明・紐付け</button>
@@ -142,12 +148,24 @@ function renderScreenshotDraft() {
   const total = screenshotDraft.reduce((sum, image) => sum + image.size, 0);
   document.getElementById('screenshot-total').textContent = `${screenshotDraft.length}枚・画像本体合計 ${screenshotBytes(total)}`;
 }
+const savedScreenshotSort = new Map();
+function sortedScreenshotGroups(trade, mode) {
+  const images = trade.screenshots ?? [];
+  if (mode === 'category') return [...SCREENSHOT_CATEGORIES,undefined].map(category =>
+    [category ?? '未分類',images.filter(image => image.category === category)]);
+  const events = new Map((trade.events ?? []).map(event => [event.id,event.datetime]));
+  const time = image => (image.importImageRefs ?? []).map(ref => events.get(ref.eventId)).filter(Boolean).sort()[0] ?? '';
+  const ordered = [...images].reverse();
+  if (mode === 'name') ordered.sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
+  if (mode === 'event') ordered.sort((a,b)=>(time(a)||'9999').localeCompare(time(b)||'9999'));
+  return [['',ordered]];
+}
 function screenshotsHtml(trade, manage = false, category = 'Other', status = '') {
   const images = trade.screenshots || [];
   if (!manage && !images.length) return '';
   const total = images.reduce((sum, image) => sum + image.size, 0);
-  const groups = [...SCREENSHOT_CATEGORIES, undefined].map(category =>
-    [category ?? '未分類', images.filter(image => image.category === category)]);
+  const sort = manage ? savedScreenshotSort.get(trade.id) ?? 'category' : 'category';
+  const groups = sortedScreenshotGroups(trade,sort);
   const busy = savedScreenshotBusy.has(trade.id);
   const disabled = busy ? 'disabled' : '';
   return `<section class="trade-screenshots" aria-label="添付画像" ${manage ? `data-saved-shots="${escHtml(trade.id)}"` : ''}>
@@ -155,12 +173,13 @@ function screenshotsHtml(trade, manage = false, category = 'Other', status = '')
     ${manage ? `<div class="saved-shot-picker">
       <label>カテゴリ絞り込み<select data-saved-filter><option value="">すべて</option>${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select></label>
       <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + e.datetime)}</option>`).join('')}</select></label>
+      <label>並び順<select data-saved-sort>${Object.entries({category:'カテゴリ',newest:'最後に登録した順',name:'ファイル名',event:'約定日時'}).map(([value,label])=>`<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label>
       <label>表示列数<select data-saved-columns><option>1</option><option selected>2</option><option>3</option></select></label>
       <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
       <button type="button" data-saved-shot-add ${disabled}>画像を追加</button>
       <input type="file" data-saved-shot-input accept="image/*" multiple hidden ${disabled}>
     </div><p data-saved-shot-status role="status">${escHtml(status || (busy ? '画像を処理しています…' : ''))}</p>` : ''}
-    ${groups.filter(([, items]) => items.length).map(([label, items]) => `<h4>${label}</h4><div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
+    ${groups.filter(([, items]) => items.length).map(([label, items]) => `${label ? '<h4>' + label + '</h4>' : ''}<div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
     ${!manage ? '<p class="crypto-hint">タップで拡大。画像はTrade詳細で管理できます。</p>' : ''}</section>`;
 }
 
@@ -375,7 +394,18 @@ function initScreenshotUI() {
     const control = event.target;
     const section = control.closest('[data-saved-shots]');
     if (!section) return;
-    if (control.matches('[data-saved-filter], [data-saved-event-filter], [data-saved-columns]')) {
+    if (control.matches('[data-saved-sort]')) {
+      const trade = load().find(item => item.id === section.dataset.savedShots);
+      if (!trade) return;
+      const values = ['data-saved-filter','data-saved-event-filter','data-saved-columns'].map(attr=>[attr,section.querySelector('['+attr+']').value]);
+      savedScreenshotSort.set(trade.id,control.value);
+      const container = document.createElement('div');
+      container.innerHTML = screenshotsHtml(trade,true,section.querySelector('[data-saved-shot-add-category]').value);
+      const replacement = container.firstElementChild;
+      section.replaceWith(replacement);
+      for (const [attr,value] of values) replacement.querySelector('['+attr+']').value = value;
+      replacement.querySelector('[data-saved-filter]').dispatchEvent(new Event('change',{bubbles:true}));
+    } else if (control.matches('[data-saved-filter], [data-saved-event-filter], [data-saved-columns]')) {
       const trade = load().find(item => item.id === section.dataset.savedShots);
       const category = section.querySelector('[data-saved-filter]').value;
       const ref = section.querySelector('[data-saved-event-filter]').value;
@@ -450,8 +480,9 @@ function initScreenshotUI() {
     }
     const open = event.target.closest('[data-shot-id]');
     if (!open) return;
-    const images = open.dataset.shotTrade ? load().find(t => t.id === open.dataset.shotTrade)?.screenshots : screenshotDraft;
-    const buttons = [...(open.closest('[data-saved-shots]') ?? open.parentElement).querySelectorAll('[data-shot-id]')];
+    const images = open.hasAttribute('data-shot-import') ? updateImportImages
+      : open.dataset.shotTrade ? load().find(t => t.id === open.dataset.shotTrade)?.screenshots : screenshotDraft;
+    const buttons = [...(open.closest('[data-saved-shots],#update-import-images,#screenshot-draft') ?? open.parentElement).querySelectorAll('[data-shot-id]')];
     const shown = images?.filter(image => buttons.some(button => button.dataset.shotId === image.id && !button.closest('figure').hidden)) ?? [];
     let index = shown.findIndex(image => image.id === open.dataset.shotId);
     if (index < 0) return;

@@ -12,22 +12,25 @@ function openTradeDetail(id) {
   if (activeTradeDetailId !== id) journalDetailTab = 'overview';
   activeTradeDetailId=id;renderTradeDetail();
 }
-function journalPositionChart(state) {
+function journalPositionChart(state, trade) {
   const points = state.positionTimeline;
   if (!state.isValid || state.source !== 'events' || !points?.length || points.some(point => !validTradeEventDateTime(point.datetime))) return '';
   const times = points.map(point => Date.parse(tradeEventTimeKey(point.datetime) + 'Z'));
   const span = times.at(-1) - times[0], max = Math.max(...points.map(point => point.remainingQuantity));
   if (!max || !times.every(Number.isFinite)) return '';
   const coords = points.map((point, index) => [8 + (span ? (times[index] - times[0]) / span : 0) * 284, 92 - point.remainingQuantity / max * 78]);
+  const types = (trade.events ?? []).slice().sort((a,b)=>tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime))).map(event=>event.type);
+  if (state.baselineUsed) types.unshift('Entry');
   const path = coords.map(([x, y]) => `H${x} V${y}`).join(' ');
   return `<figure class="journal-chart"><figcaption>残数量の推移</figcaption>
     <svg viewBox="0 0 300 100" role="img" aria-label="保存済み約定時点の残数量"><path d="M8 92 ${path}" fill="none" stroke="currentColor" stroke-width="2"/>
-    ${coords.map(([x,y],index) => `<circle cx="${x}" cy="${y}" r="3" fill="currentColor"><title>${points[index].datetime} · ${formatFinancialNumber(points[index].remainingQuantity)}</title></circle>`).join('')}</svg>
+    ${coords.map(([x,y],index) => `<circle cx="${x}" cy="${y}" r="3" class="event-${journalEventClass(types[index])}" style="fill:var(--event-color,currentColor)"><title>${points[index].datetime} · ${formatFinancialNumber(points[index].remainingQuantity)}</title></circle>`).join('')}</svg>
     <small>${points[0].datetime} → ${points.at(-1).datetime}</small></figure>`;
 }
 
 function selectJournalDetailTab(root, tab) {
   journalDetailTab = tab;
+  root.querySelectorAll('[data-detail-expanded]').forEach(node=>{ node.hidden = tab !== 'overview'; });
   root.querySelectorAll('[data-detail-panel]').forEach(panel => { panel.hidden = panel.dataset.detailPanel !== tab; });
   root.querySelectorAll('[data-detail-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.detailTab === tab)));
 }
@@ -39,6 +42,7 @@ function renderTradeDetail() {
   const root=document.getElementById('trade-detail-overlay');root.classList.add('open');
   const c = t.cryptoJournal;
   const status = journalTradeStatus(s);
+  const duration = typeof rptGetDurationMins === 'function' ? rptGetDurationMins(t) : null;
   const money = value => Number.isFinite(value) ? formatJournalDisplayNumber(value) : '—';
   const facts = [['平均Entry', s.averageEntryPrice], ['最終Exit', s.lastExitPrice], ['総Entry数量', s.totalEntryQuantity],
     ['残数量', s.remainingQuantity], ['SL', c?.stopLossPrice], ['TP', c?.takeProfitPrice],
@@ -48,12 +52,13 @@ function renderTradeDetail() {
     ${journalStatusHtml(s)} <span>${s.status} · ${tradeModeLabel(t)}${s.result ? ' · ' + s.result : ''}</span><p>${v(getTradeEntryDatetime(t))} → ${v(s.status === 'Open' ? '保有中' : s.lastExitDatetime)}</p>
     <div>Net P&L <strong>${s.netRealizedPnl === null ? '未確定' : money(s.netRealizedPnl)}</strong></div>
     <strong class="ti-pnl">${s.isValid ? tradePnlDisplay(s, s.realizedPnl, n => (n<0?'-':'')+'$'+(isCryptoTrade(t)||hasResolvedTradeState(t)?journalAmount(n,[t]):Math.abs(n).toFixed(2))) : '—'}</strong>
-    <p>Gross P&L ${v(tradePnlDisplay(s,s.grossRealizedPnl,formatFinancialNumber))} · Fees ${money(s.totalFees)}</p></div>
+    <p data-detail-expanded>Gross P&L ${v(tradePnlDisplay(s,s.grossRealizedPnl,formatFinancialNumber))} · Fees ${money(s.totalFees)}${Number.isFinite(duration) ? ' · 保有 ' + formatJournalDisplayNumber(duration) + ' 分' : ''}</p></div>
     <button class="close-btn" data-detail-action="close" aria-label="Close Trade Detail">×</button></header>
     <div class="detail-content"><nav class="journal-detail-tabs" aria-label="Trade詳細">
       <button data-detail-tab="overview">概要</button><button data-detail-tab="events">約定 ${fills}</button><button data-detail-tab="images">画像 ${t.screenshots?.length ?? 0}</button><button data-detail-tab="analysis">分析</button></nav>
     <section data-detail-panel="overview"><h3>ポジション</h3><dl class="trade-state-grid">${facts.map(([label,value]) => `<div><dt>${v(label)}</dt><dd>${v(typeof value === 'number' ? money(value) : value)}</dd></div>`).join('')}</dl>
-      ${journalPositionChart(s)}
+      ${journalPositionChart(s,t)}
+      ${t.screenshots?.length ? `<button type="button" data-detail-image-shortcut>画像を表示（${t.screenshots.length}枚）</button>` : ''}
       ${(t.exitUpdate?.review || c?.review) ? `<h3>振り返り</h3><p class="journal-analysis-copy">${v(t.exitUpdate?.review || c.review)}</p>` : ''}
       <button data-detail-action="entry">Entry / Analysisを編集</button>
       ${isCryptoTrade(t)?'<button data-detail-action="entry-text">Entryをテキストで編集</button>':''}
@@ -68,6 +73,7 @@ function renderTradeDetail() {
     <div id="event-editor-host"></div></div></article>`;
   selectJournalDetailTab(root, journalDetailTab);
   root.onclick=async e=>{
+    if (e.target.closest('[data-detail-image-shortcut]')) { selectJournalDetailTab(root,'images'); return; }
     const tab = e.target.closest('[data-detail-tab]');
     if (tab) { selectJournalDetailTab(root, tab.dataset.detailTab); root.querySelectorAll('[data-saved-shots] figure[hidden]').forEach(figure => { figure.hidden = false; }); return; }
     const imageTarget = e.target.closest('[data-event-images]');
@@ -110,6 +116,7 @@ function editTradeEntry(mode='entry'){
   document.body.classList.add('detail-editing');
   document.getElementById('day-overlay').classList.add('open');
   showForm(activeTradeDetailId);
+  setJournalEntryMode(mode === 'append' ? 'import' : 'manual');
   if(explicit)for(const key of ['crypto-entry-at','crypto-entry-price','crypto-size'])document.getElementById(key).readOnly=true;
   document.getElementById('form-title').textContent=mode==='append'?'更新を追加':'Entry / Trade編集';
   if(mode==='append')document.getElementById('update-import-text').focus();

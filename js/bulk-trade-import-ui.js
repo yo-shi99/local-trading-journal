@@ -23,6 +23,57 @@ if (typeof document.addEventListener === 'function') document.addEventListener('
   if (button) showJournalCandidate(button.dataset.journalCandidate);
 });
 
+let bulkSheetIndex = null, bulkReviewTrade = '';
+
+function openBulkCrop(image) {
+  const dialog = document.getElementById('journal-crop-dialog');
+  const picture = dialog.querySelector('img'), stage = dialog.querySelector('.journal-crop-stage');
+  const box = stage.querySelector('span'), zoom = dialog.querySelector('[data-crop-zoom]');
+  const source = image.file.original ?? image.file.image.blob;
+  const url = URL.createObjectURL(source);
+  let rectangle = image.metadata?.crop ?? null, start = null;
+  const paint = () => {
+    box.hidden = !rectangle;
+    if (rectangle) ['left','top','width','height'].forEach((key, i) => { box.style[key] = rectangle[i] * 100 + '%'; });
+    dialog.querySelector('[data-crop-apply]').disabled = !rectangle;
+  };
+  const point = event => {
+    const bounds = picture.getBoundingClientRect();
+    return [(event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height].map(v => Math.min(1,Math.max(0,v)));
+  };
+  picture.src = url;
+  zoom.value = 100;
+  stage.style.width = '100%';
+  zoom.oninput = () => { stage.style.width = zoom.value + '%'; };
+  stage.onpointerdown = event => { start = point(event); stage.setPointerCapture(event.pointerId); };
+  stage.onpointermove = event => {
+    if (!start) return;
+    const end = point(event);
+    const size = end.map((value,i) => Math.abs(value - start[i]));
+    if (size.some(value => value < .002)) return;
+    rectangle = [...end.map((value,i) => Math.min(value,start[i])), ...size];
+    paint();
+  };
+  stage.onpointerup = stage.onpointercancel = () => { start = null; };
+  const apply = crop => {
+    image.file.cursorOverride = { ...image.metadata, crop };
+    dialog.close();
+    renderBulkTradeImport();
+  };
+  dialog.querySelector('[data-crop-apply]').onclick = () => apply(rectangle);
+  dialog.querySelector('[data-crop-clear]').onclick = () => apply(undefined);
+  dialog.querySelector('[data-crop-preview]').onclick = async () => {
+    if (rectangle) await drawJournalCursorCrop(source,rectangle,dialog.querySelector('canvas'));
+  };
+  dialog.onclose = () => {
+    picture.removeAttribute('src');
+    URL.revokeObjectURL(url);
+    dialog.querySelector('canvas').hidden = true;
+  };
+  paint();
+  dialog.showModal();
+}
+
 function bulkTradeElement(id) { return document.getElementById('bulk-trade-' + id); }
 
 function openBulkTradeImport() {
@@ -34,6 +85,8 @@ function resetBulkTradeImport() {
   bulkTradeFiles = [];
   bulkReviewMode = 'gallery';
   bulkReviewIndex = 0;
+  bulkSheetIndex = null;
+  bulkReviewTrade = '';
   bulkReviewFilter = 'all';
   bulkTradePreview = null;
   bulkTradeElement('text').value = '';
@@ -62,8 +115,8 @@ function getBulkTradeImagePlan(drafts, files) {
       targets.set(key, { draft, event, category: screenshotCategoryForTradeAction(event.type),
         label: ['Trade ' + draft.key, draft.trade.symbol + ' ' + draft.trade.cryptoJournal.direction,
           event.key + ' · ' + event.type, event.event?.datetime ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryAt : null),
-          Number.isFinite(event.event?.price) ? '価格 ' + formatJournalDisplayNumber(event.event.price) : '',
-          Number.isFinite(event.event?.quantity) ? '数量 ' + formatJournalDisplayNumber(event.event.quantity) : '',
+          Number.isFinite(event.event?.price ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryPrice : null)) ? '価格 ' + formatJournalDisplayNumber(event.event?.price ?? draft.trade.cryptoJournal.entryPrice) : '',
+          Number.isFinite(event.event?.quantity ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.positionSize : null)) ? '数量 ' + formatJournalDisplayNumber(event.event?.quantity ?? draft.trade.cryptoJournal.positionSize) : '',
         ].filter(Boolean).join(' / ') });
       for (const name of event.filenames) {
         if (!expected.has(name)) expected.set(name, []);
@@ -198,22 +251,26 @@ function bulkTradeDraftHtml(draft, plan, duplicateMatches) {
       const key = bulkTradeTargetKey(draft, event);
       const files = plan.images.filter(image => image.links.some(link => link.key === key));
       return `<li>${escHtml(event.key)} · ${event.type}${fill ? ` · ${fill.datetime} · 価格 ${fill.price} · 数量 ${fill.quantity} · 手数料 ${fill.fee} · 実現損益 ${fill.realizedPnl ?? '—'}` : ''}
-        <br>画像: ${files .map(({file, links}) => `<button type="button" data-bulk-image="${bulkTradeFiles.indexOf(file)}">${escHtml(file.name)}${links.length > 1 ? '（共有 ' + links.length + '件）' : ''}</button>`).join(' ') || 'なし'}</li>`;
+        <br>画像: ${files .map(({file, links}) => `<button type="button" data-bulk-image="${bulkTradeFiles.indexOf(file)}">${escHtml(file.name)}${links.length > 1 ? '（共有 ' + links.length + '件）' : ''}</button> <button type="button" data-bulk-sheet="${bulkTradeFiles.indexOf(file)}">紐付け編集</button>`).join(' ') || 'なし'}</li>`;
     }).join('')}</ul></details>`;
 }
 
-function bulkTradeImageHtml(image, index, plan) {
+function bulkTradeImageHtml(image, index, plan, inSheet = false) {
   const { file, links, stale, ambiguous } = image;
   const categories = category => SCREENSHOT_CATEGORIES.map(value => `<option${value === category ? ' selected' : ''}>${value}</option>`).join('');
   const diagnostics = file.excluded ? [] : image.issues;
   const metadata = image.metadata;
-  return `${file.thumbnail && bulkReviewMode === 'gallery' ? `<button class="bulk-image-thumb" type="button" data-bulk-image="${index}" aria-label="画像を個別確認"><img src="${file.thumbnail}" loading="lazy" alt="${escHtml(file.name)}"></button>` : ''}
-    ${bulkReviewMode === 'gallery' ? `<label class="bulk-review-select"><input type="checkbox" data-bulk-select ${file.selectedForEdit ? 'checked' : ''}> 一括操作の対象</label>` : ''}
-    <details><summary>${escHtml(file.name || 'ファイル名なし')} · ${file.excluded ? '除外' : links.length + '件の紐付け'}</summary>
-    ${file.thumbnail && bulkReviewMode === 'single' ? `<div class="journal-image-stage"><img class="bulk-image-large" src="${file.thumbnail}" draggable="false" alt="${escHtml(file.name)}"></div><button type="button" data-review-reset>拡大をリセット</button>` : ''}
+  return `${file.thumbnail && bulkReviewMode === 'gallery' && !inSheet ? `<button class="bulk-image-thumb" type="button" data-bulk-image="${index}" aria-label="画像を個別確認"><img src="${file.thumbnail}" loading="lazy" alt="${escHtml(file.name)}"></button>` : ''}
+    ${bulkReviewMode === 'gallery' && !inSheet ? `<label class="bulk-review-select"><input type="checkbox" data-bulk-select ${file.selectedForEdit ? 'checked' : ''}> 一括操作の対象</label>` : ''}
+    ${!inSheet ? `<button type="button" data-bulk-sheet="${index}">紐付け編集</button>` : ''}
+    ${!inSheet && bulkReviewMode === 'gallery' && links.length ? `<ul class="bulk-card-links">${links.slice(0,2).map(link=>'<li>'+escHtml(plan.targets.get(link.key).label)+'</li>').join('')}</ul>` : ''}
+    <details><summary>${escHtml(file.name || 'ファイル名なし')} · ${file.excluded ? '除外' : links.length > 2 && !inSheet && bulkReviewMode === 'gallery' ? '他 ' + (links.length - 2) + ' 件を表示' : links.length + '件の紐付け'}</summary>
+    ${file.thumbnail && bulkReviewMode === 'single' && !inSheet ? `<div class="journal-image-stage"><img class="bulk-image-large" src="${file.thumbnail}" draggable="false" alt="${escHtml(file.name)}"></div><button type="button" data-review-reset>拡大をリセット</button>` : ''}
     <p>${image.reviewed ? 'レビュー済み' : '未レビュー'}${links.length > 1 ? ' · 共有 ' + links.length + '件' : ''}</p>
     ${metadata ? '<p>画像内カーソル ' + escHtml(metadata.raw ?? metadata.datetime ?? '—') + ' · ' + escHtml(metadata.timeframe ?? '時間足不明') + '</p>' : ''}
     ${metadata?.crop && file.thumbnail ? '<button type="button" data-cursor-crop>カーソル部分を拡大</button><canvas hidden></canvas>' : ''}
+    ${!inSheet && bulkReviewMode === 'single' ? '<button type="button" data-confirm-next>確認して次へ</button>' : ''}
+    ${inSheet && file.image ? '<button type="button" data-crop-manual>元画像で範囲指定</button>' : ''}
     <button type="button" data-mark-reviewed>レビュー状態を切替</button>${file.image ? '<button type="button" data-cursor-edit>カーソル情報を編集</button>' : ''}
     ${diagnostics.length ? '<p>' + diagnostics.map(escHtml).join(' ') + '</p>' : ''}
     ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${link.manualTarget ? '紐付け: 手動' : '紐付け: 自動'}${link.manualCategory ? ' · 種別: 手動' : ''}<br>${escHtml(bulkLinkDatetime(plan.targets.get(link.key)) ?? '—')} · ${link.cursorStatus}</span>
@@ -229,6 +286,8 @@ function bulkTradeImageHtml(image, index, plan) {
 }
 
 function renderBulkTradeImport() {
+  const oldSheet = document.querySelector('#bulk-link-sheet');
+  if (oldSheet?.open) oldSheet.close();
   const preview = bulkTradePreview, drafts = preview?.drafts ?? [];
   const plan = getBulkTradeImagePlan(drafts, bulkTradeFiles);
   const active = preview && preview.text === bulkTradeElement('text').value;
@@ -249,7 +308,8 @@ function renderBulkTradeImport() {
     all: true, attention: image.needsReview, unlinked: !image.file.excluded && !image.links.length, shared: image.links.length > 1,
     pending: !image.file.excluded && !image.reviewed, reviewed: image.reviewed, manual: Boolean(image.file.overrides?.size),
     excluded: Boolean(image.file.excluded),
-  })[bulkReviewFilter] ?? image.links.some(link => link.category === bulkReviewFilter));
+  })[bulkReviewFilter] ?? image.links.some(link => link.category === bulkReviewFilter))
+    .filter(({image}) => !bulkReviewTrade || image.links.some(link => plan.targets.get(link.key).draft.key === bulkReviewTrade));
   const datetimeKey = image => image.links.map(link => bulkLinkDatetime(plan.targets.get(link.key))).filter(Boolean).sort()[0] ?? '未設定';
   if (bulkReviewSort !== 'selection') order.sort((a,b) => {
     if (bulkReviewSort === 'name') return a.image.file.name.localeCompare(b.image.file.name);
@@ -275,6 +335,7 @@ function renderBulkTradeImport() {
       <button type="button" data-review-mode="gallery">画像一覧</button><button type="button" data-review-mode="single">個別確認</button><button type="button" data-review-mode="trades">Trade別レビュー</button>
       <button type="button" data-review-attention>要確認 ${attention}枚</button>
       <label>画像絞り込み<select data-review-filter>${Object.entries(filters).map(([value, label]) => `<option value="${value}" ${value === bulkReviewFilter ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>Trade絞り込み<select data-review-trade><option value="">すべて</option>${drafts.map(draft=>`<option value="${escHtml(draft.key)}" ${draft.key===bulkReviewTrade?'selected':''}>${escHtml(draft.key+' · '+draft.trade.symbol+' '+draft.trade.cryptoJournal.direction)}</option>`).join('')}</select></label>
       <label>並び順<select data-review-sort>${Object.entries({time:'約定日時',trade:'Trade別',name:'ファイル名',attention:'要確認優先',selection:'選択順'}).map(([value,label]) => `<option value="${value}" ${value === bulkReviewSort ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>列数<select data-review-columns>${[1,2,3].map(n => `<option ${n === bulkReviewColumns ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>約定のUTCオフセット<input data-review-offset placeholder="+09:00" value="${escHtml(bulkReviewOffset)}"></label>
@@ -292,15 +353,28 @@ function renderBulkTradeImport() {
     <p>共有 ${shared}枚 · 未レビュー ${pending}枚 · 除外 ${excluded}枚</p>
     ${plan.missing.length ? '<p>未選択: ' + plan.missing.map(escHtml).join('、') + '</p>' : ''}
     <fieldset class="bulk-review-grid" data-columns="${bulkReviewMode === 'gallery' ? bulkReviewColumns : 1}" ${bulkTradeBusy || !active && preview ? 'disabled' : ''}>${shown.map(({ image, index }) =>
-      `<section data-file="${index}">${bulkTradeImageHtml(image, index, plan)}</section>`).join('')}</fieldset>`;
+      `<section data-file="${index}">${bulkTradeImageHtml(image, index, plan)}</section>`).join('')}</fieldset>
+    ${bulkSheetIndex !== null && plan.images[bulkSheetIndex] ? `<dialog id="bulk-link-sheet" class="journal-bottom-sheet" aria-label="画像の紐付け編集">
+      <header><h3>画像の紐付け編集</h3><button type="button" data-sheet-close>閉じる</button></header>
+      <section data-sheet-file="${bulkSheetIndex}">${bulkTradeImageHtml(plan.images[bulkSheetIndex], bulkSheetIndex, plan, true)}</section>
+    </dialog>` : ''}`;
   display.querySelectorAll('[data-file] details').forEach(detail => { detail.open = bulkReviewMode === 'single' || expanded.has(Number(detail.closest('[data-file]').dataset.file)); });
   const bind = (selector, action, event = 'click') => {
     for (const control of display.querySelectorAll(selector)) control.addEventListener(event, () => { action(control); renderBulkTradeImport(); });
   };
+  bind('[data-bulk-sheet]', button => { bulkSheetIndex = Number(button.dataset.bulkSheet); });
+  bind('[data-sheet-close]', () => { bulkSheetIndex = null; });
+  const sheet = display.querySelector('#bulk-link-sheet');
+  if (sheet) {
+    sheet.querySelector('details').open = true;
+    sheet.addEventListener('cancel', event => { event.preventDefault(); bulkSheetIndex = null; renderBulkTradeImport(); });
+    sheet.showModal();
+  }
   bind('[data-review-mode]', button => { bulkReviewMode = button.dataset.reviewMode; });
-  bind('[data-bulk-image]', button => { bulkReviewIndex = Number(button.dataset.bulkImage); if (bulkReviewMode === 'trades') bulkReviewFilter = 'all'; bulkReviewMode = 'single'; });
+  bind('[data-bulk-image]', button => { bulkReviewIndex = Number(button.dataset.bulkImage); if (bulkReviewMode === 'trades') { bulkReviewFilter = 'all'; bulkReviewTrade = ''; } bulkReviewMode = 'single'; });
   bind('[data-review-attention]', () => { bulkReviewMode = 'gallery'; bulkReviewFilter = 'attention'; });
   bind('[data-review-filter]', select => { bulkReviewFilter = select.value; }, 'change');
+  bind('[data-review-trade]', select => { bulkReviewTrade = select.value; }, 'change');
   bind('[data-review-sort]', select => { bulkReviewSort = select.value; }, 'change');
   bind('[data-review-columns]', select => { bulkReviewColumns = Number(select.value); }, 'change');
   bind('[data-review-offset]', input => { bulkReviewOffset = input.value.trim(); }, 'change');
@@ -327,8 +401,8 @@ function renderBulkTradeImport() {
   bind('[data-review-clean]', () => { for (const image of plan.images) if (!image.file.excluded && !image.needsReview) image.file.reviewSignature = image.signature; });
   bind('[data-review-step]', button => { bulkReviewIndex = order[Math.min(order.length - 1, Math.max(0, position + Number(button.dataset.reviewStep)))]?.index ?? 0; });
 
-  for (const section of display.querySelectorAll('[data-file]')) {
-    const image = plan.images[Number(section.dataset.file)], { file } = image;
+  for (const section of display.querySelectorAll('[data-file], [data-sheet-file]')) {
+    const image = plan.images[Number(section.dataset.file ?? section.dataset.sheetFile)], { file } = image;
     const overrides = () => file.overrides ??= new Map();
     const selection = section.querySelector('[data-bulk-select]');
     if (selection) selection.onchange = () => { file.selectedForEdit = selection.checked; renderBulkTradeImport(); };
@@ -337,10 +411,16 @@ function renderBulkTradeImport() {
       bulkReviewIndex = order[Math.min(order.length - 1, Math.max(0, position + increment))]?.index ?? 0;
       renderBulkTradeImport();
     });
+    section.querySelector('[data-confirm-next]')?.addEventListener('click', () => {
+      file.reviewSignature = image.signature;
+      bulkReviewIndex = order[Math.min(order.length-1,position+1)]?.index ?? 0;
+      renderBulkTradeImport();
+    });
     section.querySelector('[data-mark-reviewed]').onclick = () => {
       file.reviewSignature = image.reviewed ? null : image.signature;
       renderBulkTradeImport();
     };
+    section.querySelector('[data-crop-manual]')?.addEventListener('click', () => openBulkCrop(image));
     const editor = section.querySelector('[data-cursor-edit]');
     if (editor) editor.onclick = () => {
       const input = prompt('画像情報 JSON', JSON.stringify({ name: file.name, kind: 'chart', ...image.metadata }));

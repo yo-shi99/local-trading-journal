@@ -158,6 +158,100 @@ Eventの先頭は `更新種別: <種別>`。上記の個別フォーマット�
 Tradeの外側に任意の `画像情報: {"name":"1000005550.png","kind":"chart","raw":"12/03 09:00","datetime":"2026-12-03T09:00","timeframe":"15m","offset":"+09:00","meaning":"bar-start","readable":true}` を1画像1行で指定できます。
 元ファイル名は完全一致。分からない値は省略し、年・秒・時差を推測しません。sourceはチャートサービス名、kindはchart / execution / other、meaningはbar-start / instant / unknownです。cropは任意の[x,y,幅,高さ]（元画像の表示向きを基準とする0〜1の値）です。
 
+### 画像情報のJSONスキーマ
+
+```json
+{
+  "type": "object",
+  "required": [
+    "name"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ディレクトリパスではなくFile.nameと完全一致する元ファイル名"
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "chart",
+        "execution",
+        "other",
+        null
+      ]
+    },
+    "raw": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "datetime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::[0-5]\\d)?$"
+    },
+    "offset": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^(?:Z|[+-](?:0[0-9]|1[0-4]):[0-5][0-9])$"
+    },
+    "timeframe": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "1m、5m、15m、30m、1h、4hは足照合可能。その他の値は保存し判定不能。"
+    },
+    "meaning": {
+      "enum": [
+        "bar-start",
+        "instant",
+        "unknown",
+        null
+      ]
+    },
+    "readable": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "crop": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    }
+  }
+}
+```
+
+nameは必須。ファイル名だけを指定し、パス・改行・空白だけの名前は不可です。その他は任意です。datetimeは現実の暦日とし、タイムゾーンはoffsetへ分離します。
+一括登録ではヘッダーに続くTradeブロックの外側、個別登録では取引テキストの末尾に、画像につき1行を記載します。共有画像には1つの画像情報を使い、各Eventの画像ファイル名配列に同じ元ファイル名を記載します。
+読めない場合はreadable:false、約定履歴などカーソル対象外はkind:executionです。メタデータを省略しても登録できます。異なる内容が同一ファイル名に指定された場合や不正な座標は、その画像情報のみ採用せず警告します。
+cropは向きを反映した全画像に対する[x,y,幅,高さ]で、幅・高さは正数、右端・下端は1以下です。画像名やrawから日時・時差・年・秒を補いません。
+
+[16種類の貼り付け用サンプル](journal-import-samples.md)
+
+
 ### Exit Review
 
 約定を追加せず、既存のExit Reviewに反映します。Tradeの最後に1回だけ指定できます。

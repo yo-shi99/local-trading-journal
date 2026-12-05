@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -32,23 +33,23 @@ ROE: -3.96%
     }), 'base64') };
   }
   async function create(page, withImage = false) {
-    await page.locator('.header-add-btn').click(); await page.waitForSelector('#crypto-entry-price', { state: 'visible' });
+    await page.locator('.header-add-btn').click(); await page.locator('#update-import').waitFor();
     assert.equal(await page.locator('#update-import').isVisible(), true);
-    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill('更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-26 16:00\n銘柄: BTC\n方向: Short\nEntry: 80000\nSize: 0.01\nCVD: 元のCVD\nOI: 元のOI\nFunding: +0.01%\nエントリー根拠: 元の根拠\n振り返り: Entry時メモ');
-    await page.locator('#update-import-analyse').click(); await page.locator('#crypto-entry-at').fill('2026-10-26T16:00');
+    await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill('更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-26 16:00\n銘柄: BTC\n方向: Short\nEntry: 80000\nSize: 0.01\nCVD: 元のCVD\nOI: 元のOI\nFunding: +0.01%\nエントリー根拠: 元の根拠\n振り返り: Entry時メモ');
+    await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await revealJournalField(page,'#crypto-entry-at'); await page.locator('#crypto-entry-at').fill('2026-10-26T16:00');
     if (withImage) { await page.setInputFiles('#screenshot-input', await image(page)); await page.waitForFunction(() => !screenshotsBusy && screenshotDraft.length === 1); }
-    await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+    await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
     await page.waitForFunction(() => load().length === 1 && document.getElementById('trade-form').style.display === 'none');
     await page.evaluate(() => closeModal()); return page.evaluate(() => load()[0].id);
   }
   async function edit(page, id) { await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id); await page.waitForFunction(() => editingId !== null && document.getElementById('trade-form').style.display === 'block'); }
   async function analyse(page, raw) {
-    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(raw); await page.locator('#update-import-analyse').click();
+    await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(raw); await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
     await page.waitForFunction(() => document.getElementById('update-import-status').textContent !== '解析しています…');
   }
   async function confirm(page, count) {
     assert.equal(await page.locator('#update-import-confirm').isEnabled(), true);
-    await page.locator('#update-import-confirm').click();
+    await revealJournalField(page,'#update-import-confirm'); await page.locator('#update-import-confirm').click();
     await page.waitForFunction(count => load()[0].events?.length === count && document.getElementById('trade-form').style.display === 'none', count);
     await page.evaluate(() => openTradeDetail(load()[0].id));
     await page.locator('[data-detail-tab=events]').click();
@@ -70,7 +71,7 @@ ROE: -3.96%
         el.value = raw; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
       }, raw);
       assert.deepEqual(await snapshot(page), before); assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
-      await page.locator('#update-import-analyse').click(); await page.waitForFunction(() => updateImportPending !== null);
+      await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await page.waitForFunction(() => updateImportPending !== null);
       assert.deepEqual(await snapshot(page), before); assert.ok((await page.locator('#update-import-preview').innerText()).includes('79500'));
       await confirm(page, 1);
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.totalEntryQuantity, .02); assert.equal(s.averageEntryPrice, 79500); assert.equal(s.remainingQuantity, .02);
@@ -90,7 +91,7 @@ ROE: -3.96%
 
     await test('required real Final Exit stores seconds, raw text, Loss/review, image; protects all Entry data and unsaved changes', async page => {
       const id = await create(page, true), before = (await snapshot(page)).trades[0]; await edit(page, id);
-      await page.locator('#crypto-reason').fill('保存してはいけない根拠'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill('上書きしてはいけない原文');
+      await revealJournalField(page,'#crypto-reason'); await page.locator('#crypto-reason').fill('保存してはいけない根拠'); await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill('上書きしてはいけない原文');
       await page.evaluate(() => { screenshotDraft = []; renderScreenshotDraft(); });
       await page.setInputFiles('#update-import-input', await image(page)); await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
       await analyse(page, actual);
@@ -152,7 +153,7 @@ ROE: -3.96%
     await test('stale preview after another Entry save blocks, preserving the latest Entry', async page => {
       const id = await create(page); await edit(page, id); await analyse(page, actual);
       await page.evaluate(async id => { const t = await dbGet('trades', id); t.cryptoJournal.entryReason = '最新の根拠'; await dbPut('trades', t); }, id);
-      const before = await snapshot(page); await page.locator('#update-import-confirm').click();
+      const before = await snapshot(page); await revealJournalField(page,'#update-import-confirm'); await page.locator('#update-import-confirm').click();
       await page.waitForFunction(() => document.getElementById('update-import-status').textContent.includes('再解析'));
       assert.deepEqual(await snapshot(page), before); assert.equal(await page.locator('#update-import-text').inputValue(), actual);
     });
@@ -240,7 +241,7 @@ ROE: -3.96%
     await test('backup/delete/restore preserves seconds, raw text, event, Exit metadata, categories and Blob bytes', async page => {
       const id = await create(page, true); await edit(page, id);
       await page.setInputFiles('#update-import-input', await image(page)); await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
-      await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual.replace('手数料: 0', '手数料: -0.125 USDC')); await confirm(page, 1);
+      await revealJournalField(page,'#update-import-category'); await page.locator('#update-import-category').selectOption('Other'); await analyse(page, actual.replace('手数料: 0', '手数料: -0.125 USDC')); await confirm(page, 1);
       const expected = (await snapshot(page)).trades[0]; assert.equal(expected.screenshots[1].category, 'Other'); assert.equal(expected.events[0].fee, -.125);
       await page.evaluate(() => closeModal()); const dl = page.waitForEvent('download'); await page.evaluate(() => backupData()); const backup = await fs.readFile(await (await dl).path());
       assert.equal(JSON.parse(backup).version, 10); assert.equal(JSON.parse(backup).databaseVersion, 5);
@@ -261,7 +262,7 @@ ROE: -3.96%
 
     await test('editing raw text after preview invalidates confirmation', async page => {
       const id = await create(page); await edit(page, id); await analyse(page, text());
-      await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(actual); assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
+      await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(actual); assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
       assert.equal(await page.evaluate(() => load()[0].events), undefined);
     });
 
@@ -275,7 +276,7 @@ ROE: -3.96%
     for (const width of [320, 412, 915]) await test(`Update Import preview fits ${width}px`, async page => {
       const id = await create(page); await page.setViewportSize({ width, height: 844 }); await edit(page, id); await analyse(page, actual);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); assert.ok((await page.locator('#update-import-text').boundingBox()).height >= 210);
+      await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); assert.ok((await page.locator('#update-import-text').boundingBox()).height >= 210);
       assert.ok((await page.locator('#update-import-confirm').boundingBox()).height >= 48);
     });
     console.log(`${passed} tests passed`);

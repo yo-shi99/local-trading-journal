@@ -165,14 +165,21 @@ function renderTrades() {
       : '';
 
     const status = journalTradeStatus(resolved);
+    const value = formatJournalDisplayNumber;
+    const exit = resolved.status === 'Open' ? '保有中' : resolved.lastExitDatetime?.replace('T',' ') ?? '—';
+    const summary = [
+      ['Avg Entry',resolved.averageEntryPrice], ['Final Exit',resolved.status === 'Open' ? null : resolved.lastExitPrice],
+      [resolved.status === 'Open' ? '残数量' : '総Entry数量',resolved.status === 'Open' ? resolved.remainingQuantity : resolved.totalEntryQuantity],
+    ].filter(([,n]) => Number.isFinite(n));
+    const net = Number.isFinite(resolved.netRealizedPnl) ? value(resolved.netRealizedPnl) : '未確定';
     return `<tr class="journal-trade-row status-${status.key}">
       <td class="col-rownum-cell">${pageOffset + i + 1}</td>
-      <td>${dateStr}</td>
+      <td><span class="journal-table-date">${dateStr}</span><span class="journal-card-dates">Entry ${escHtml(getTradeEntryDatetime(t).replace('T',' '))}<br>Exit ${escHtml(exit)}</span></td>
       <td><div class="journal-trade-name"><button type="button" data-journal-trade="${escHtml(t.id)}"><strong>${escHtml(t.symbol)}</strong></button>${journalStatusHtml(resolved)}</div>${stratPill}${cryptoTradeSummary(t)}${!isCryptoTrade(t) && resolved ? resolvedTradeSummaryHtml(t) : ''}</td>
       <td>${sideLabel}</td>
       <td>${typeLbl}</td>
       <td>${legsSummary(t)}</td>
-      <td class="${pnlCls}" style="font-weight:700">${pnlStr}${pnlPct !== null ? `<div class="trade-pnl-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(pnlPct)}</div>` : ''}</td>
+      <td class="${pnlCls}" style="font-weight:700"><div class="journal-card-net"><small>Net P&L</small><strong>${net}</strong></div><span class="journal-legacy-pnl">${pnlStr}</span>${pnlPct !== null ? `<div class="trade-pnl-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(pnlPct)}</div>` : ''}</td>
       <td>${mistakePills ? `<div class="trade-pills-wrap">${mistakePills}</div>` : '<span class="trade-pills-empty">—</span>'}</td>
       <td>${rulePills   ? `<div class="trade-pills-wrap">${rulePills}</div>`   : '<span class="trade-pills-empty">—</span>'}</td>
       <td>${tagPills    ? `<div class="trade-pills-wrap">${tagPills}</div>`    : '<span class="trade-pills-empty">—</span>'}</td>
@@ -183,10 +190,18 @@ function renderTrades() {
           <button class="icon-btn del" onclick="deleteTrade('${t.id}')" title="Delete">&#128465;</button>
         </div>
       </td>
+      <td class="journal-card-supplement">
+        ${summary.length ? '<dl class="journal-card-values">' + summary.map(([label,n]) => '<div><dt>' + label + '</dt><dd>' + value(n) + '</dd></div>').join('') + '</dl>' : ''}
+        <span>${(t.events?.length ?? 0) + (getLegacyEntryBaseline(t) && !t.events?.some(e=>e.type==='Entry') ? 1 : 0)} 約定 · ${t.screenshots?.length ?? 0} 画像</span>
+        <details><summary>補足詳細</summary><dl class="journal-card-values"><div><dt>Gross</dt><dd>${value(resolved.grossRealizedPnl)}</dd></div><div><dt>Fees</dt><dd>${value(resolved.totalFees)}</dd></div></dl>
+        ${mistakePills}${rulePills}${tagPills}${t.notes ? '<p>' + escHtml(t.notes) + '</p>' : ''}</details></td>
     </tr>`;
   }).join('');
   tbody.querySelectorAll('[data-journal-trade]').forEach(button => {
     button.onclick = () => openTradeDetail(button.dataset.journalTrade);
+    button.closest('tr').addEventListener('click', event => {
+      if (!event.target.closest('button,a,summary,details,input,select,textarea') && isSimpleJournal()) openTradeDetail(button.dataset.journalTrade);
+    });
   });
   // Labels for the same table when presented as stacked cards on a phone.
   const labels = ['番号', '日付', '銘柄', '方向', '種類', '売買回数', '損益', 'ミス', 'ルール', 'タグ', 'メモ', '操作'];

@@ -7,6 +7,22 @@ let updateImportImages = [];
 let updateImportCategoryState;
 let updateImportEntryAppliedText = null;
 
+function setJournalEntryMode(mode) {
+  const form = document.getElementById('trade-form');
+  const manual = mode === 'manual';
+  form.dataset.entryMode = manual ? 'manual' : 'import';
+  for (const button of form.querySelectorAll('[data-entry-mode]')) button.setAttribute('aria-pressed', String(button.dataset.entryMode === form.dataset.entryMode));
+  document.getElementById('journal-manual-fields').hidden = !manual;
+  document.getElementById('update-import').hidden = manual;
+}
+function invalidateReviewedManualFields(event) {
+  if (updateImportPending?.kind !== 'new' || !event.target.closest('#journal-manual-fields')) return;
+  invalidateUpdateImport('手動編集の内容が変わりました。再解析して確認してください。');
+  document.getElementById('journal-manual-status').textContent = 'Importのプレビューは再検証が必要です。';
+}
+document.getElementById('trade-form').addEventListener('input',invalidateReviewedManualFields);
+document.getElementById('trade-form').addEventListener('change',invalidateReviewedManualFields);
+
 function renderUpdateImportTarget(trade) {
   if (!trade) { document.getElementById('update-import-target').textContent = '新規Trade · New Entry（更新種別なしの旧Entry形式も利用可）'; return; }
   const c = trade.cryptoJournal, baseline = getLegacyEntryBaseline(trade), s = getResolvedTradeState(trade);
@@ -17,6 +33,7 @@ function invalidateUpdateImport(message = '') {
   document.getElementById('update-import-confirm').disabled = true;
   document.getElementById('update-import-preview').textContent = '';
   document.getElementById('update-import-duplicates').replaceChildren();
+  document.getElementById('update-import-card').replaceChildren();
   document.getElementById('update-import-status').textContent = message;
 }
 function resetUpdateImport(trade) {
@@ -25,7 +42,8 @@ function resetUpdateImport(trade) {
   updateImportImagesBusy = false;
   updateImportImages = [];
   updateImportEntryAppliedText = null;
-  document.getElementById('update-import').hidden = false;
+  setJournalEntryMode(trade ? 'manual' : 'import');
+  document.getElementById('journal-manual-status').textContent = '';
   document.getElementById('update-import-text').value = '';
   document.getElementById('update-import-source').open = true;
   document.getElementById('update-import-input').value = '';
@@ -58,7 +76,7 @@ function syncUpdateImportCategory(analysisFailed = false) {
 
 function renderUpdateImportImages() {
   document.getElementById('update-import-images').innerHTML = updateImportImages.map(image =>
-    `<figure class="screenshot-tile"><img class="exit-draft-image" src="${screenshotSource(image)}" alt="${escHtml(image.name)}">
+    `<figure class="screenshot-tile"><button type="button" class="screenshot-open" data-shot-id="${escHtml(image.id)}" data-shot-import aria-label="${escHtml(image.name)}を拡大"><img class="exit-draft-image" src="${screenshotSource(image)}" alt="${escHtml(image.name)}" loading="lazy"></button>
       <figcaption>${escHtml(image.name)} · ${image.categoryManual ? '手動指定' : updateImportCategoryState.automatic ? '自動分類' : '未判定・初期値'}</figcaption>
       <label>種別<select data-update-import-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}の種別">${savedScreenshotCategoryOptions(image.category)}</select></label>
       <button type="button" class="screenshot-remove" data-update-import-remove="${escHtml(image.id)}">追加を取り消す</button></figure>`).join('');
@@ -126,6 +144,23 @@ function renderImportPreview(preview) {
   lines.push(`追加画像: ${updateImportImages.length}枚`,
     ...updateImportImages.map(image => `${image.name}: ${image.category}${image.categoryManual ? '（手動）' : ''}`));
   document.getElementById('update-import-preview').textContent = lines.join('\n');
+  const fill = preview.kind === 'new' ? {type:'New Entry',datetime:preview.c.entryAt,price:preview.c.entryPrice,quantity:preview.c.positionSize,fee:preview.c.entryFee}
+    : preview.kind === 'review' ? {type:'Exit Review'} : preview.summary ? {type:'Final Summary',...preview.summary} : preview.event;
+  const title = preview.kind === 'new' ? selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset') : null;
+  const fields = [['約定日時',fill.datetime],['価格',fill.price],['数量',fill.quantity],['手数料',fill.fee],['実現Gross',fill.realizedPnl]]
+    .filter(([,value])=>value!==null && value!==undefined);
+  document.getElementById('update-import-card').innerHTML = `<article class="journal-preview-card event-${journalEventClass(fill.type)}">
+    <strong>${escHtml(fill.type || '更新')}</strong> ${title ? '<b>'+escHtml(title)+'</b> '+escHtml(preview.c.direction) : ''}
+    ${(preview.after || preview.kind==='new') ? journalStatusHtml(preview.after ?? {isValid:true,status:'Open'}) : ''}
+    <dl class="journal-card-values">${fields.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+escHtml(fmt(value))+'</dd></div>').join('')}</dl></article>`;
+  if (preview.before && preview.after && !preview.summary) {
+    const quantities = [preview.before.remainingQuantity,preview.after.remainingQuantity];
+    if (quantities.every(Number.isFinite)) {
+      const max = Math.max(...quantities) || 1;
+      document.getElementById('update-import-card').insertAdjacentHTML('beforeend', '<div class="journal-quantity-bars">' + quantities.map((qty,index) =>
+        '<label>' + (index ? '更新後' : '更新前') + ' 残数量 ' + escHtml(fmt(qty)) + '<meter min="0" max="' + max + '" value="' + qty + '"></meter></label>').join('') + '</div>');
+    }
+  }
   document.getElementById('update-import-duplicates').innerHTML = (preview.duplicates ?? []).map(trade => candidateLinkHtml(trade.id, '既存Tradeを確認: ' + entryDuplicateDescription(trade))).join('');
 }
 async function analyseUpdateImport() {

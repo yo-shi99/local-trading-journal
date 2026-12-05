@@ -1,3 +1,4 @@
+const { revealJournalField } = require('./journal-ui-fixtures.cjs');
 // JOURNAL_TEST_URL=http://127.0.0.1:8088 node tests/trade-state.cjs
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -42,7 +43,7 @@ const events = [
       assert.equal(s.status, 'Open');
       await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(() => (openTradeDetail(load()[0].id), editTradeEntry('fields')));
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'block');
-      await page.locator('#f-notes').fill('edited'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#f-notes'); await page.locator('#f-notes').fill('edited'); await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'none'); await page.evaluate(() => closeModal());
       await roundTrip(page); assert.deepEqual(await state(page), s);
       assert.equal(await page.evaluate(() => Object.hasOwn(load()[0], 'events')), false);
@@ -69,8 +70,8 @@ const events = [
     await test('crypto Long/Short retain original fields, original text and image Blob; event result is direction independent', async page => {
       await page.locator('.header-add-btn').click();
       const analysis = '更新種別: New Entry\nエントリー日時: 2026-10-26 08:00\n手数料: 0\n銘柄: BTC\n方向: Short\nEntry: 65000\nSize: 0.01\nCVD: 元の解析原文';
-      await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(analysis); await page.locator('#update-import-analyse').click();
-      await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
+      await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(analysis); await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
+      await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => load().length === 1 && document.getElementById('trade-form').style.display === 'none');
       await page.evaluate(() => closeModal());
       await page.evaluate(async events => {
