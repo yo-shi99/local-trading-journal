@@ -66,7 +66,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       }
       await dbPut('trades', t);
       await _initStorageCore();
-      openTradeDetail(t.id);
+      openTradeDetail(t.id); document.querySelector('[data-detail-tab=images]').click();
     }, { closed, legacy, other });
   }
   const snapshot = page => page.evaluate(async () => {
@@ -94,7 +94,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
   async function openAgain(page) {
     await page.reload();
     await page.waitForFunction(() => load().some(t => t.id === 'target'));
-    await page.evaluate(() => openTradeDetail('target'));
+    await page.evaluate(() => { openTradeDetail('target'); document.querySelector('[data-detail-tab=images]').click(); });
   }
   try {
     await test('Open trade single and multiple additions across all categories, delete cancel and restart', async page => {
@@ -158,7 +158,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.setInputFiles('#restore-input', { name: 'images.json', mimeType: 'application/json', buffer: backup });
       await reloaded; await page.waitForFunction(() => load().length === 1);
       assert.deepEqual(await snapshot(page), after);
-      await page.evaluate(() => openTradeDetail('target'));
+      await page.evaluate(() => { openTradeDetail('target'); document.querySelector('[data-detail-tab=images]').click(); });
       await remove(page, 'retained.png'); await remove(page, 'legacy.webp');
       await openAgain(page);
       assert.deepEqual((await snapshot(page)).records[0].screenshots, []);
@@ -268,7 +268,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await seed(page, { legacy: true, other: true });
       const other = (await snapshot(page)).records.find(t => t.id === 'other');
       await holdCompression(page);
-      await page.evaluate(() => openTradeDetail('other'));
+      await page.evaluate(() => { openTradeDetail('other'); document.querySelector('[data-detail-tab=images]').click(); });
       assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
       await page.evaluate(() => {
         const open = _openTjDb;
@@ -305,7 +305,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       });
       await addFiles(page, selected);
       await page.waitForFunction(() => typeof resumeImageSave === 'function');
-      await page.evaluate(() => { openTradeDetail('other'); resumeImageSave(); });
+      await page.evaluate(() => { openTradeDetail('other'); document.querySelector('[data-detail-tab=images]').click(); resumeImageSave(); });
       await page.waitForFunction(() => !savedScreenshotBusy.has('target'));
       assert.equal(await section(page).getAttribute('data-saved-shots'), 'other');
       assert.doesNotMatch(await section(page).innerText(), /saving.png/);

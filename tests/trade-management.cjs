@@ -5,7 +5,7 @@ const trade=(extra={})=>({id:'t',symbol:'BTC',type:'stock',side:'short',date:'20
 (async()=>{let passed=0;const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 async function test(n,fn,width=412){const ctx=await b.newContext({viewport:{width,height:915},isMobile:true,hasTouch:true});const p=await ctx.newPage(),errors=[],dialogs=[];p.on('pageerror',x=>errors.push(x.message));p.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});try{await p.goto(base);await p.waitForSelector('.day-cell');await fn(p,dialogs);assert.deepEqual(errors,[]);console.log('PASS',n);passed++;}finally{await ctx.close();}}
 async function seed(p,ts=[trade()]){await p.evaluate(async ts=>{for(const t of ts)await dbPut('trades',t);await _initStorageCore();renderCalendar();renderStats();},ts);}
-async function detail(p){await p.evaluate(()=>openTradeDetail('t'));await p.waitForSelector('#trade-detail-overlay.open');}
+async function detail(p){await p.evaluate(()=>openTradeDetail('t'));await p.waitForSelector('#trade-detail-overlay.open');await p.locator('[data-detail-tab=events]').click();}
 async function editor(p,id='exit'){await p.evaluate(id=>openEventEditor(id),id);await p.waitForSelector('#event-editor');}
 async function save(p){await p.locator('#event-edit-preview-button').click();await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditDraft&&!detailHistoryClosing);}
 try{
@@ -23,7 +23,7 @@ await test('Legacy detail explicitly labels Closed Legacy and keeps its field ed
 await test('transaction abort leaves event/Exit/Entry untouched and draft retryable',async p=>{await seed(p);await detail(p);await editor(p);await p.locator('#event-edit-realizedPnl').fill('-8');await p.locator('#event-edit-preview-button').click();const before=await p.evaluate(()=>JSON.stringify(load()[0]));await p.evaluate(()=>{window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value){if(this.name==='trades'){this.transaction.abort();throw new Error('test abort');}return originalPut.call(this,value);};});await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditBusy);assert.equal(await p.evaluate(()=>JSON.stringify(load()[0])),before);assert.equal(await p.locator('#event-edit-save').isEnabled(),true);await p.evaluate(()=>IDBObjectStore.prototype.put=originalPut);});
 await test('New Trade saves into Trade Detail and Back returns to original screen',async p=>{
   await p.locator('.header-add-btn').click();
-  await p.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: BTC\n方向: Short\nエントリー日時: 2026-10-26 22:08\nエントリー価格: 80000\nポジションサイズ: 0.01 BTC\n手数料: 0');
+  await p.locator('#update-import-source').waitFor(); if (await p.locator('#update-import-source').getAttribute('open') === null) await p.locator('#update-import-source > summary').click(); await p.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: BTC\n方向: Short\nエントリー日時: 2026-10-26 22:08\nエントリー価格: 80000\nポジションサイズ: 0.01 BTC\n手数料: 0');
   await p.locator('#update-import-analyse').click();await p.locator('#update-import-confirm').click();
   await p.waitForFunction(()=>activeTradeDetailId && !hasTradeEditorNavigation());assert.equal(await p.locator('#trade-detail-overlay').isVisible(),true);
   assert.equal(await p.locator('#trade-form').isVisible(),false);await p.goBack();assert.equal(await p.locator('#trade-detail-overlay').isVisible(),false);

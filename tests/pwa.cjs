@@ -109,7 +109,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     const updateText = '更新種別: Partial TP\n日時: 2026-10-22 12:00:04\n価格: 66000\n数量: 0.001 BTC\n実現損益: 0 USDT\n手数料: 0\n理由: offline update';
     await page.setInputFiles('#update-import-input', { name: 'offline-update.png', mimeType: 'image/png', buffer: image });
     await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
-    await page.locator('#update-import-text').fill(updateText);
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(updateText);
     await page.locator('#update-import-analyse').click();
     await page.waitForFunction(() => updateImportPending !== null);
     await page.locator('#update-import-confirm').click();
@@ -120,16 +120,16 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
     await page.waitForFunction(() => load()[0].cryptoJournal.review === 'オフラインで編集');
     await page.evaluate(() => closeModal());
-    await page.evaluate(() => openTradeDetail(load()[0].id));
+    await page.evaluate(() => openTradeDetail(load()[0].id)); await page.locator('[data-detail-tab=images]').click();
     await page.locator('.trade-screenshots').scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => document.querySelector('.trade-screenshots img')?.naturalWidth === 1600);
+    await page.waitForFunction(() => document.querySelector('#trade-detail-overlay .trade-screenshots img')?.naturalWidth === 1600);
     await page.locator('.trade-screenshots .screenshot-open').last().click();
     await page.waitForFunction(() => document.getElementById('screenshot-full').naturalWidth === 1600);
     await page.locator('#screenshot-viewer-close').click(); await page.evaluate(() => closeModal());
     console.log('PASS offline reload, trade list, edit, persisted screenshot thumbnail and enlargement');
 
     await page.locator('.header-add-btn').click();
-    await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nエントリー日時: 2026-10-22 09:00\nEntry: 2500\nSize: 0.1\n手数料: 0\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill('更新種別: New Entry\n銘柄: ETH\n方向: Short\nエントリー日時: 2026-10-22 09:00\nEntry: 2500\nSize: 0.1\n手数料: 0\nFutures CVD: offline futures\nSpot CVD: offline spot\nVolume: offline volume\nPrice Structure: offline structure');
     await page.locator('#update-import-analyse').click();
     await page.setInputFiles('#screenshot-input', { name: 'offline.png', mimeType: 'image/png', buffer: image });
     await page.waitForFunction(() => !screenshotsBusy && screenshotDraft.length === 1);
@@ -145,7 +145,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     const ethEntry = await page.evaluate(() => structuredClone(load().find(t => t.symbol === 'ETH').cryptoJournal));
     await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), ethId);
     const ethExitText = `更新種別: Final Exit\n決済日時: ${ethEntry.entryAt}\nExit価格: 2501\n決済数量: 0.1 ETH\n実現損益: 0\n手数料: 0.5 USDT\nExit時Futures CVD: offline exit futures\nExit時Spot CVD: offline exit spot\n振り返り: offline final review`;
-    await page.locator('#update-import-text').fill(ethExitText);
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(ethExitText);
     await page.locator('#update-import-analyse').click();
     await page.waitForFunction(() => updateImportPending !== null);
     await page.locator('#update-import-confirm').click();
@@ -168,7 +168,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), id);
     await page.waitForFunction(() => editingId !== null && document.getElementById('trade-form').style.display === 'block');
     const summaryText = '更新種別: Final Summary\n決済日時: 2026-10-22 12:01:04\n実現損益: 25.5 USDT\n結果: Win';
-    await page.locator('#update-import-text').fill(summaryText);
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(summaryText);
     await page.locator('#update-import-analyse').click();
     await page.waitForFunction(() => updateImportPending !== null);
     await page.locator('#update-import-confirm').click();
@@ -224,7 +224,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     // The newly activated worker must serve the saved-image manager and all its assets offline.
     const preManagement = await page.evaluate(async () => (await screenshotsForBackup(await dbSnapshot())).trades);
     await context.setOffline(true);
-    await page.evaluate(() => openTradeDetail(load().find(t => t.symbol === 'ETH').id));
+    await page.evaluate(() => openTradeDetail(load().find(t => t.symbol === 'ETH').id)); await page.locator('[data-detail-tab=images]').click();
     const manager = page.locator('[data-saved-shots]');
     await manager.locator('[data-saved-shot-add-category]').selectOption('Other');
     await manager.locator('[data-saved-shot-input]').setInputFiles({ name: 'post-update.png', mimeType: 'image/png', buffer: image });

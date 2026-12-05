@@ -259,3 +259,68 @@ body.detail-editing #day-summary, body.detail-editing #trade-list, body.detail-e
 #bulk-trade-dialog summary { cursor: pointer; }
 #bulk-trade-dialog img { object-fit: contain; }
 .bulk-trade-actions, .bulk-trade-link { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+.bulk-review-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+#bulk-trade-dialog .bulk-review-grid { display: grid; gap: .5rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#bulk-trade-dialog .bulk-review-grid[data-columns="1"] { grid-template-columns: minmax(0,1fr); }
+#bulk-trade-dialog .bulk-review-grid[data-columns="3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@media (max-width: 420px) {
+  #bulk-trade-dialog .bulk-review-grid[data-columns="3"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+#bulk-trade-dialog .bulk-image-thumb { width: 100%; padding: 0; background: var(--surface2); border: 0; }
+#bulk-trade-dialog .bulk-image-thumb:empty { display: none; }
+#bulk-trade-dialog .bulk-image-thumb img { display: block; width: 100%; height: 108px; object-fit: contain; }
+#bulk-trade-dialog .bulk-image-large, #bulk-trade-dialog canvas { max-width: 100%; height: auto; }
+
+.journal-actions, .journal-stats-title, body.journal-simple > .nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px;
+}
+.journal-stats-title { justify-content: space-between; }
+.journal-stats-title h2 { font-size: 1rem; }
+.journal-actions > * { flex: 1 1 85px; min-width: 0; }
+.journal-actions > .add-dropdown { flex: 1.35 1 110px; }
+.journal-actions > button, .bulk-review-controls button { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 0 8px; }
+body.journal-simple :is(#nav-reports,#view-reports) { display: revert !important; }
+body.journal-simple #view-reports[style*="none"] { display: none !important; }
+body.journal-simple .stats-bar .stat-primary { grid-column: 1 / -1; }
+.stat-primary strong { display: block; font-size: clamp(1.5rem,5vw,2.4rem); }
+.stat-primary small { display: block; color: var(--text-muted); margin-top: 4px; }
+.stat-card meter { display: block; width: 100%; }
+#journal-search > summary { margin: 0 12px; padding: 12px; cursor: pointer; }
+.journal-status { display: inline-block; color: var(--trade-status); border: 1px solid currentColor; border-radius: .5em; padding: .2em .45em; font-weight: 600; font-size: .8rem; }
+.status-open { --trade-status:#86b9fd; } .status-win { --trade-status:#78d9a2; } .status-loss { --trade-status:#ff9096; }
+.status-be,.status-pending { --trade-status:#b6c1d2; } .status-invalid { --trade-status:#ffb46d; }
+body.journal-simple #view-trades tr.journal-trade-row { border-inline-start: 3px solid var(--trade-status); }
+.journal-trade-name { display:flex; align-items:center; justify-content:space-between; gap:.35rem; flex-wrap:wrap; }
+.journal-trade-name button { color:var(--text); background:none; border:0; font-size:1.14rem; text-decoration:underline; }
+.journal-detail { border-top: 3px solid var(--trade-status); }
+.journal-detail-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; margin-block: 4px 12px; }
+.journal-detail-tabs button { min-width: 0; padding: 4px; color: var(--text); background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; }
+.journal-detail-tabs [aria-pressed="true"] { border-color: var(--accent); }
+.journal-detail [hidden] { display: none !important; }
+.journal-chart { margin: 12px 0; color: #86b9fd; }
+.journal-chart svg { display: block; width: min(100%,420px); }
+.journal-analysis-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.trade-event-card { border-inline-start: 3px solid var(--event-color,var(--border)); }
+.event-en { --event-color:#86b9fd; } .event-ad { --event-color:#82deee; } .event-tp { --event-color:#78d9a2; }
+.event-sl { --event-color:#ff9096; } .event-ex { --event-color:#f4cd70; }
+.journal-density { display: flex; justify-content: flex-end; padding-block: 6px; }
+body.journal-simple #view-trades[data-density="compact"] td:not(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(7)),
+body.journal-simple #view-trades[data-density="compact"] th:not(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(7)),
+body.journal-simple #view-trades[data-density="compact"] td:nth-child(3) > :not(.journal-trade-name),
+body.journal-simple #view-trades[data-density="compact"] .trade-pnl-pct { display:none; }
+#update-import-source summary, #crypto-fields summary { cursor: pointer; }
+#update-import-preview { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+#update-import .update-import-actions { position: sticky; bottom: 0; background: var(--surface); padding-bottom: max(8px,env(safe-area-inset-bottom)); z-index: 1; }
+#journal-candidate-dialog { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; margin: auto; max-height: 92dvh; width: min(620px,96vw); overflow: auto; overflow-wrap: anywhere; }
+#journal-candidate-dialog::backdrop { background: #0009; }
+[data-saved-shots] .screenshot-grid[data-columns="1"] { grid-template-columns: minmax(0,1fr); }
+[data-saved-shots] .screenshot-grid[data-columns="2"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+[data-saved-shots] .screenshot-grid[data-columns="3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@media (max-width:390px) { [data-saved-shots] .screenshot-grid[data-columns="3"] { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.journal-image-stage { overflow: hidden; touch-action: none; }
+.journal-image-stage img { user-select: none; }
+.journal-image-controls { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:8px; }
+.journal-stat-extra { grid-column:1/-1; padding: 6px 0; }
+.journal-stat-extra summary { cursor:pointer; }
+.journal-stat-extra > div { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }

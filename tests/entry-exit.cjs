@@ -24,7 +24,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
   }
   async function create(page, includeImage = false) {
     await page.locator('.header-add-btn').click(); await page.waitForSelector('#crypto-entry-price', { state: 'visible' });
-    await page.locator('#update-import-text').fill('更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-27 10:00\n銘柄: BTC\n方向: Short\nEntry: 80000\nSize: 0.01\nCVD: Entry時解析\nエントリー根拠: 元のEntry根拠\n振り返り: 元の振り返り');
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill('更新種別: New Entry\n手数料: 0\nエントリー日時: 2026-10-27 10:00\n銘柄: BTC\n方向: Short\nEntry: 80000\nSize: 0.01\nCVD: Entry時解析\nエントリー根拠: 元のEntry根拠\n振り返り: 元の振り返り');
     await page.locator('#update-import-analyse').click(); await page.locator('#crypto-entry-at').fill('2026-10-27T10:00');
     if (includeImage) { await page.setInputFiles('#screenshot-input', await image(page)); await page.waitForFunction(() => !screenshotsBusy && screenshotDraft.length === 1); }
     await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
@@ -109,7 +109,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       await edit(page, id);
       await page.locator('#crypto-reason').fill('保存してはいけないEntry変更');
       await page.locator('#crypto-review').fill('保存してはいけない旧振り返り変更');
-      await page.locator('#update-import-text').fill('上書きしてはいけない原文');
+      await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill('上書きしてはいけない原文');
       await page.evaluate(() => { screenshotDraft = []; renderScreenshotDraft(); });
       await page.locator('#exit-update-editor').evaluate(el => el.open = true); await page.locator('#exit-update-review').fill('Exitレビュー\n独立保存');
       await page.locator('#exit-update-reason').fill('利確条件'); await page.locator('#exit-update-memo').fill('更新メモ');
@@ -122,7 +122,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.deepEqual(exitUpdate, { review: 'Exitレビュー\n独立保存', reason: '利確条件', memo: '更新メモ' });
       assert.equal(screenshots[2].category, 'Exit'); assert.equal(screenshots[0].category, undefined); assert.equal(screenshots[1].category, 'Entry');
       assert.equal(await page.evaluate(() => load()[0].screenshots.every(i => i.blob instanceof Blob)), true);
-      await show(page); assert.ok((await page.locator('.exit-update-panel').innerText()).includes('Exitレビュー'));
+      await show(page); await page.locator('[data-detail-tab=analysis]').click(); await page.locator('[data-detail-panel=analysis] > details').nth(1).locator(':scope > summary').click(); assert.ok((await page.locator('.exit-update-panel').innerText()).includes('Exitレビュー'));
       assert.ok((await page.locator('.crypto-trade-details').innerText()).includes('元のEntry根拠'));
       await page.evaluate(() => closeModal());
       const dl = page.waitForEvent('download'); await page.evaluate(() => backupData()); const backup = await fs.readFile(await (await dl).path());
@@ -156,6 +156,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
         await dbPut('trades', t); await _initStorageCore();
       });
       const before = (await snapshot(page)).trades[0]; await show(page);
+      await page.locator('[data-detail-tab=images]').click();
       assert.equal(await page.locator('.trade-screenshots .screenshot-open').count(), 5);
       for (const category of ['Entry', 'Update', 'Exit', 'Other']) assert.ok((await page.locator('.trade-screenshots').innerText()).includes(category));
       await page.locator('.trade-screenshots .screenshot-open').last().click();

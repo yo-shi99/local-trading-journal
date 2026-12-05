@@ -16,6 +16,7 @@ function invalidateUpdateImport(message = '') {
   updateImportPending = null;
   document.getElementById('update-import-confirm').disabled = true;
   document.getElementById('update-import-preview').textContent = '';
+  document.getElementById('update-import-duplicates').replaceChildren();
   document.getElementById('update-import-status').textContent = message;
 }
 function resetUpdateImport(trade) {
@@ -26,6 +27,7 @@ function resetUpdateImport(trade) {
   updateImportEntryAppliedText = null;
   document.getElementById('update-import').hidden = false;
   document.getElementById('update-import-text').value = '';
+  document.getElementById('update-import-source').open = true;
   document.getElementById('update-import-input').value = '';
   document.getElementById('update-import-images').innerHTML = '';
   syncUpdateImportCategory();
@@ -34,7 +36,8 @@ function resetUpdateImport(trade) {
 }
 function syncUpdateImportCategory(analysisFailed = false) {
   const text = document.getElementById('update-import-text').value;
-  const { kind, type, explicit, reason } = classifyChatgptText(text);
+  const { kind, type, explicit, reason } = isExitReviewImport(text)
+    ? { kind: 'update', type: 'Exit Review', explicit: true } : classifyChatgptText(text);
   const fallback = updateImportTargetId ? 'Update' : 'Entry';
   let category = fallback, status;
   if (!text.trim()) status = 'テキスト未入力';
@@ -65,6 +68,10 @@ function newEntryImportProof() {
   return JSON.stringify({ cryptoJournal: readCryptoJournalDraft(null), symbol: selectedCryptoChoice('crypto-asset'), otherSymbol: document.getElementById('crypto-symbol-other').value,
     screenshots: screenshotDraft.map(({ blob, dataUrl, ...metadata }) => metadata), tags: getCheckedTagIds(), mistakes: getCheckedMistakeIds(), rules: getCheckedRuleIds() });
 }
+function isExitReviewImport(text) {
+  return /^更新種別: Exit Review(?:\r?\n|$)/.test(text.trimStart());
+}
+
 function previewNewEntryImport(text) {
   const parsed = parseAnalysisText(text, { registration: true });
   if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
@@ -82,16 +89,18 @@ function previewNewEntryImport(text) {
   return { kind: 'new', text, proof: newEntryImportProof(), c, parsed };
 }
 function renderImportPreview(preview) {
-  const fmt = value => value === null || value === undefined ? '未取得' : String(value);
+  const fmt = value => value === null || value === undefined ? '未取得' : typeof value === 'number' ? formatJournalDisplayNumber(value) : String(value);
   const lines = [];
   if (preview.kind === 'new') {
     const c = preview.c;
     lines.push('更新種別: New Entry', `銘柄: ${selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset')}`,
-      `方向: ${c.direction}`, `Entry日時: ${c.entryAt}`, `Entry価格: ${c.entryPrice}`, `数量: ${c.positionSize}`, `SL: ${fmt(c.stopLossPrice)}`, `TP: ${fmt(c.takeProfitPrice)}`, `手数料: ${fmt(c.entryFee)}`,
+      `方向: ${c.direction}`, `Entry日時: ${c.entryAt}`, `Entry価格: ${fmt(c.entryPrice)}`, `数量: ${fmt(c.positionSize)}`, `SL: ${fmt(c.stopLossPrice)}`, `TP: ${fmt(c.takeProfitPrice)}`, `手数料: ${fmt(c.entryFee)}`,
       `戦略: ${c.strategy === 'その他' ? c.strategyOther : c.strategy}`, `Entry理由: ${c.entryReason}`, `Entry時メモ: ${c.review}`,
       ...ENTRY_ANALYSIS_FIELDS.map(([key,label]) => `${label}: ${c.entryAnalysis?.[key] || ''}`), ...CRYPTO_FLOW_FIELDS.map(([key,label]) => `${label}: ${c.orderFlow[key]}`));
     if (preview.parsed.unknown.length) lines.push('未認識項目（原文に保持）: '+preview.parsed.unknown.join('、'));
     if (preview.parsed.warnings.length) lines.push('注意: '+preview.parsed.warnings.join('、'));
+  } else if (preview.kind === 'review') {
+    lines.push('更新種別: Exit Review', ...Object.entries(preview.exitUpdate).filter(([, value]) => typeof value === 'string').map(([key,value]) => key + ': ' + value));
   } else {
     const e = preview.summary ? { type: 'Final Summary', ...preview.summary } : preview.event;
     lines.push(`更新種別: ${fmt(e.type)}`, `日時: ${fmt(e.datetime)}`, `価格: ${fmt(e.price)} ${preview.units.price || ''}`,
@@ -108,13 +117,16 @@ function renderImportPreview(preview) {
       else lines.push(`${labels[key]}: ${value}`);
     }
     if (preview.after) lines.push('\n反映後:', `残数量 ${fmt(preview.before.remainingQuantity)} → ${fmt(preview.after.remainingQuantity)}`,
-      `累計実現損益 ${fmt(preview.before.realizedPnl)} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl, formatFinancialNumber)}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl, formatFinancialNumber)} / Fees ${fmt(preview.after.totalFees)} / Net ${fmt(preview.after.netRealizedPnl)}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${fmt(preview.after.averageEntryPrice)}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
+      `累計実現損益 ${fmt(preview.before.realizedPnl)} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl, formatFinancialNumber)}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl, formatFinancialNumber)} / Fees ${fmt(preview.after.totalFees)} / Net ${fmt(preview.after.netRealizedPnl)}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${fmt(preview.before.averageEntryPrice)} → ${fmt(preview.after.averageEntryPrice)}`, `累積Gross ${fmt(preview.before.grossRealizedPnl)} → ${fmt(preview.after.grossRealizedPnl)}`, `累積Fees ${fmt(preview.before.totalFees)} → ${fmt(preview.after.totalFees)}`, `累積Net ${fmt(preview.before.netRealizedPnl)} → ${fmt(preview.after.netRealizedPnl)}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
     if (preview.unknown.length) lines.push('\n未認識項目（原文に保持）:', ...preview.unknown.map(item => `${item.label}: ${item.value}`));
     if (preview.warnings.length) lines.push('\n注意:', ...preview.warnings);
   }
+  if (preview.imageInfo?.warnings.length) lines.push(...preview.imageInfo.warnings);
+  if (preview.duplicates?.length) lines.push('重複候補（保存時に確認）:', ...preview.duplicates.map(entryDuplicateDescription));
   lines.push(`追加画像: ${updateImportImages.length}枚`,
     ...updateImportImages.map(image => `${image.name}: ${image.category}${image.categoryManual ? '（手動）' : ''}`));
   document.getElementById('update-import-preview').textContent = lines.join('\n');
+  document.getElementById('update-import-duplicates').innerHTML = (preview.duplicates ?? []).map(trade => candidateLinkHtml(trade.id, '既存Tradeを確認: ' + entryDuplicateDescription(trade))).join('');
 }
 async function analyseUpdateImport() {
   if (editingId !== updateImportTargetId || updateImportSaving || updateImportImagesBusy) return;
@@ -123,25 +135,40 @@ async function analyseUpdateImport() {
   try {
     if (!text.trim()) throw new Error('ChatGPT取引テキストを貼り付けてください。');
     let preview;
-    if (!id) preview = previewNewEntryImport(text);
+    const imageInfo = parseBulkImageMetadata(text);
+    if (!id) {
+      preview = previewNewEntryImport(text);
+      const symbol = selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset');
+      const candidate = { symbol, cryptoJournal: preview.c };
+      const key = bulkTradeEntryKey(candidate);
+      preview.duplicates = (await dbGetAll('trades')).filter(trade => bulkTradeEntryKey(trade) === key);
+      if (generation !== updateImportGeneration || text !== document.getElementById('update-import-text').value) return;
+    }
     else {
       const trade = await dbGet('trades', id);
       if (generation !== updateImportGeneration || text !== document.getElementById('update-import-text').value) return;
       if (!trade) throw new Error('対象取引が見つかりません。');
-      preview = { ...previewUpdateImport(trade, text), kind: 'update', text };
+      if (isExitReviewImport(imageInfo.body)) {
+        const block = parseBulkTradeEvent({ lines: imageInfo.body.trimStart().split(/\r?\n/).filter(Boolean) });
+        preview = { kind: 'review', exitUpdate: block.exitUpdate, text, tradeId: id, revision: updateImportRevision(trade) };
+      } else preview = { ...previewUpdateImport(trade, text), kind: 'update', text };
       renderUpdateImportTarget(trade);
     }
+    preview.imageInfo = imageInfo;
     syncUpdateImportCategory(Boolean(preview.errors?.length));
     renderUpdateImportImages();
     renderImportPreview(preview);
+    if (preview.errors?.length) document.getElementById('update-import-source').open = true;
     if (preview.errors?.length) document.getElementById('update-import-status').textContent = preview.errors.join('\n');
     else {
       updateImportPending = preview;
+      document.getElementById('update-import-source').open = false;
       document.getElementById('update-import-confirm').disabled = false;
       document.getElementById('update-import-status').textContent = '対象・内容を確認して「保存」で確定してください。まだ保存していません。';
     }
   } catch (error) {
     if (generation === updateImportGeneration) {
+      document.getElementById('update-import-source').open = true;
       syncUpdateImportCategory(true);
       renderUpdateImportImages();
       invalidateUpdateImport(error.message);
@@ -155,13 +182,17 @@ async function confirmUpdateImport() {
   updateImportSaving = true;
   document.getElementById('update-import-confirm').disabled = true;
   try {
-    const images = updateImportImages.map(({ categoryManual, ...image }) => image);
+    const images = updateImportImages.map(({ categoryManual, ...image }) => {
+      const cursorMetadata = pending.imageInfo?.metadata.get(image.name);
+      return cursorMetadata ? { ...image, cursorMetadata } : image;
+    });
     if (pending.kind === 'new') {
       if (pending.proof !== newEntryImportProof()) throw new Error('手動編集の内容が変わりました。再解析してプレビューを確認してください。');
       const saved = await saveCryptoJournalTrade({ unified: true, importImages: images });
       if (!saved && generation === updateImportGeneration) invalidateUpdateImport('保存できませんでした。入力は保持しています。内容を確認して再解析してください。');
     } else {
-      await commitUpdateImport({ tradeId: pending.tradeId, rawText: pending.text, expectedRevision: pending.revision, images });
+      if (pending.kind === 'review') await saveTradeExitUpdate(pending.tradeId, pending.exitUpdate, images, pending.revision);
+      else await commitUpdateImport({ tradeId: pending.tradeId, rawText: pending.text, expectedRevision: pending.revision, images });
       if (generation === updateImportGeneration && editingId === pending.tradeId) {
         hideForm(); clearForm(); refreshCurrentModal(); renderStats(); renderCalendar();
         if (state.view === 'trades') renderTrades();

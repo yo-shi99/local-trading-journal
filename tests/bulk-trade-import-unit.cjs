@@ -16,8 +16,8 @@ for (const script of ['storage', 'calc', 'crypto-journal', 'trade-events', 'trad
 vm.runInContext(`
 let passed = 0;
 function test(name, run) { run(); passed++; console.log('PASS', name); }
-test('all ten guide samples parse against the shared contract', () => {
-  assert.equal(samples.length, 10);
+test('all eleven guide samples parse against the shared contract', () => {
+  assert.equal(samples.length, 11);
   assert.equal(contractSample, samples[6]);
   for (const sample of samples) assert.deepEqual(Array.from(previewBulkTradeImport(sample).errors), []);
 });

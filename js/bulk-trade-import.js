@@ -224,7 +224,7 @@ function bulkTradeDuplicateCandidates(drafts, existing) {
     .map(e => [e.type, validTradeEventDateTime(e.datetime) ? tradeEventTimeKey(e.datetime) : null, e.price, e.quantity, e.fee, e.realizedPnl]));
   const match = (draft, trade, label) => {
     if (!matches.has(draft.key)) matches.set(draft.key, []);
-    matches.get(draft.key).push({ id: trade.id, label, exact: signature(draft.trade) === signature(trade) });
+    matches.get(draft.key).push({ id: trade.id, label, exact: signature(draft.trade) === signature(trade), revision: signature(trade) });
   };
   for (const trade of existing) for (const draft of keys.get(bulkTradeEntryKey(trade)) ?? []) {
     match(draft, trade, entryDuplicateDescription(trade));
@@ -330,7 +330,7 @@ async function saveBulkTradeImport({ drafts, trades, text, duplicates }) {
         }
         const current = bulkTradeDuplicateCandidates(drafts, existing);
         for (const [key, matches] of current) {
-          if (matches.some(match => !duplicates.get(key)?.some(old => old.id === match.id && old.exact === match.exact))) {
+          if (matches.some(match => !duplicates.get(key)?.some(old => old.id === match.id && old.exact === match.exact && old.revision === match.revision))) {
             throw new Error('プレビュー後に重複候補が変わりました。再解析してください。');
           }
         }

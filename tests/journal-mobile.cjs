@@ -85,7 +85,7 @@ const baseline = process.env.BASELINE === '1';
           for (const sel of ['.header-add-btn', '.util-dropdown-toggle', '#nav-cal', '#nav-trades']) {
             const rect = await page.locator(sel).boundingBox(); assert.ok(rect.height >= 44 && rect.width >= 44, sel);
           }
-          await page.locator('#gf-dr-btn').click(); await noOverflow(page);
+          await page.locator('#journal-search > summary').click(); await page.locator('#gf-dr-btn').click(); await noOverflow(page);
           const bounds = await page.locator('#gf-dr-popover').boundingBox();
           assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, JSON.stringify(bounds));
           await page.locator('#gf-dr-popover .gf-dr-preset-btn').first().click();
@@ -113,12 +113,15 @@ const baseline = process.env.BASELINE === '1';
           await dbPut('llmTradePlans', { id: 'llm-old', cardData: { symbol: 'OLD' } });
         });
         const before = await page.evaluate(() => dbSnapshot());
-        for (const name of ['plan', 'reports', 'banking', 'signal-intel', 'bulk', 'llm', 'unknown']) {
+        for (const name of ['plan', 'banking', 'signal-intel', 'bulk', 'llm', 'unknown']) {
           await page.evaluate(name => { switchView(name); openBulkTradesView(); }, name);
           assert.equal(await page.evaluate(() => state.view), 'calendar');
           for (const sel of ['#view-plan', '#view-reports', '#view-banking', '#view-signal-intel', '#view-bulk', '#add-dropdown-menu'])
             assert.equal(await page.locator(sel).isVisible(), false, sel);
         }
+        await page.locator('#nav-reports').click();
+        assert.equal(await page.evaluate(() => state.view), 'reports');
+        await page.locator('#nav-cal').click();
         for (const hash of ['#banking', '#signal-intel', '#plan', '#bulk', '#reports']) {
           await page.goto(base + '/?view=banking' + hash); await page.waitForSelector('.day-cell');
           assert.equal(await page.evaluate(() => state.view), 'calendar');

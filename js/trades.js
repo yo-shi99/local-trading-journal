@@ -78,7 +78,15 @@ function legsSummary(t) {
   return parts.join(' ');
 }
 
+function setJournalDensity(value) {
+  const density = value === 'compact' ? 'compact' : 'standard';
+  document.getElementById('view-trades').dataset.density = density;
+  document.getElementById('journal-density').value = density;
+  try { localStorage.setItem('ltj-journal-density', density); } catch { /* Preference is optional. */ }
+}
+
 function renderTrades() {
+  try { setJournalDensity(localStorage.getItem('ltj-journal-density')); } catch { setJournalDensity('standard'); }
   let trades = applyGlobalFilter(load());
 
   trades.sort((a, b) => {
@@ -156,10 +164,11 @@ function renderTrades() {
       ? `<div class="trade-strategy-badge" style="display:inline-flex;margin-top:3px;font-size:10px" title="Part of strategy: ${escHtml(strat.strategyType)}${strat.label ? ' — ' + escHtml(strat.label) : ''}">&#128279; ${escHtml(strat.strategyType)}</div>`
       : '';
 
-    return `<tr>
+    const status = journalTradeStatus(resolved);
+    return `<tr class="journal-trade-row status-${status.key}">
       <td class="col-rownum-cell">${pageOffset + i + 1}</td>
       <td>${dateStr}</td>
-      <td><div><strong>${escHtml(t.symbol)}</strong></div>${stratPill}${cryptoTradeSummary(t)}${!isCryptoTrade(t) && resolved ? resolvedTradeSummaryHtml(t) : ''}</td>
+      <td><div class="journal-trade-name"><button type="button" data-journal-trade="${escHtml(t.id)}"><strong>${escHtml(t.symbol)}</strong></button>${journalStatusHtml(resolved)}</div>${stratPill}${cryptoTradeSummary(t)}${!isCryptoTrade(t) && resolved ? resolvedTradeSummaryHtml(t) : ''}</td>
       <td>${sideLabel}</td>
       <td>${typeLbl}</td>
       <td>${legsSummary(t)}</td>
@@ -167,7 +176,7 @@ function renderTrades() {
       <td>${mistakePills ? `<div class="trade-pills-wrap">${mistakePills}</div>` : '<span class="trade-pills-empty">—</span>'}</td>
       <td>${rulePills   ? `<div class="trade-pills-wrap">${rulePills}</div>`   : '<span class="trade-pills-empty">—</span>'}</td>
       <td>${tagPills    ? `<div class="trade-pills-wrap">${tagPills}</div>`    : '<span class="trade-pills-empty">—</span>'}</td>
-      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)">${t.notes || '—'}</td>
+      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)">${t.notes ? escHtml(t.notes) : '—'}</td>
       <td>
         <div style="display:flex;gap:5px">
           <button class="icon-btn" onclick="editFromTable('${t.id}')" title="Edit">&#9998;</button>
@@ -176,6 +185,9 @@ function renderTrades() {
       </td>
     </tr>`;
   }).join('');
+  tbody.querySelectorAll('[data-journal-trade]').forEach(button => {
+    button.onclick = () => openTradeDetail(button.dataset.journalTrade);
+  });
   // Labels for the same table when presented as stacked cards on a phone.
   const labels = ['番号', '日付', '銘柄', '方向', '種類', '売買回数', '損益', 'ミス', 'ルール', 'タグ', 'メモ', '操作'];
   tbody.querySelectorAll('tr').forEach(row => {

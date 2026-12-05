@@ -4,7 +4,7 @@ const entry=(datetime='2026-11-11 00:38:58',qty='.045',fee='0')=>`更新種別: 
 const update=(type='Partial TP',pnl='5.6373',fee='0.757153',qty='.023',datetime='2026-11-11 00:40:39')=>`更新種別: ${type}\n決済日時: ${datetime}\n決済価格: ${type==='Final Exit'?'73190.6':'73154.9'}\n決済数量: ${qty} BTC\n実現損益: ${pnl} USDT${fee===undefined?'':'\n手数料: '+fee+' USDT'}\n理由: 一部利確\n未知項目: raw保持`;
 (async()=>{let passed=0;const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
 async function test(name,fn,width=412){const context=await browser.newContext({viewport:{width,height:915},isMobile:true,hasTouch:true,timezoneId:'Asia/Tokyo'});const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());try{await p.goto(base);await p.waitForSelector('.day-cell');await fn(p);assert.deepEqual(errors,[]);passed++;console.log('PASS',name);}finally{await context.close();}}
-async function analyse(p,raw){await p.locator('#update-import-text').fill(raw);await p.locator('#update-import-analyse').click();await p.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');}
+async function analyse(p,raw){await p.locator('#update-import-source').waitFor(); if (await p.locator('#update-import-source').getAttribute('open') === null) await p.locator('#update-import-source > summary').click(); await p.locator('#update-import-text').fill(raw);await p.locator('#update-import-analyse').click();await p.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');}
 async function confirm(p){assert.equal(await p.locator('#update-import-confirm').isEnabled(),true,await p.locator('#update-import-status').innerText());await p.locator('#update-import-confirm').click();await p.waitForFunction(()=>!hasTradeEditorNavigation()&&!tradeEditorHistoryClosing&&!updateImportSaving&&activeTradeDetailId);}
 async function create(p,raw=entry()){await p.locator('.header-add-btn').click();await analyse(p,raw);await confirm(p);return p.evaluate(()=>load()[0].id);}
 async function append(p,raw){await p.evaluate(()=>editTradeEntry('append'));await analyse(p,raw);await confirm(p);}
@@ -113,6 +113,7 @@ await test('new amounts required with one error list and no writes, legacy incom
    await appendTradeEvent(t.id,{type:'Final Exit',datetime:'2026-11-13T00:00',price:73402,quantity:.025});
    renderTradeDetail();
  });
+ await p.locator('[data-detail-tab=events]').click();
  const detail=await p.locator('#trade-detail-overlay').innerText();
  assert.match(detail,/判定保留/);assert.match(detail,/登録済み分/);assert.match(detail,/未確定/);
  await p.evaluate(()=>openEventEditor(load()[0].events[1].id));
@@ -137,6 +138,7 @@ await test('legacy partial -> explicit zero switches every financial surface ato
  async function surfaces(complete){
   const s=await p.evaluate(()=>getResolvedTradeState(load()[0]));assert.equal(s.feeCoverage,complete?'complete':'partial');assert.equal(s.accountingBasis,complete?'net':'gross');near(s.realizedPnl,complete?-.2:.3);assert.equal(s.result,complete?'Loss':'Win');
   if(complete)near(s.netRealizedPnl,-.2);else assert.equal(s.netRealizedPnl,null);
+  await p.locator('[data-detail-tab=events]').click();
   const text=await p.locator('#trade-detail-overlay').innerText();assert.ok(text.includes(complete?'全約定登録済':'一部未登録・Net未確定'));
   const t=await p.evaluate(()=>load()[0]);assert.equal(Object.hasOwn(t.events[1],'fee'),complete);if(complete)assert.equal(t.events[1].fee,0);
   assert.deepEqual(t.events.map(e=>e.id),original.ids);assert.deepEqual(t.events.map(e=>e.realizedPnl),original.pnl);assert.deepEqual(t.cryptoJournal,original.entry);

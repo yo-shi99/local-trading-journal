@@ -46,7 +46,7 @@ TPO / Market Profile: Poor Lowあり
     } finally { await context.close(); }
   }
   async function apply(page, text) {
-    await page.locator('#update-import-text').fill(text);
+    await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await page.locator('#update-import-text').fill(text);
     await page.locator('#update-import-analyse').click();
   }
   async function save(page) {
@@ -121,7 +121,7 @@ TPO / Market Profile: Poor Lowあり
       assert.equal(await page.locator('#crypto-sl').inputValue(), '');
       await save(page);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), text);
-      await page.evaluate(() => openTradeDetail(load()[0].id));
+      await page.evaluate(() => openTradeDetail(load()[0].id)); await page.locator('[data-detail-tab=analysis]').click();
       const details = page.locator('.crypto-trade-details details').filter({ has: page.locator('summary', { hasText: '原文' }) });
       await details.locator('summary').click();
       assert.ok((await details.innerText()).includes('<img src=x onerror=alert(1)>'));
@@ -188,7 +188,7 @@ TPO / Market Profile: Poor Lowあり
         await page.setViewportSize({ width, height: 844 }); await apply(page, full);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         const button = await page.locator('#update-import-analyse').boundingBox(); assert.ok(button.height >= 48);
-        const textarea = await page.locator('#update-import-text').boundingBox(); assert.ok(textarea.height >= 210);
+        await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); const textarea = await page.locator('#update-import-text').boundingBox(); assert.ok(textarea.height >= 210);
       });
     }
     console.log(`${passed} tests passed`);

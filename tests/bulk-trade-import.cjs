@@ -263,28 +263,29 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       assert.deepEqual(value.images, [0, 1]);
     });
 
-    await test('ten trades, fifty fills and twenty compressed images', async page => {
+    await test('ten trades, fifty fills and fifty compressed images', async page => {
+      page.setDefaultTimeout(60000);
       const one = samples[1].split('\n').slice(1).join('\n');
       const text = ['Bulk Trade Import: 1', ...Array.from({ length: 10 }, (_, index) =>
         one.replace('Trade: 1', 'Trade: ' + index)
           .replace('手数料: 0\nEnd Event', '手数料: 0\n画像ファイル名: ' +
-            JSON.stringify([index + '-a.png', index + '-b.png']) + '\nEnd Event'))].join('\n');
+            JSON.stringify(['a','b','c','d','e'].map(suffix => index + '-' + suffix + '.png')) + '\nEnd Event'))].join('\n');
       const original = await file(page, 'sample.png');
-      const images = Array.from({ length: 10 }, (_, index) => ['a', 'b'].map(suffix =>
+      const images = Array.from({ length: 10 }, (_, index) => ['a','b','c','d','e'].map(suffix =>
         ({ ...original, name: index + '-' + suffix + '.png' }))).flat();
       const started = performance.now();
       await page.locator('#bulk-trade-files').setInputFiles(images.reverse());
-      await page.waitForFunction(() => !bulkTradeBusy && document.querySelectorAll('[data-file]').length === 20);
+      await page.waitForFunction(() => !bulkTradeBusy && document.querySelectorAll('[data-file]').length === 50);
       await analyse(page, text);
-      assert.match(await page.locator('#bulk-trade-preview').innerText(), /紐付け済み 20枚/);
+      assert.match(await page.locator('#bulk-trade-preview').innerText(), /紐付け済み 50枚/);
       await page.locator('#bulk-trade-save').click();
       await waitStatus(page, '10件のTradeを登録しました');
       const counts = await page.evaluate(async () => {
         const trades = await dbGetAll('trades');
         return trades.reduce(([fills, images], trade) => [fills + 1 + trade.events.length, images + trade.screenshots.length], [0, 0]);
       });
-      assert.deepEqual(counts, [50, 20]);
-      console.log('10 trades / 50 fills / 20 synthetic 6px photos wall ms:', Math.round(performance.now() - started));
+      assert.deepEqual(counts, [50, 50]);
+      console.log('10 trades / 50 fills / 50 synthetic 6px photos wall ms:', Math.round(performance.now() - started));
     });
 
     await test('offline startup and import, without an image', async (page, context) => {

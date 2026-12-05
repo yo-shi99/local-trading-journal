@@ -142,8 +142,10 @@ function initCryptoFields() {
     ${cryptoInput('crypto-entry-at', 'エントリー日時', 'datetime-local')}
     ${cryptoInput('crypto-exit-at', '決済日時（Exit datetime・未決済は空欄）', 'datetime-local')}
     ${cryptoInput('crypto-entry-price', 'エントリー価格', 'number', 'min="0"')}
+    <details><summary>取引計画</summary>
     ${cryptoInput('crypto-sl', '損切り価格（SL・任意）', 'number', 'min="0"')}
     ${cryptoInput('crypto-tp', '利確価格（TP・任意）', 'number', 'min="0"')}
+    </details>
     ${cryptoInput('crypto-size', 'ポジションサイズ（銘柄の数量）', 'number', 'min="0"')}
     ${cryptoInput('crypto-entry-fee', '初回Entry手数料', 'text', 'inputmode="decimal"')}
     <p class="crypto-hint">価格と損益は同じ決済通貨で入力してください（例：USDT）。レバレッジ・契約枚数の換算は行いません。</p>
@@ -155,7 +157,7 @@ function initCryptoFields() {
     ${cryptoInput('crypto-strategy-other', 'その他の戦略', 'text')}
     ${cryptoText('crypto-reason', 'エントリー根拠')}
     ${cryptoText('crypto-review', '振り返り（従来欄・Entry時メモ）')}
-    <details class="crypto-details"><summary>Entry分析（任意）</summary>
+    <details class="crypto-details"><summary>Entry分析・オーダーフロー（任意）</summary>
       <p class="crypto-hint">数値・文章のどちらでも記録できます。</p>
       ${ENTRY_ANALYSIS_FIELDS.map(([key, label]) => cryptoText('crypto-analysis-' + key, label)).join('')}
       ${CRYPTO_FLOW_FIELDS.map(([key, label]) => cryptoText('crypto-flow-' + key, label)).join('')}
