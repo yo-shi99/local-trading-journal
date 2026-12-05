@@ -103,6 +103,33 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
       await page.locator('#update-import-confirm').click();
       await page.waitForFunction(() => load().length === 2);
     });
+    await test('individual Exit Review retains fills and accepts filename-based cursor metadata', 390, async page => {
+      await page.evaluate(async text => {
+        const { drafts } = previewBulkTradeImport(text);
+        await saveBulkTradeImport({ drafts, trades: drafts.map(item=>item.trade), text, duplicates:new Map() });
+        openTradeDetail(load()[0].id);
+        editTradeEntry('append');
+      }, sample);
+      const buf = await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 16;
+        canvas.getContext('2d').fillRect(0,0,16,16);return canvas.toDataURL().split(',')[1];
+      });
+      await page.setInputFiles('#update-import-input',{ name:'review.png',mimeType:'image/png',buffer:Buffer.from(buf,'base64') });
+      await page.waitForFunction(() => !updateImportImagesBusy && updateImportImages.length === 1);
+      await page.locator('#update-import-text').fill('更新種別: Exit Review\n振り返り: 条件を確認した\n画像情報: {"name":"review.png","kind":"execution"}');
+      await page.locator('#update-import-analyse').click();
+      await page.waitForFunction(() => updateImportPending?.kind === 'review');
+      await page.locator('#update-import-confirm').click();
+      await page.waitForFunction(() => load()[0].exitUpdate?.review === '条件を確認した');
+      const snapshot = await page.evaluate(async() => {
+        const snapshot = await screenshotsForBackup(await dbSnapshot());
+        return screenshotStoresAsBlobs(JSON.parse(JSON.stringify(snapshot))).trades[0];
+      });
+      assert.equal(snapshot.events?.length ?? 0,0);
+      assert.equal(snapshot.screenshots[0].category,'Exit');
+      assert.equal(snapshot.screenshots[0].cursorMetadata.kind,'execution');
+      assert.match(snapshot.exitUpdate.rawText,/Exit Review/);
+    });
     console.log(passed + ' tests passed');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
