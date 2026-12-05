@@ -324,3 +324,4 @@ body.journal-simple #view-trades[data-density="compact"] .trade-pnl-pct { displa
 .journal-stat-extra { grid-column:1/-1; padding: 6px 0; }
 .journal-stat-extra summary { cursor:pointer; }
 .journal-stat-extra > div { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
+#screenshot-crop-canvas { max-width:100%; height:auto; }

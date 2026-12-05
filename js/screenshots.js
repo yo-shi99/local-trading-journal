@@ -307,6 +307,22 @@ async function addScreenshotFiles(files) {
     }
   }
 }
+async function drawJournalCursorCrop(source, crop, canvas) {
+  if (!Array.isArray(crop) || crop.length !== 4 ||
+      !crop.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) throw new Error('画像座標が無効です。');
+  const [x,y,w,h] = crop;
+  if (!w || !h || x+w > 1 || y+h > 1) throw new Error('画像範囲が無効です。');
+  const bitmap = await createImageBitmap(source);
+  try {
+    const ratio = Math.min(2, 640 / Math.max(w * bitmap.width, h * bitmap.height));
+    canvas.width = Math.max(1, Math.round(w * bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(h * bitmap.height * ratio));
+    canvas.getContext('2d').drawImage(bitmap, x*bitmap.width, y*bitmap.height, w*bitmap.width, h*bitmap.height,
+      0, 0, canvas.width, canvas.height);
+    canvas.hidden = false;
+  } finally { bitmap.close(); }
+}
+
 function bindJournalImageViewport(image, reset, move) {
   const stage = image.parentElement;
   const pointers = new Map();
@@ -446,8 +462,17 @@ function initScreenshotUI() {
       const image = shown[index];
       reset();
       preview.src = screenshotSource(image); preview.alt = image.name;
+      const metadata = image.cursorMetadata;
       document.getElementById('screenshot-viewer-caption').textContent =
-        `${image.name}・${image.width}×${image.height}・${screenshotBytes(image.size)} · ${index + 1}/${shown.length}`;
+        `${image.name}・${image.width}×${image.height}・${screenshotBytes(image.size)} · ${index + 1}/${shown.length}` +
+        (metadata?.raw ? ' · 画像内カーソル ' + metadata.raw : '');
+      const crop = document.getElementById('screenshot-crop-button'), canvas = document.getElementById('screenshot-crop-canvas');
+      canvas.hidden = true;
+      crop.hidden = !metadata?.crop;
+      crop.onclick = async () => {
+        try { await drawJournalCursorCrop(screenshotBlob(image), metadata.crop, canvas); }
+        catch { document.getElementById('screenshot-viewer-caption').textContent += ' · 部分拡大できませんでした'; }
+      };
     };
     const move = increment => { index = Math.max(0, Math.min(shown.length - 1, index + increment)); render(); };
     document.getElementById('screenshot-prev').onclick = () => move(-1);

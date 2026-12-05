@@ -1017,7 +1017,8 @@
   <button type="button" id="screenshot-viewer-close" aria-label="画像の拡大表示を閉じる">閉じる</button>
   <p id="screenshot-viewer-caption"></p>
   <div class="journal-image-stage"><img id="screenshot-full" draggable="false" alt=""></div>
-  <div class="journal-image-controls"><button type="button" id="screenshot-prev">前へ</button>
+  <canvas id="screenshot-crop-canvas" hidden></canvas>
+  <div class="journal-image-controls"><button type="button" id="screenshot-crop-button" hidden>カーソル部分</button><button type="button" id="screenshot-prev">前へ</button>
     <button type="button" id="screenshot-reset-zoom">拡大をリセット</button><button type="button" id="screenshot-next">次へ</button></div>
 </dialog>
 <dialog id="journal-candidate-dialog" aria-labelledby="journal-candidate-title">

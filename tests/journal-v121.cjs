@@ -50,12 +50,13 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
       await page.locator('[data-review-offset]').fill('+09:00');
       await page.locator('[data-review-offset]').press('Tab');
       assert.match(await page.locator('[data-review-attention]').textContent(),/0枚/);
-      await page.locator('[data-review-attention]').scrollIntoViewIfNeeded();
+      await page.locator('[data-file]').first().scrollIntoViewIfNeeded();
       await capture('03-gallery');
       await page.locator('[data-bulk-image]').first().click();
       assert.ok(await page.locator('.bulk-image-large').isVisible());
       await page.locator('[data-cursor-crop]').click();
       await page.waitForSelector('#bulk-trade-preview canvas');
+      await page.locator('#bulk-trade-preview canvas').scrollIntoViewIfNeeded();
       await capture('04-cursor');
       await page.locator('[data-mark-reviewed]').click();
       await page.locator('[data-review-mode=trades]').click();
@@ -68,8 +69,10 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
       assert.equal(await page.evaluate(() => load()[0].screenshots[0].cursorMetadata.raw),'12/05 09:15');
       await page.locator('#bulk-trade-close').click();
       await page.locator('#nav-trades').click();
+      await page.locator('.journal-trade-row').first().scrollIntoViewIfNeeded();
       await capture('06-standard');
       await page.locator('#journal-density').selectOption('compact');
+      await page.locator('.journal-trade-row').first().scrollIntoViewIfNeeded();
       await capture('07-compact');
       await page.reload(); await page.locator('#nav-trades').click();
       assert.equal(await page.locator('#journal-density').inputValue(),'compact');

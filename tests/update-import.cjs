@@ -51,6 +51,7 @@ ROE: -3.96%
     await page.locator('#update-import-confirm').click();
     await page.waitForFunction(count => load()[0].events?.length === count && document.getElementById('trade-form').style.display === 'none', count);
     await page.evaluate(() => openTradeDetail(load()[0].id));
+    await page.locator('[data-detail-tab=events]').click();
   }
   async function snapshot(page) { return page.evaluate(async () => screenshotsForBackup(await dbSnapshot())); }
   async function commit(page, id, raw, images = []) {

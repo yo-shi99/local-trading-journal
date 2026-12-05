@@ -178,5 +178,10 @@ test('bulk parser reports source line and noncanonical whitespace', () => {
   const result = previewBulkTradeImport(samples[6].replace('ポジションサイズ: 2','　継続行'));
   assert.ok(result.errors[0].includes('U+3000'));
 });
+test('journal display suppresses floating-point noise while retaining rebates', () => {
+  assert.equal(formatJournalDisplayNumber(37.243700000000004), '37.2437');
+  assert.equal(formatJournalDisplayNumber(65066.66666666667), '65066.666667');
+  assert.notEqual(formatJournalDisplayNumber(-0.000000000001), '0');
+});
 console.log(passed + ' tests passed');
 `, context);

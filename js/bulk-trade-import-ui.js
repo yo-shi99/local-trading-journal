@@ -56,11 +56,15 @@ function getBulkTradeImagePlan(drafts, files) {
   const targets = new Map(), expected = new Map(), namedFiles = new Map();
   for (const draft of drafts) {
     const tradeKey = bulkTradeTargetKey(draft);
-    targets.set(tradeKey, { draft, category: 'Other', label: 'Trade ' + draft.key + ' / 共通' });
+    targets.set(tradeKey, { draft, category: 'Other', label: 'Trade ' + draft.key + ' · ' + draft.trade.symbol + ' ' + draft.trade.cryptoJournal.direction + ' / 共通' });
     for (const event of draft.events) {
       const key = bulkTradeTargetKey(draft, event);
       targets.set(key, { draft, event, category: screenshotCategoryForTradeAction(event.type),
-        label: 'Trade ' + draft.key + ' / ' + event.key + ' · ' + event.type });
+        label: ['Trade ' + draft.key, draft.trade.symbol + ' ' + draft.trade.cryptoJournal.direction,
+          event.key + ' · ' + event.type, event.event?.datetime ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryAt : null),
+          Number.isFinite(event.event?.price) ? '価格 ' + formatJournalDisplayNumber(event.event.price) : '',
+          Number.isFinite(event.event?.quantity) ? '数量 ' + formatJournalDisplayNumber(event.event.quantity) : '',
+        ].filter(Boolean).join(' / ') });
       for (const name of event.filenames) {
         if (!expected.has(name)) expected.set(name, []);
         expected.get(name).push(key);
@@ -214,7 +218,7 @@ function bulkTradeImageHtml(image, index, plan) {
     ${diagnostics.length ? '<p>' + diagnostics.map(escHtml).join(' ') + '</p>' : ''}
     ${links.map((link, i) => `<div class="bulk-trade-link"><span>${escHtml(plan.targets.get(link.key).label)} · ${link.manualTarget ? '紐付け: 手動' : '紐付け: 自動'}${link.manualCategory ? ' · 種別: 手動' : ''}<br>${escHtml(bulkLinkDatetime(plan.targets.get(link.key)) ?? '—')} · ${link.cursorStatus}</span>
       <select aria-label="画像種別" data-category="${i}">${categories(link.category)}</select>
-      <button type="button" data-remove="${i}">解除</button></div>`).join('')}
+      <button type="button" data-remove="${i}">解除</button><button type="button" data-move="${i}">選択先へ移動</button></div>`).join('')}
     ${file.image && !file.excluded && plan.targets.size ? `<div class="bulk-trade-link">
       <select aria-label="紐付け先" data-target><option value="">紐付け先を選択</option>${[...plan.targets].filter(([key]) => !links.some(link => link.key === key))
         .map(([key, target]) => `<option value="${escHtml(key)}">${escHtml(target.label)}</option>`).join('')}</select>
@@ -349,18 +353,8 @@ function renderBulkTradeImport() {
     };
     const crop = section.querySelector('[data-cursor-crop]');
     if (crop) crop.onclick = async () => {
-      let bitmap;
-      try {
-        bitmap = await createImageBitmap(file.original ?? file.image.blob);
-        const [x, y, w, h] = image.metadata.crop;
-        const canvas = section.querySelector('canvas');
-        const ratio = Math.min(2, 640 / Math.max(w * bitmap.width, h * bitmap.height));
-        canvas.width = Math.max(1, Math.round(w * bitmap.width * ratio));
-        canvas.height = Math.max(1, Math.round(h * bitmap.height * ratio));
-        canvas.getContext('2d').drawImage(bitmap, x * bitmap.width, y * bitmap.height, w * bitmap.width, h * bitmap.height, 0, 0, canvas.width, canvas.height);
-        canvas.hidden = false;
-      } catch { bulkTradeElement('status').textContent = '部分拡大に失敗しました。画像全体を確認してください。'; }
-      finally { bitmap?.close(); }
+      try { await drawJournalCursorCrop(file.original ?? file.image.blob, image.metadata.crop, section.querySelector('canvas')); }
+      catch { bulkTradeElement('status').textContent = '部分拡大に失敗しました。画像全体を確認してください。'; }
     };
 
     for (const select of section.querySelectorAll('[data-category]')) select.onchange = () => {
@@ -371,6 +365,14 @@ function renderBulkTradeImport() {
     for (const button of section.querySelectorAll('[data-remove]')) button.onclick = () => {
       const link = image.links[Number(button.dataset.remove)];
       overrides().set(link.key, { removed: true });
+      renderBulkTradeImport();
+    };
+    for (const button of section.querySelectorAll('[data-move]')) button.onclick = () => {
+      const target = section.querySelector('[data-target]')?.value;
+      if (!target) { alert('下の紐付け先を選択してください。'); return; }
+      const link = image.links[Number(button.dataset.move)];
+      overrides().set(link.key, { removed: true });
+      overrides().set(target, { added: true, ...(link.manualCategory ? { category: link.category } : {}) });
       renderBulkTradeImport();
     };
     const add = section.querySelector('[data-add]');
