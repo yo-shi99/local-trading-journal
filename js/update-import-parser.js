@@ -155,9 +155,10 @@ async function commitUpdateImport({ tradeId, rawText, expectedRevision, images =
   if (typeof rawText !== 'string' || !rawText.trim() || typeof expectedRevision !== 'string') throw new Error('解析プレビューを確認してから保存してください。');
   const parsed = parseUpdateImportText(rawText);
   if (parsed.errors.length) throw new Error(parsed.errors.join('\n'));
-  if (parsed.summary) return commitFinalSummary({ tradeId, rawText, expectedRevision, images });
+  if (parsed.summary) return commitFinalSummary({ tradeId, rawText, expectedRevision, images: images.map(image => ({...image, importImageRefs:[{type:"Final Summary"}]})) });
   return appendTradeEvent(tradeId, parsed.event, {
     images,
+    referenceImages: true,
     exitUpdate: Object.keys(parsed.exitUpdate).length ? parsed.exitUpdate : undefined,
     beforeAppend: current => {
       const preview = previewUpdateImport(current, rawText);

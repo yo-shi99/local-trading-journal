@@ -80,10 +80,12 @@ function renderTradeDetail() {
     if (imageTarget) {
       selectJournalDetailTab(root, 'images');
       const section = root.querySelector('[data-saved-shots]');
-      section?.querySelectorAll('[data-shot-id]').forEach(button => {
-        const image = t.screenshots?.find(item => item.id === button.dataset.shotId);
-        button.closest('figure').hidden = !image?.importImageRefs?.some(ref => ref.eventId === imageTarget.dataset.eventImages);
-      });
+      const filter = section?.querySelector('[data-saved-event-filter]');
+      if (filter) {
+        section.querySelector('[data-saved-filter]').value = '';
+        filter.value = imageTarget.dataset.eventImages;
+        filter.dispatchEvent(new Event('change', {bubbles:true}));
+      }
       return;
     }
     const action=e.target.closest('[data-detail-action]')?.dataset.detailAction;
@@ -100,7 +102,7 @@ function renderTradeDetail() {
 }
 function closeTradeDetail(consume=true){
   if(tradeEditorHistoryClosing){pendingDetailClose=true;return;}
-  if(eventEditDraft){closeEventEditor(consume);return;}
+  if(eventEditDraft){if (!eventEditDraft.dirty || confirmJournalDiscard()) closeEventEditor(consume);return;}
   activeTradeDetailId=null;
   if(tradeDetailOrigin?.overlayOpen){document.getElementById('modal-title').textContent=tradeDetailOrigin.title;document.getElementById('modal-sub').textContent=tradeDetailOrigin.subtitle;activeDate=tradeDetailOrigin.activeDate;activeWeekStart=tradeDetailOrigin.activeWeekStart;activeWeekEnd=tradeDetailOrigin.activeWeekEnd;refreshCurrentModal();document.getElementById('day-overlay').classList.add('open');}
   tradeDetailOrigin=null;document.getElementById('trade-detail-overlay').classList.remove('open');
@@ -149,7 +151,10 @@ function renderEventEditor(){
   document.getElementById('event-edit-analyse').onclick=analyseEventEdit;
   document.getElementById('event-edit-preview-button').onclick=previewEventEdit;
   document.getElementById('event-edit-save').onclick=saveEventEdit;
-  document.getElementById('event-edit-cancel').onclick=()=>closeEventEditor();
+  for (const type of ['input','change']) document.getElementById('event-edit-preview').parentElement.addEventListener(type, () => {
+    if (eventEditDraft) eventEditDraft.dirty = true;
+  });
+  document.getElementById('event-edit-cancel').onclick=()=>{ if (!eventEditDraft?.dirty || confirmJournalDiscard()) closeEventEditor(); };
   document.getElementById('event-editor').oninput=()=>{d.preview=null;document.getElementById('event-edit-save').disabled=true;};
   document.getElementById('event-editor').scrollIntoView({block:'start'});
 }
@@ -203,6 +208,16 @@ function readEventEditPatch(){
   }
   return patch;
 }
+function showEventEditError(message) {
+  const status = document.getElementById('event-edit-preview');
+  status.textContent = message;
+  const fields = [...eventEditorFields(eventEditDraft.type), ['text','テキスト']];
+  for (const [key,label] of fields) {
+    if (message.includes(label) || (key === 'realizedPnl' && message.includes('損益'))) {
+      appendJournalErrorTarget(status,label,document.getElementById('event-edit-'+key));
+    }
+  }
+}
 function previewEventEdit(){
   try{
     const d=eventEditDraft,trade=load().find(t=>t.id===d.tradeId),patch=readEventEditPatch();
@@ -210,7 +225,7 @@ function previewEventEdit(){
     d.preview={patch,proof:JSON.stringify(patch)};
     document.getElementById('event-edit-preview').textContent=`${s.status} · ${s.result}\nRealized P&L ${tradePnlDisplay(s, s.realizedPnl, formatFinancialNumber)}\nGross ${tradePnlDisplay(s, s.grossRealizedPnl, formatFinancialNumber)} / Fees ${s.totalFees??'未登録'} / Net ${s.netRealizedPnl??'未確定'}\nRemaining ${s.remainingQuantity??'不明'}${s.issues.length?'\n警告: '+s.issues.map(i=>i.code).join(', '):''}${d.parseNotice?'\n'+d.parseNotice:''}`;
     document.getElementById('event-edit-save').disabled=false;
-  }catch(e){eventEditDraft.preview=null;document.getElementById('event-edit-preview').textContent=e.message;document.getElementById('event-edit-save').disabled=true;}
+  }catch(e){eventEditDraft.preview=null;showEventEditError(e.message);document.getElementById('event-edit-save').disabled=true;}
 }
 async function saveEventEdit(){
   const d=eventEditDraft;if(eventEditBusy||!d?.preview)return;
@@ -220,7 +235,7 @@ async function saveEventEdit(){
     await mutateTradeHistory(d.tradeId,d.target,d.preview.patch,d.revision);
     if(eventEditDraft===d){eventEditBusy=false;closeEventEditor();}
     refreshTradeManagementViews();
-  }catch(e){if(eventEditDraft===d){document.getElementById('event-edit-preview').textContent=e.message;document.getElementById('event-edit-save').disabled=false;}}
+  }catch(e){if(eventEditDraft===d){showEventEditError(e.message);document.getElementById('event-edit-save').disabled=false;}}
   finally{eventEditBusy=false;}
 }
 function closeEventEditor(consume=true){
@@ -238,7 +253,13 @@ function refreshTradeManagementViews(){renderStats();renderCalendar();if(state.v
 window.addEventListener('popstate',e=>{
   if(detailHistoryClosing){detailHistoryClosing=false;if(pendingDetailOpen){const id=pendingDetailOpen;pendingDetailOpen=null;setTimeout(()=>openTradeDetail(id),0);}return;}
   if(pendingDetailClose){pendingDetailClose=false;setTimeout(()=>closeTradeDetail(),0);return;}
-  if(eventEditDraft&&!e.state?.tjEventEditor){closeEventEditor(false);return;}
+  if(eventEditDraft&&!e.state?.tjEventEditor){
+    if(eventEditDraft.dirty && !confirmJournalDiscard()){
+      history.pushState({...history.state,tjTradeDetail:tradeDetailToken,tjEventEditor:true},'',location.href);
+      return;
+    }
+    closeEventEditor(false);return;
+  }
   if(activeTradeDetailId&&e.state?.tjTradeDetail!==tradeDetailToken&&!hasTradeEditorNavigation())closeTradeDetail(false);
   if(!activeTradeDetailId&&e.state?.tjTradeDetail){const{tjTradeDetail,tjEventEditor,...rest}=e.state;history.replaceState(rest,'',location.href);}
 });

@@ -127,7 +127,7 @@ function screenshotTiles(images, tradeId, manage = false) {
   const trade = manage ? load().find(item=>item.id===tradeId) : null;
   const dates = trade ? new Map((trade.events ?? []).map(event=>[event.id,event.datetime])) : new Map();
   const matches = image => image.cursorMetadata && trade ? (image.importImageRefs ?? []).map(ref => {
-    const time = ref.eventId ? dates.get(ref.eventId) : ref.type === 'New Entry' ? trade.cryptoJournal?.entryAt : null;
+    const time = ref.eventId ? dates.get(ref.eventId) : ref.type === 'New Entry' ? trade.cryptoJournal?.entryAt : ref.type === 'Final Summary' ? trade.finalSummary?.datetime : null;
     return time ? '<br>' + escHtml(ref.type + ' ' + time + ' · ' + cursorMatch(image.cursorMetadata,time,image.cursorMetadata.tradeOffset)) : '';
   }).join('') : '';
   return images.map(image => `<figure class="screenshot-tile">
@@ -172,7 +172,7 @@ function screenshotsHtml(trade, manage = false, category = 'Other', status = '')
     <strong>スクリーンショット ${images.length}枚・合計 ${screenshotBytes(total)}</strong>
     ${manage ? `<div class="saved-shot-picker">
       <label>カテゴリ絞り込み<select data-saved-filter><option value="">すべて</option>${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select></label>
-      <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + e.datetime)}</option>`).join('')}</select></label>
+      <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + e.datetime)}</option>`).join('')}${['New Entry','Final Summary','Exit Review'].filter(type => trade.screenshots?.some(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type))).map(type => `<option value="@${type}">${type}</option>`).join('')}</select></label>
       <label>並び順<select data-saved-sort>${Object.entries({category:'カテゴリ',newest:'最後に登録した順',name:'ファイル名',event:'約定日時'}).map(([value,label])=>`<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label>
       <label>表示列数<select data-saved-columns><option>1</option><option selected>2</option><option>3</option></select></label>
       <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
@@ -413,7 +413,7 @@ function initScreenshotUI() {
       section.querySelectorAll('[data-shot-id]').forEach(button => {
         const image = trade.screenshots.find(item => item.id === button.dataset.shotId);
         button.closest('figure').hidden = (category && image.category !== category) ||
-          (ref && !image.importImageRefs?.some(item => item.eventId === ref));
+          (ref && !image.importImageRefs?.some(item => (item.eventId ?? '@' + item.type) === ref));
       });
     } else if (control.matches('[data-saved-shot-input]')) {
       const files = Array.from(control.files);

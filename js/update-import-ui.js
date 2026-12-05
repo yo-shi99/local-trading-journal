@@ -54,7 +54,18 @@ function showUpdateImportErrors(messages) {
   count.textContent = messages.length + '件の入力エラー';
   container.replaceChildren(count, list, link);
 }
+function individualImportImages(info) {
+  const offset = document.getElementById('update-import-offset').value.trim();
+  return updateImportImages.map(({categoryManual, ...image}) => {
+    const unique = updateImportImages.filter(other => other.name === image.name).length === 1;
+    const metadata = unique && info?.metadata.get(image.name);
+    return metadata ? { ...image, cursorMetadata: journalCursorMetadata(metadata, offset) } : image;
+  });
+}
+document.getElementById('update-import-offset').addEventListener('input', () => invalidateUpdateImport('約定のUTCオフセットを変更しました。再解析してください。'));
+
 function resetUpdateImport(trade) {
+  document.getElementById('update-import-offset').value = '';
   updateImportGeneration++;
   updateImportTargetId = trade?.id || null;
   updateImportImagesBusy = false;
@@ -207,10 +218,20 @@ async function analyseUpdateImport() {
       } else preview = { ...previewUpdateImport(trade, text), kind: 'update', text };
       renderUpdateImportTarget(trade);
     }
+    const offset = document.getElementById('update-import-offset').value.trim();
+    if (offset && !validCursorOffset(offset)) throw new Error('約定のUTCオフセットを +09:00 の形式で入力してください。');
     preview.imageInfo = imageInfo;
     syncUpdateImportCategory(Boolean(preview.errors?.length));
     renderUpdateImportImages();
     renderImportPreview(preview);
+    const time = preview.c?.entryAt ?? preview.event?.datetime ?? preview.summary?.datetime;
+    for (const image of individualImportImages(imageInfo)) {
+      const warning = updateImportImages.filter(other => other.name === image.name).length > 1;
+      if (!image.cursorMetadata && !warning) continue;
+      const line = document.createElement('p');
+      line.textContent = image.name + ' · ' + (warning ? '同名画像のためカーソル情報の関連付けを保留' : cursorMatch(image.cursorMetadata, time, offset));
+      document.getElementById('update-import-card').append(line);
+    }
     if (preview.errors?.length) document.getElementById('update-import-source').open = true;
     if (preview.errors?.length) showUpdateImportErrors(preview.errors);
     else {
@@ -236,10 +257,8 @@ async function confirmUpdateImport() {
   updateImportSaving = true;
   document.getElementById('update-import-confirm').disabled = true;
   try {
-    const images = updateImportImages.map(({ categoryManual, ...image }) => {
-      const cursorMetadata = pending.imageInfo?.metadata.get(image.name);
-      return cursorMetadata ? { ...image, cursorMetadata } : image;
-    });
+    const images = individualImportImages(pending.imageInfo);
+    if (pending.kind === 'review') for (const image of images) image.importImageRefs = [{type:'Exit Review'}];
     if (pending.kind === 'new') {
       if (pending.proof !== newEntryImportProof()) throw new Error('手動編集の内容が変わりました。再解析してプレビューを確認してください。');
       const saved = await saveCryptoJournalTrade({ unified: true, importImages: images });

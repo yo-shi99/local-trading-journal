@@ -17,7 +17,11 @@ function tradeStateAndEventsHtml(trade) {
     <dl class="trade-state-grid">${metrics.map(([label, v]) => `<div><dt>${label}</dt><dd>${label === 'Total Fees'?escHtml(formatFinancialNumber(v)):value(v)}</dd></div>`).join('')}</dl>
     <p class="crypto-hint">表示・カレンダー・統計は同じ決済結果を参照します。Entryの保存値は変更しません。</p></section>
     <section class="trade-events-panel" aria-label="売買履歴"><h3>売買履歴 / Trade Events</h3>
-      <ol class="trade-event-list">${history.map(({ event: e }, index) => {
+      <ol class="trade-event-list">${['New Entry','Final Summary','Exit Review'].map(type => {
+        const count = (trade.screenshots ?? []).filter(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type)).length;
+        return count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id
+          ? `<li><strong>${type}</strong> <button data-event-images="@${type}">画像 ${count}枚</button></li>` : '';
+      }).join('')}${history.map(({ event: e }, index) => {
         const count = (trade.screenshots ?? []).filter(image => image.importImageRefs?.some(ref => ref.eventId === e.id)).length;
         const position = s.positionTimeline?.[index + (s.baselineUsed ? 1 : 0)];
         return `<li class="trade-event-card event-${journalEventClass(e.type)}"><strong>${value(e?.type)}</strong>

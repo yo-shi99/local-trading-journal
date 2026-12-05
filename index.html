@@ -609,7 +609,7 @@
           <label class="crypto-field" for="update-import-category">追加済み画像を一括分類<select id="update-import-category"><option value="Update">Update</option><option value="Exit">Exit</option><option value="Entry">Entry</option><option value="Other">Other</option></select></label>
           <label class="screenshot-picker">今回の画像を追加<input id="update-import-input" type="file" accept="image/*" multiple></label>
           <p id="update-import-category-status" role="status"></p>
-          <div id="update-import-images" class="screenshot-grid"></div>
+          <label class="crypto-field">約定のUTCオフセット（JSTは +09:00、不明なら空欄）<input id="update-import-offset" placeholder="+09:00"></label><div id="update-import-images" class="screenshot-grid"></div>
           <button type="button" id="update-import-analyse" class="btn btn-primary" onclick="analyseUpdateImport()">解析して確認</button>
           <div id="update-import-status" role="status"></div><div id="update-import-card"></div><pre id="update-import-preview"></pre><div id="update-import-duplicates"></div>
           <div class="update-import-actions"><button type="button" class="btn btn-ghost" id="update-import-cancel" onclick="cancelUpdateImport()">キャンセル</button><button type="button" class="btn btn-primary" id="update-import-confirm" onclick="confirmUpdateImport()" disabled>保存</button></div>
@@ -1036,15 +1036,15 @@
   <div id="journal-candidate-detail"></div>
 </dialog>
 <dialog id="journal-crop-dialog" class="journal-bottom-sheet" aria-labelledby="journal-crop-title">
-  <header><h3 id="journal-crop-title">元画像でカーソル範囲を指定</h3><form method="dialog"><button>キャンセル</button></form></header>
+  <header><h3 id="journal-crop-title">元画像でカーソル範囲を指定</h3><button type="button" data-crop-cancel>キャンセル</button></header>
   <p>画像上で範囲をドラッグします。拡大した画像はスクロールバーで移動できます。</p>
   <label>拡大率 <input type="range" min="50" max="300" step="25" value="100" data-crop-zoom></label>
   <div class="journal-crop-scroll"><div class="journal-crop-stage"><img alt="範囲指定する元画像" draggable="false"><span hidden></span></div></div>
   <canvas hidden></canvas>
   <div class="bulk-review-controls"><button type="button" data-crop-preview>部分拡大</button><button type="button" data-crop-clear>範囲を解除</button><button type="button" data-crop-apply>範囲を確定</button></div>
 </dialog>
-<dialog id="bulk-trade-dialog" aria-labelledby="bulk-trade-title" oncancel="if (bulkTradeBusy) event.preventDefault()" onclose="resetBulkTradeImport()">
-  <button id="bulk-trade-close" type="button" class="close-btn" aria-label="閉じる" onclick="this.parentElement.close()">×</button>
+<dialog id="bulk-trade-dialog" aria-labelledby="bulk-trade-title" oncancel="event.preventDefault(); requestCloseBulkTradeImport()" onclose="resetBulkTradeImport()">
+  <button id="bulk-trade-close" type="button" class="close-btn" aria-label="閉じる" onclick="requestCloseBulkTradeImport()">×</button>
   <h2 id="bulk-trade-title">トレード一括登録</h2>
   <p>ChatGPTの一括Importテキストから、新規Tradeと複数の約定をまとめて登録します。</p>
   <label for="bulk-trade-text">一括Importテキスト</label>

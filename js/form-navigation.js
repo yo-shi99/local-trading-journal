@@ -1,4 +1,14 @@
-// One history entry per editor session. Back discards drafts without a confirmation.
+// One history entry per editor session.
+function confirmJournalDiscard() { return confirm('未保存の変更を破棄しますか？'); }
+function tradeEditorHasChanges() {
+  return Boolean(tradeEditorNavigation?.dirty || updateImportImagesBusy ||
+    updateImportImages.length || exitScreenshotDraft.length ||
+    (tradeEditorNavigation && tradeEditorNavigation.screenshotIds !== JSON.stringify(screenshotDraft.map(image => image.id))));
+}
+for (const type of ['input','change']) document.getElementById('trade-form').addEventListener(type, () => {
+  if (tradeEditorNavigation) tradeEditorNavigation.dirty = true;
+});
+
 let tradeEditorNavigation = null;
 let tradeEditorReturn = null;
 let tradeEditorOpenTicket = 0;
@@ -20,7 +30,8 @@ function pushTradeEditorHistory() {
 function beginTradeEditorNavigation() {
   if (tradeEditorNavigation) return;
   tradeEditorNavigation = { token: 'trade-editor-' + Date.now() + '-' + tradeEditorOpenTicket,
-    returnTo: tradeEditorReturn || captureTradeEditorReturn() };
+    returnTo: tradeEditorReturn || captureTradeEditorReturn(),
+    screenshotIds: JSON.stringify(screenshotDraft.map(image => image.id)) };
   tradeEditorReturn = null;
   if (!tradeEditorHistoryClosing) pushTradeEditorHistory();
 }
@@ -63,7 +74,10 @@ window.addEventListener('popstate', event => {
     if (tradeEditorNavigation) pushTradeEditorHistory();
     return;
   }
-  if (tradeEditorNavigation && event.state?.tjTradeEditor !== tradeEditorNavigation.token) discardTradeEditorNavigation(false);
+  if (tradeEditorNavigation && event.state?.tjTradeEditor !== tradeEditorNavigation.token) {
+    if (tradeEditorHasChanges() && !confirmJournalDiscard()) { pushTradeEditorHistory(); return; }
+    discardTradeEditorNavigation(false);
+  }
   else if (!tradeEditorNavigation && event.state?.tjTradeEditor) {
     // Forward/reload must never resurrect discarded, unsaved form contents.
     const { tjTradeEditor, ...rest } = event.state;

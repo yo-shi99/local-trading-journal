@@ -58,7 +58,7 @@ const fs = require('node:fs/promises');
       assert.equal(await page.evaluate(() => load().length), 0);
       await save(page); await page.reload(); await page.waitForFunction(() => load().length === 1);
       assert.equal(await page.evaluate(async () => { const t = await dbGet('trades', load()[0].id); return t.screenshots[0].blob instanceof Blob && t.screenshots[0].dataUrl === undefined; }), true);
-      assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup({ trades: load() })).trades[0].screenshots), draft);
+      assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup({ trades: load() })).trades[0].screenshots), draft.map(image => ({...image, importImageRefs:[{type:'New Entry'}]})));
       await page.evaluate(() => openTradeDetail(load()[0].id));
       await page.locator('[data-detail-tab=images]').click();
       await page.locator('.trade-screenshots .screenshot-open').click();

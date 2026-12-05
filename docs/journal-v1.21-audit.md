@@ -48,5 +48,13 @@
 | M-7 | 既存Trade情報とEvent解析 | 実装済み | `renderUpdateImportTarget`、`renderImportPreview` | update-import、journal-v121 | なし |
 | M-8 | 更新前後比較 | 実装済み | `renderImportPreview` | update-import、entry-time-fees | なし |
 | M-9 | 必須値と任意5グループ・保持 | 実装済み | `initCryptoFields`、`journal-manual-review` | analysis-import、journal-v121 | なし |
-| M-10 | エラー表示・検証状態 | 部分実装 | `invalidateReviewedManualFields`、`analyseUpdateImport` | update-import、resolved-workflow | Importは件数・一覧と原文へのフォーカスあり。手動編集の項目別移動は未対応 |
-| M-11 | 保存フッター・二重操作防止 | 部分実装 | `confirmUpdateImport`、`journal-manual-actions` | trade-management、journal-v121 | キーボード・Safe Areaと未保存時の確認方針は実機受入で確認 |
+| M-10 | エラー表示・検証状態 | 部分実装 | `invalidateReviewedManualFields`、`analyseUpdateImport` | update-import、resolved-workflow | Importは件数・一覧と原文へのフォーカスあり。暗号資産の手動保存エラーに項目別リンクを追加。約定編集にも項目別リンクを追加。旧フォームの全種エラーは未対応 |
+| M-11 | 保存フッター・二重操作防止 | 部分実装 | `confirmUpdateImport`、`journal-manual-actions` | trade-management、journal-v121 | 個別・約定編集・一括で破棄確認。キーボード・Safe Area・Android戻るは実機受入 |
+
+## PR #21 追加確認
+
+個別Importでは約定のUTCオフセットを明示入力します。JSTは `+09:00`、不明なら空欄です。画像側のオフセットは画像情報の値を使用し、空欄を推定しません。同名画像が複数ある場合は画像情報を付与しません。既存画像はそのままです。
+
+履歴の実Eventには保存時のIDで画像を関連付けます。New Entry・Final Summary・Exit Reviewは用途を示す型のみで、架空のIDは保存しません。画像種別は参照から独立しています。
+
+Androidでは個別Importと一括レビューでテキストや画像を変更し、システムの戻る操作を押してください。破棄確認を拒否し、画像・種別・プレビューが残ることを確認します。再度戻って破棄を承認し、別の登録にドラフトが持ち越されないことを確認します。JST約定とUTCカーソルの画像を登録・復元し、約定タブから画像を開いて照合結果を確認してください。

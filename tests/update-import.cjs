@@ -83,9 +83,15 @@ ROE: -3.96%
       const id = await create(page);
       const steps = [['Add Entry', '.01', 'null'], ['Partial TP', '.005', '10'], ['Partial SL', '.005', '-4'], ['Final Exit', '.01', '3']];
       for (let i = 0; i < steps.length; i++) {
-        await edit(page, id); const [type, qty, pnl] = steps[i]; await analyse(page, text(type, qty, pnl, `2026-10-27 ${10 + i}:15`)); await confirm(page, i + 1);
+        await edit(page, id); const [type, qty, pnl] = steps[i];
+        await page.setInputFiles('#update-import-input',await image(page));
+        await page.waitForFunction(()=>!updateImportImagesBusy && updateImportImages.length===1);
+        await analyse(page, text(type, qty, pnl, `2026-10-27 ${10 + i}:15`)); await confirm(page, i + 1);
       }
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.status, 'Closed'); assert.equal(s.realizedPnl, 9);
+      assert.deepEqual(await page.evaluate(() => load()[0].screenshots.map(image => image.importImageRefs[0].eventId)),
+        await page.evaluate(() => load()[0].events.map(event => event.id)));
+      assert.equal(await page.locator('[data-event-images]').count(),4);
       await page.reload(); await page.waitForFunction(() => load().length === 1); assert.deepEqual(await page.evaluate(() => getTradeState(load()[0])), s);
     });
 
@@ -100,6 +106,10 @@ ROE: -3.96%
       await confirm(page, 1); const after = (await snapshot(page)).trades[0];
       const { events, exitUpdate, screenshots, ...rest } = after, { screenshots: oldImages, ...oldRest } = before;
       assert.deepEqual(rest, oldRest); assert.deepEqual(screenshots.slice(0, oldImages.length), oldImages); assert.equal(screenshots[1].category, 'Exit');
+      assert.deepEqual(screenshots[1].importImageRefs, [{type:'Final Exit', eventId:events[0].id}]);
+      await page.locator('[data-event-images]').click();
+      assert.equal(await page.locator('[data-saved-shots] figure:visible').count(),1);
+      await page.locator('[data-detail-tab=events]').click();
       assert.equal(events[0].datetime, '2026-10-26T17:41:04'); assert.equal(events[0].price, 80339.3); assert.equal(events[0].quantity, .01); assert.equal(events[0].realizedPnl, -3.1737);
       assert.equal(events[0].reason, 'SL到達'); assert.equal(events[0].rawText, actual); assert.equal(exitUpdate.result, undefined); assert.ok(exitUpdate.review.includes('80,313'));
       assert.equal(await page.evaluate(() => getTradeState(load()[0]).status), 'Closed');
@@ -249,6 +259,22 @@ ROE: -3.96%
       const loaded = page.waitForEvent('load'); await page.setInputFiles('#restore-input', { name: 'update.json', mimeType: 'application/json', buffer: backup });
       await loaded; await page.waitForFunction(() => load().length === 1); assert.deepEqual((await snapshot(page)).trades[0], expected);
       assert.equal(await page.evaluate(() => load()[0].screenshots.every(i => i.blob instanceof Blob)), true);
+      const references = await page.evaluate(async () => {
+        const trade = load()[0], event = trade.events[0], imageId = trade.screenshots[1].id;
+        await mutateSavedScreenshots(trade.id, images => images.map(image => image.id === imageId ? {...image,category:'Update'} : image));
+        const current = await dbGet('trades',trade.id);
+        await mutateTradeHistory(trade.id,event.id,{event:{...event,memo:'edited'}},updateImportRevision(current));
+        const edited = await dbGet('trades',trade.id);
+        const retained = edited.screenshots.find(image => image.id===imageId).importImageRefs;
+        await mutateTradeHistory(trade.id,event.id,{},updateImportRevision(edited),true);
+        const deleted = await dbGet('trades',trade.id);
+        const remainingImage = deleted.screenshots.find(image => image.id===imageId);
+        return {retained, removed:remainingImage.importImageRefs, category:remainingImage.category, eventId:event.id};
+      });
+      assert.deepEqual(references.retained,[{type:'Final Exit', eventId:references.eventId}]);
+      assert.deepEqual(references.removed,[]);
+      assert.equal(references.category,'Update');
+
     });
 
     await test('changing open target invalidates old preview and never searches or updates another trade', async page => {

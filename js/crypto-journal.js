@@ -247,11 +247,47 @@ function validateCryptoJournal(c) {
   }
   if (c.strategy === 'その他' && !c.strategyOther.trim()) throw new Error('その他の戦略を入力してください。');
 }
+function appendJournalErrorTarget(status, label, field) {
+  if (!field) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-ghost';
+  button.textContent = label + 'を修正';
+  button.onclick = () => {
+    for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
+    field.scrollIntoView({block:'center'});
+    field.focus();
+  };
+  status.append(button);
+}
+
+function showManualCryptoErrors(message) {
+  const fields = [
+    ['銘柄','#crypto-symbol-other'],
+    ['方向','input[name=crypto-direction]'], ['エントリー日時','#crypto-entry-at'],
+    ['エントリー価格','#crypto-entry-price'], ['ポジションサイズ','#crypto-size'],
+    ['手数料','#crypto-entry-fee'], ['SL','#crypto-sl'], ['TP','#crypto-tp'],
+    ['実現損益','#crypto-pnl'], ['その他の戦略','#crypto-strategy-other'],
+  ];
+  const status = document.getElementById('journal-manual-status');
+  status.textContent = message;
+  for (const [label,selector] of fields) {
+    if (!message.includes(label)) continue;
+    const field = label === '銘柄' && selectedCryptoChoice('crypto-asset') !== 'その他'
+      ? document.querySelector('input[name=crypto-asset]') : document.querySelector(selector);
+    if (!field) continue;
+    appendJournalErrorTarget(status,label,field);
+  }
+}
+
 async function saveCryptoJournalTrade(options = {}) {
   if ((updateImportSaving && !options.unified) || updateImportImagesBusy) return;
   if (exitUpdateSaving || exitScreenshotsBusy) return;
   if (cryptoSaving || screenshotsBusy) return;
   const generation = analysisFormGeneration;
+  document.getElementById('journal-manual-status').replaceChildren();
   cryptoSaving = true;
   const button = document.querySelector('#trade-form button[onclick="saveTrade()"]');
   button.disabled = true;
@@ -275,7 +311,7 @@ async function saveCryptoJournalTrade(options = {}) {
     if (indentedContinuation) c.analysisTextFormat = 'bulk-v1';
     if (!symbol) throw new Error('銘柄を入力してください。');
     const trade = { ...(old || {}), id: old?.id || uid(), symbol, type: old?.type || 'stock', date: c.entryAt.split('T')[0],
-      screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages ?? (!old ? updateImportImages.map(({categoryManual,...image})=>image) : []))]),
+      screenshots: screenshotsAsBlobs([...screenshotDraft, ...(options.importImages ?? (!old ? individualImportImages(parseBulkImageMetadata(entryRawText)) : []))].map(image => old ? image : {...image, importImageRefs:[{type:"New Entry"}]})),
       side: c.direction.toLowerCase(), cryptoJournal: c, notes: old?.notes || '',
       tags: getCheckedTagIds(), mistakes: getCheckedMistakeIds(), rules: getCheckedRuleIds(),
       legs: [{ ...(old?.legs?.[0] || {}), id: old?.legs?.[0]?.id || uid(), action: c.direction === 'Long' ? 'buy' : 'sell',
@@ -296,7 +332,10 @@ async function saveCryptoJournalTrade(options = {}) {
     return trade;
   } catch (error) {
     console.error('[TJ] Crypto save failed:', error);
-    if (!_tjUnavailable) alert(error.message || '保存できませんでした。');
+    if (!_tjUnavailable) {
+      if (!options.unified) showManualCryptoErrors(error.message || '保存できませんでした。');
+      alert(error.message || '保存できませんでした。');
+    }
   } finally {
     cryptoSaving = false;
     button.disabled = false;

@@ -251,6 +251,48 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
       await file.locator('[data-bulk-sheet]').click();
       assert.deepEqual(await sheet.locator('[data-category]').evaluateAll(nodes=>nodes.map(n=>n.value)),['Other','Entry']);
     });
+    await test('individual draft back cancellation keeps text and Entry cursor reference survives backup', 393, async page => {
+      await page.locator('.header-add-btn').click();
+      const text = '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-12-05 09:15:23\nエントリー価格: 65000\nポジションサイズ: .01\n手数料: 0\n画像情報: {"name":"chart.png","kind":"chart","datetime":"2026-12-05T00:15","offset":"+00:00","timeframe":"15m","meaning":"bar-start"}';
+      const input = page.locator('#update-import-text');
+      await input.fill(text);
+      page.once('dialog', dialog => dialog.dismiss());
+      await page.goBack();
+      await input.waitFor();
+      assert.equal(await input.inputValue(), text);
+      await page.locator('#update-import-offset').fill('+09:00');
+      const url = await page.evaluate(() => {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 12;
+        canvas.getContext('2d').fillRect(0,0,12,12);
+        return canvas.toDataURL().split(',')[1];
+      });
+      await page.setInputFiles('#update-import-input',{name:'chart.png', mimeType:'image/png', buffer:Buffer.from(url,'base64')});
+      await page.waitForFunction(()=>!updateImportImagesBusy && updateImportImages.length === 1);
+      await page.locator('#update-import-analyse').click();
+      await page.waitForFunction(()=>updateImportPending?.kind === 'new');
+      assert.match(await page.locator('#update-import-card').innerText(), /時間範囲内/);
+      const cursorIdentity = await page.evaluate(() => {
+        updateImportImages.push({...updateImportImages[0], id:'second-same-name', blob:new Blob(['different'])});
+        const result = individualImportImages(updateImportPending.imageInfo).every(image => !image.cursorMetadata);
+        updateImportImages.pop();
+        return result;
+      });
+      assert.equal(cursorIdentity,true);
+      await page.locator('[data-entry-mode=manual]').click();
+      await page.getByRole('button',{name:'Save Trade',exact:true}).click();
+      await page.waitForFunction(()=>load().length===1);
+      const result = await page.evaluate(async()=>{
+        const backup = await screenshotsForBackup(await dbSnapshot());
+        const trade = screenshotStoresAsBlobs(JSON.parse(JSON.stringify(backup))).trades[0];
+        const image = trade.screenshots[0];
+        return {refs:image.importImageRefs,offset:image.cursorMetadata.tradeOffset,
+          status:cursorMatch(image.cursorMetadata,trade.cryptoJournal.entryAt,image.cursorMetadata.tradeOffset)};
+      });
+      assert.deepEqual(result,{refs:[{type:'New Entry'}],offset:'+09:00', status:'時間範囲内'});
+      await page.locator('[data-detail-tab=events]').click();
+      await page.locator('[data-event-images="@New Entry"]').click();
+      assert.match(await page.locator('[data-saved-shots]').innerText(), /時間範囲内/);
+    });
     console.log(passed + ' tests passed');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

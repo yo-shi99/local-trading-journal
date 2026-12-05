@@ -79,6 +79,10 @@ function parseBulkImageMetadata(text) {
   return { body, metadata, warnings, conflicts };
 }
 
+function journalCursorMetadata(metadata, tradeOffset) {
+  return { ...metadata, ...(validCursorOffset(tradeOffset) ? { tradeOffset } : {}) };
+}
+
 function cursorMatch(metadata, datetime, tradeOffset) {
   if (!metadata) return 'カーソル情報なし';
   if (metadata.kind === 'execution' || !datetime) return '対象外';

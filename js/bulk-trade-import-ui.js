@@ -60,6 +60,11 @@ function openBulkCrop(image) {
     dialog.close();
     renderBulkTradeImport();
   };
+  const cancel = () => {
+    if (JSON.stringify(rectangle) === JSON.stringify(image.metadata?.crop ?? null) || confirmJournalDiscard()) dialog.close();
+  };
+  dialog.querySelector('[data-crop-cancel]').onclick = cancel;
+  dialog.oncancel = event => { event.preventDefault(); cancel(); };
   dialog.querySelector('[data-crop-apply]').onclick = () => apply(rectangle);
   dialog.querySelector('[data-crop-clear]').onclick = () => apply(undefined);
   dialog.querySelector('[data-crop-preview]').onclick = async () => {
@@ -77,8 +82,35 @@ function openBulkCrop(image) {
 function bulkTradeElement(id) { return document.getElementById('bulk-trade-' + id); }
 
 function openBulkTradeImport() {
+  if (bulkTradeElement('dialog').open) return;
   bulkTradeElement('dialog').showModal();
+  history.pushState({...history.state, tjBulkImport:true},'',location.href);
 }
+
+function requestCloseBulkTradeImport() {
+  if (bulkTradeBusy) return false;
+  if ((bulkTradeFiles.length || bulkTradeElement('text').value.trim()) && !confirmJournalDiscard()) return false;
+  for (const id of ['journal-crop-dialog','bulk-link-sheet']) {
+    const nested = document.getElementById(id);
+    if (nested?.open) nested.close();
+  }
+  bulkTradeElement('dialog').close();
+  if (history.state?.tjBulkImport) history.back();
+  return true;
+}
+
+if (typeof window !== 'undefined') window.addEventListener('popstate', event => {
+  if (event.state?.tjBulkImport) {
+    if (!bulkTradeElement('dialog').open) {
+      const {tjBulkImport, ...state} = event.state;
+      history.replaceState(state,'',location.href);
+    }
+    return;
+  }
+  if (bulkTradeElement('dialog').open && !requestCloseBulkTradeImport()) {
+    history.pushState({...history.state,tjBulkImport:true},'',location.href);
+  }
+});
 
 function resetBulkTradeImport() {
   for (const file of bulkTradeFiles) if (file.thumbnail) URL.revokeObjectURL(file.thumbnail);
@@ -163,7 +195,7 @@ function bulkTradeImageRecords(plan, drafts) {
       const { draft, event } = plan.targets.get(link.key);
       const groupKey = JSON.stringify([draft.key, link.category]);
       if (!groups.has(groupKey)) {
-        const record = { ...file.image, id: uid(), category: link.category, importImageRefs: [], ...(metadata ? { cursorMetadata: { ...metadata, ...(validCursorOffset(bulkReviewOffset) ? { tradeOffset: bulkReviewOffset } : {}) } } : {}) };
+        const record = { ...file.image, id: uid(), category: link.category, importImageRefs: [], ...(metadata ? { cursorMetadata: journalCursorMetadata(metadata, bulkReviewOffset) } : {}) };
         records.get(draft.key).push(record);
         groups.set(groupKey, record);
       }
