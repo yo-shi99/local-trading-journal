@@ -57,7 +57,7 @@ const update = (type='Partial SL',quantity='.005',pnl='-2.5892',hour=11) => `更
     await test('legacy stock cards and daily summary preserve cents without events',async page=>{
       await page.evaluate(async()=>{await dbPut('trades',{id:'legacy-stock',symbol:'OLD',type:'stock',side:'long',date:'2026-10-29',entryPrice:100,exitPrice:106.17,quantity:2,commission:0,fees:0,notes:'',tags:[],mistakes:[],rules:[]});await _initStorageCore();switchView('trades');});
       assert.ok((await page.locator('#trades-body').innerText()).includes('$12.34'));
-      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);}); assert.equal(await page.locator('#trade-detail-overlay .ti-pnl').innerText(),'$12.34');
+      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);}); assert.equal(await page.locator('#trade-detail-overlay .ti-pnl').innerText(),'+$12.34');
       assert.ok((await page.locator('#day-summary').innerText()).includes('$12.34'));
     });
     await test('delayed confirmed legacy save cannot close another editor opened after Back',async page=>{
