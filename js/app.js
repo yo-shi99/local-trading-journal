@@ -1,6 +1,6 @@
-const state = { view: 'calendar', tradesVisited: false };
+const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.21.1';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -434,6 +434,7 @@ document.addEventListener('keydown', e => {
 
     // Pre-load all data into memory before first render
     await _initStorageCore();
+    switchView(state.view);
     await _initOptionStrategiesStorage();
     await _initWotpStorage();
     await _initPlansStorage();

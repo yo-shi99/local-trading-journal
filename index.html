@@ -19,7 +19,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.21.0</div>
+    <div class="logo-version" id="app-version">v1.21.1</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -74,16 +74,16 @@
       </button>
     </div>
   </div>
-  <button type="button" onclick="openBulkTradeImport()">一括登録</button>
-  <button type="button" onclick="openPineExport()">Pine Export</button>
+  <button type="button" onclick="openBulkTradeImport()"><span aria-hidden="true">▤</span> 一括登録</button>
+  <button type="button" onclick="openPineExport()"><span aria-hidden="true">↗</span> Pine Export</button>
 </div>
-<div class="journal-stats-title"><h2>トレード成績</h2><label>集計期間 <select onchange="this.value ? applyDrPreset(this.value) : clearDrPicker()"><option value="">全期間</option><option value="thisweek">今週</option><option value="thismonth">今月</option><option value="last30">過去30日</option></select></label></div>
+<div class="journal-stats-title"><h2>トレード成績</h2><label><select aria-label="集計期間" onchange="this.value ? applyDrPreset(this.value) : clearDrPicker()"><option value="">全期間</option><option value="thisweek">今週</option><option value="thismonth">今月</option><option value="last30">過去30日</option></select></label></div>
 <!-- ─── STATS BAR ─── -->
 <div class="stats-bar" id="stats-bar"></div>
 
   <nav class="nav">
-    <button class="nav-btn active" id="nav-cal" onclick="switchView('calendar')">カレンダー</button>
-    <button class="nav-btn" id="nav-trades" onclick="switchView('trades')">トレード一覧</button>
+    <button class="nav-btn active" id="nav-trades" onclick="switchView('trades')">トレード一覧</button>
+    <button class="nav-btn" id="nav-cal" onclick="switchView('calendar')">カレンダー</button>
     <button class="nav-btn" id="nav-plan" onclick="switchView('plan')">Trade Plan</button>
     <button class="nav-btn" id="nav-reports" onclick="switchView('reports')">Reports</button>
     <button class="nav-btn" id="nav-banking" onclick="switchView('banking')">🏦 Banking</button>
@@ -254,6 +254,10 @@
   <div id="view-reports" style="display:none">
     <div class="reports-layout">
       <!-- Primary report-type tabs -->
+      <label class="reports-mobile-type"><select id="reports-mobile-type" aria-label="Reportsカテゴリ" onchange="switchReportType(this.value)">
+        <option value="daytime">Day &amp; Time</option><option value="risk">Risk</option><option value="ticker">Ticker Symbols</option>
+        <option value="tags">Tags</option><option value="dte">Options: DTE</option><option value="perf">Performance</option>
+      </select></label>
       <div class="reports-type-tabs">
         <button class="report-type-tab active" id="rtype-daytime" onclick="switchReportType('daytime')">Day &amp; Time</button>
         <button class="report-type-tab"        id="rtype-risk"    onclick="switchReportType('risk')">Risk</button>
@@ -431,8 +435,8 @@
 
   <!-- Trades View -->
   <div id="view-trades" style="display:none">
-    <div class="journal-density"><label>表示密度 <select id="journal-density" onchange="setJournalDensity(this.value)">
-      <option value="standard">標準</option><option value="compact">コンパクト</option></select></label></div>
+    <div class="journal-density"><span id="journal-trade-count"></span><label>表示密度 <select id="journal-density" onchange="setJournalDensity(this.value)">
+      <option value="standard">標準</option><option value="compact">簡易</option></select></label><select aria-label="並び替え" onchange="sortBy(this.value)"><option value="date">日時</option><option value="symbol">銘柄</option><option value="pnl">損益</option></select></div>
     <div class="trades-toolbar">
       <button class="trades-bulk-btn" onclick="openBulkTradesView()">&#9783; Bulk Trades</button>
     </div>
@@ -440,22 +444,6 @@
       <div id="trades-pg-top"></div>
       <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th class="col-rownum">#</th>
-              <th onclick="sortBy('date')">Date &#8597;</th>
-              <th onclick="sortBy('symbol')">Symbol &#8597;</th>
-              <th>Side</th>
-              <th>Type</th>
-              <th>Legs</th>
-              <th onclick="sortBy('pnl')">Net P&amp;L &#8597;</th>
-              <th>Mistakes</th>
-              <th>Rules</th>
-              <th>Tags</th>
-              <th>Notes</th>
-              <th></th>
-            </tr>
-          </thead>
           <tbody id="trades-body"></tbody>
         </table>
       </div>

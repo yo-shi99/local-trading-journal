@@ -13,6 +13,7 @@ function initReportsView() {
 }
 
 function switchReportType(type) {
+  document.getElementById("reports-mobile-type").value = type;
   activeReportType = type;
   ['daytime', 'risk', 'ticker', 'tags', 'dte', 'perf'].forEach(function(t) {
     document.getElementById('rtype-' + t).classList.toggle('active', t === type);
