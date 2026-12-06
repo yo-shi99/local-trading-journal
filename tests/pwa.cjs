@@ -38,7 +38,7 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     const errors = [];
     const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => d.accept()); };
     watch(page);
-    await page.goto(base); await page.waitForSelector('.day-cell');
+    await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'});
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     const registration = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
@@ -227,12 +227,15 @@ const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': '
     await context.setOffline(true);
     await page.evaluate(() => openTradeDetail(load().find(t => t.symbol === 'ETH').id)); await page.locator('[data-detail-tab=images]').click();
     const manager = page.locator('[data-saved-shots]');
-    await manager.locator('[data-saved-shot-add-category]').selectOption('Other');
+    await manager.locator('.saved-shot-picker summary').click(); await manager.locator('[data-saved-shot-add-category]').selectOption('Other');
     await manager.locator('[data-saved-shot-input]').setInputFiles({ name: 'post-update.png', mimeType: 'image/png', buffer: image });
     await manager.getByText('画像を追加しました。', { exact: true }).waitFor();
-    await manager.getByLabel('post-update.pngのカテゴリ').selectOption('Update');
-    await manager.getByText('カテゴリを変更しました。', { exact: true }).waitFor();
-    await manager.getByRole('button', { name: 'post-update.pngを削除' }).click();
+    await manager.getByRole('button',{name:'post-update.pngを編集'}).click();
+    await page.locator('dialog[aria-label="画像を編集"] select[name=category]').selectOption('Update');
+    await page.locator('[data-image-save]').click();
+    await manager.getByText('画像情報を保存しました。', { exact: true }).waitFor();
+    await manager.getByRole('button',{name:'post-update.pngを編集'}).click();
+    await page.locator('[data-image-delete]').click();
     await manager.getByText('画像を削除しました。', { exact: true }).waitFor();
     await page.reload(); await page.waitForFunction(() => load().length === 2);
     assert.deepEqual(await page.evaluate(async () => (await screenshotsForBackup(await dbSnapshot())).trades), preManagement);

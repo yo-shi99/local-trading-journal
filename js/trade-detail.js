@@ -143,7 +143,7 @@ function openJournalEditTargets(trade) {
     const target=event.target.closest('[data-journal-edit-target]');
     if (!target) return;
     dialog.close();
-    if (target.dataset.journalEditTarget==='common') editTradeEntry('fields');
+    if (target.dataset.journalEditTarget==='common' && !isCryptoTrade(trade)) editTradeEntry('fields');
     else openEventEditor(target.dataset.journalEditTarget);
   };
   dialog.showModal();
@@ -175,7 +175,7 @@ const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
-  const event=summary?trade.finalSummary:target==='review'&&trade.exitUpdate?{type:'Exit Review',rawText:trade.exitUpdate.rawText}:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||'',rawTextFormat:trade.cryptoJournal.analysisTextFormat ?? (trade.bulkImportReceipt ? 'bulk-v1' : undefined)}:trade.events?.find(e=>e.id===target);if(!event)return;
+  const event=target==='common'?{type:'Trade共通情報'}:summary?trade.finalSummary:target==='review'&&trade.exitUpdate?{type:'Exit Review',rawText:trade.exitUpdate.rawText}:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||'',rawTextFormat:trade.cryptoJournal.analysisTextFormat ?? (trade.bulkImportReceipt ? 'bulk-v1' : undefined)}:trade.events?.find(e=>e.id===target);if(!event)return;
   eventEditDraft={tradeId:trade.id,target,type:summary?'Final Summary':event.type,revision:updateImportRevision(trade),
     entryFields:{},entrySymbol:null,mode:'import',event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',allowBulkFormatSelection:Boolean(trade.bulkImportReceipt && !event.rawTextFormat && !summary),preview:null};
   history.pushState({...history.state,tjEventEditor:true},'',location.href);renderEventEditor();
@@ -188,6 +188,7 @@ function eventEditorFields(type) {
 }
 function renderEventEditor(){
   const d=eventEditDraft,summary=d.target==='summary',v=x=>escHtml(String(x??''));
+  if (d.target==='common') return renderJournalCommonEditor(d);
   const fields=eventEditorFields(d.type);
   const t=load().find(trade=>trade.id===d.tradeId), c=t.cryptoJournal;
   const isReview=d.type==='Exit Review', isEntry=d.type==='Entry' && c;
@@ -215,10 +216,22 @@ function renderEventEditor(){
       : `<input id="event-edit-${key}" type="${type}" step="any" value="${v(d.event[key])}">`}</label>`).join('')}
     ${exitFields?`<label>振り返り<textarea id="event-edit-review">${v(d.exitUpdate.review)}</textarea></label>${EXIT_ANALYSIS_FIELDS.map(([key,label])=>`<label>${label}<textarea id="event-edit-${key}">${v(d.exitUpdate.analysis?.[key])}</textarea></label>`).join('')}`:''}
     </div>
-    ${related.length ? `<details><summary>関連画像 ${related.length}枚</summary><div class="screenshot-grid">${screenshotTiles(related,t.id)}</div></details>` : ''}
+    <details><summary>関連画像 ${related.length}枚</summary>
+      ${related.length ? `<div class="screenshot-grid">${screenshotTiles(related,t.id)}</div>` : ''}
+      <button type="button" data-edit-open-images>関連画像を管理</button></details>
     <div id="event-edit-preview" role="status"></div><div class="journal-editor-actions"><button id="event-edit-preview-button">変更を確認</button><button id="event-edit-save" disabled>変更を保存</button><button id="event-edit-cancel">Cancel</button></div></section>`;
   for (const button of document.querySelectorAll('[data-event-mode]')) button.onclick=()=>setJournalEventEditMode(button.dataset.eventMode);
   setJournalEventEditMode(d.mode);
+  document.querySelector('[data-edit-open-images]').onclick=()=>{
+    if(d.dirty && !confirmJournalDiscard())return;
+    journalDetailTab='images';
+    closeEventEditor();
+    const filter=document.querySelector('[data-saved-event-filter]');
+    if(filter&&Array.from(filter.options).some(option=>option.value===reference)){
+      filter.value=reference;
+      filter.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  };
   document.getElementById('event-edit-analyse').onclick=analyseEventEdit;
   document.getElementById('event-edit-preview-button').onclick=previewEventEdit;
   document.getElementById('event-edit-save').onclick=saveEventEdit;
@@ -229,6 +242,32 @@ function renderEventEditor(){
   document.getElementById('event-editor').oninput=()=>{d.preview=null;document.getElementById('event-edit-save').disabled=true;};
   document.getElementById('event-editor').scrollIntoView({block:'start'});
 }
+function renderJournalCommonEditor(d) {
+  const trade=load().find(trade=>trade.id===d.tradeId), host=document.getElementById('event-editor-host');
+  const groups=[['tags','タグ',loadTags()],['rules','ルール',loadRules()],['mistakes','ミス',loadMistakes()]];
+  host.innerHTML=`<section id="event-editor" class="event-editor journal-detail-card"><h3>Trade共通情報</h3><p>${escHtml(trade.symbol)}</p>
+    <label>メモ<textarea id="journal-common-notes">${escHtml(trade.notes??'')}</textarea></label>
+    ${groups.map(([key,label,items])=>`<fieldset><legend>${label}</legend>${items.map(item=>`<label><input name="${key}" type="checkbox" value="${escHtml(item.id)}" ${trade[key]?.includes(item.id)?'checked':''}> ${escHtml(item.text)}</label>`).join('')||'登録なし'}</fieldset>`).join('')}
+    <p id="event-edit-preview" role="status"></p><div class="journal-editor-actions"><button id="event-edit-save">変更を保存</button><button id="event-edit-cancel">Cancel</button></div></section>`;
+  host.oninput=()=>{d.dirty=true;};
+  host.querySelector('#event-edit-cancel').onclick=()=>{if (!d.dirty||confirmJournalDiscard()) closeEventEditor();};
+  host.querySelector('#event-edit-save').onclick=async()=>{
+    if(eventEditBusy)return;
+    const button=host.querySelector('#event-edit-save');
+    eventEditBusy=true;button.disabled=true;
+    try{
+      const common=Object.fromEntries(groups.map(([key])=>[key,[...host.querySelectorAll('[name='+key+']:checked')].map(input=>input.value)]));
+      common.notes=host.querySelector('#journal-common-notes').value;
+      await mutateTradeHistory(d.tradeId,d.target,{common},d.revision);
+      if(eventEditDraft===d) closeEventEditor();
+      refreshTradeManagementViews();
+    }catch(error){
+      if(eventEditDraft===d){host.querySelector('#event-edit-preview').textContent=error.message;button.disabled=false;}
+    }finally{eventEditBusy=false;}
+  };
+  host.scrollIntoView({block:'start'});
+}
+
 function setJournalEventEditMode(mode) {
   eventEditDraft.mode=mode;
   const editor=document.getElementById('event-editor');
@@ -255,6 +294,11 @@ function analyseEventEdit(){
     }else{
       const p=parseUpdateImportText(raw, { editing: true, indentedContinuation });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
       e=d.target==='summary'?p.summary:p.event;exit=p.exitUpdate;
+      if (d.target !== 'summary') {
+        if (!Object.hasOwn(p.fields,'reason')) delete e.reason;
+        if (!Object.hasOwn(p.fields,'memo') && !Object.hasOwn(p.fields,'review')) delete e.memo;
+      } else if (!Object.hasOwn(p.fields,'price')) delete e.price;
+
       if (d.target !== 'summary' && !Object.hasOwn(p.fields, 'realizedPnl')) delete e.realizedPnl;
       if((p.summary?'Final Summary':p.event.type)!==d.type)throw new Error('編集中eventと更新種別が一致しません。');
     }
@@ -288,7 +332,7 @@ function readEventEditPatch(){
     if(symbol!==trade.symbol) patch.entrySymbol=symbol;
     const get=id=>document.getElementById('event-entry-'+id).value;
     const strategy=get('strategy').trim();
-    Object.assign(patch.entryFields,{direction:get('direction'),stopLossPrice:cryptoNumber('event-entry-stopLossPrice'),
+    Object.assign(patch.entryFields,{entryReason:event.reason,review:event.memo,direction:get('direction'),stopLossPrice:cryptoNumber('event-entry-stopLossPrice'),
       takeProfitPrice:cryptoNumber('event-entry-takeProfitPrice'),strategy:!strategy||CRYPTO_STRATEGIES.includes(strategy)?strategy:'その他',
       strategyOther:!strategy||CRYPTO_STRATEGIES.includes(strategy)?'':strategy,
       orderFlow:{...trade.cryptoJournal.orderFlow,...Object.fromEntries(CRYPTO_FLOW_FIELDS.map(([key])=>[key,get('orderFlow-'+key)]))},
@@ -318,6 +362,7 @@ function previewEventEdit(){
   try{
     const d=eventEditDraft,trade=load().find(t=>t.id===d.tradeId),patch=readEventEditPatch();
     const next=tradeMutationCandidate(trade,d.target,patch),s=getResolvedTradeState(next);
+    assertJournalEditedEntryUnique(trade,next,load());
     const before=getResolvedTradeState(trade);
     const original=d.target==='legacy-entry'?{datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee}
       :d.target==='summary'?trade.finalSummary:trade.events?.find(event=>event.id===d.target);
@@ -331,9 +376,11 @@ function previewEventEdit(){
     const show=(value,kind)=>kind==='date'?journalDateTime(value):kind?journalNumber(value,kind):String(value??'—');
     const cells=([label,oldValue,newValue,kind])=>`<tr class="${Object.is(oldValue,newValue)?'':'journal-changed'}"><th scope="row">${escHtml(label)}</th>
       ${[oldValue,newValue].map(value=>`<td title="${escHtml(String(value??'—'))}">${escHtml(show(value,kind))}</td>`).join('')}</tr>`;
+    const precision=rows.filter(([,oldValue,newValue,kind])=>!Object.is(oldValue,newValue)&&show(oldValue,kind)===show(newValue,kind));
     d.preview={patch,proof:JSON.stringify(patch)};
     document.getElementById('event-edit-preview').innerHTML=`<p>${escHtml(s.status+' · '+(s.result??''))}</p>
       ${rows.length ? `<table class="journal-edit-compare"><thead><tr><th>項目</th><th>変更前</th><th>変更後</th></tr></thead><tbody>${rows.map(cells).join('')}</tbody></table>` : ''}
+      ${precision.length ? `<details><summary>変更の保存精度</summary><ul>${precision.map(([label,oldValue,newValue])=>`<li>${escHtml(label+' · '+String(oldValue)+' → '+String(newValue))}</li>`).join('')}</ul></details>` : ''}
       ${s.issues.length ? `<p>警告 · ${escHtml(s.issues.map(i=>i.code).join(', '))}</p>` : ''}
       ${d.parseNotice ? '<p>'+escHtml(d.parseNotice)+'</p>' : ''}`;
     document.getElementById('event-edit-save').disabled=false;

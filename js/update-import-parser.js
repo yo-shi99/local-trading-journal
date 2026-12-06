@@ -112,6 +112,7 @@ function parseUpdateImportText(rawText, { editing = false, indentedContinuation 
 function updateImportRevision(trade) {
   return JSON.stringify({ id: trade.id, symbol: trade.symbol, type: trade.type, date: trade.date, side: trade.side,
     cryptoJournal: trade.cryptoJournal, legs: trade.legs, entryPrice: trade.entryPrice, quantity: trade.quantity,
+    notes:trade.notes,tags:trade.tags,mistakes:trade.mistakes,rules:trade.rules,
     events: trade.events, exitUpdate: trade.exitUpdate, historyMode: trade.historyMode, finalSummary: trade.finalSummary,
     screenshots: trade.screenshots?.map(({ blob, dataUrl, ...metadata }) => metadata) });
 }

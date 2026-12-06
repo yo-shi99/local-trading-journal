@@ -16,7 +16,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     page.on('dialog', dialog => dialog.accept());
     try {
       await page.goto(base);
-      await page.waitForSelector('.day-cell');
+      await page.waitForSelector('.day-cell',{state:'attached'});
       await page.evaluate(() => openBulkTradeImport());
       await run(page, context);
       assert.deepEqual(errors, []);
@@ -57,7 +57,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.locator('#bulk-trade-save').click();
       await waitStatus(page, '2件のTradeを登録しました');
       await page.reload();
-      await page.waitForSelector('.day-cell');
+      await page.waitForSelector('.day-cell',{state:'attached'});
       const saved = await page.evaluate(async () => {
         const snapshot = await dbSnapshot();
         const backup = JSON.parse(JSON.stringify(await screenshotsForBackup(snapshot)));
@@ -100,7 +100,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.evaluate(async () => Promise.all([confirmBulkTradeImport(), confirmBulkTradeImport()]));
       await waitStatus(page, '1件のTradeを登録しました');
       await page.reload();
-      await page.waitForSelector('.day-cell');
+      await page.waitForSelector('.day-cell',{state:'attached'});
       await page.evaluate(() => openBulkTradeImport());
       await analyse(page, samples[0]);
       assert.match(await page.locator('#bulk-trade-preview').innerText(), /重複候補Trade 1件/);
@@ -127,7 +127,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     await test('two tabs attempting the same batch save at most once', async (page, context) => {
       const other = await context.newPage();
       await other.goto(base);
-      await other.waitForSelector('.day-cell');
+      await other.waitForSelector('.day-cell',{state:'attached'});
       const save = p => p.evaluate(async text => {
         const { drafts } = previewBulkTradeImport(text);
         try { await saveBulkTradeImport({ drafts, trades: drafts.map(d => d.trade), text, duplicates: new Map() }); return 'saved'; }
@@ -293,7 +293,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       await page.waitForFunction(() => navigator.serviceWorker.controller);
       await context.setOffline(true);
       await page.reload();
-      await page.waitForSelector('.day-cell');
+      await page.waitForSelector('.day-cell',{state:'attached'});
       await page.evaluate(() => openBulkTradeImport());
       await analyse(page, samples[3]);
       await page.locator('#bulk-trade-save').click();

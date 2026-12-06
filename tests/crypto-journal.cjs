@@ -14,7 +14,7 @@ const fs = require('node:fs/promises');
     page.on('pageerror', e => errors.push(e.message));
     page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); });
     try {
-      await page.goto(base); await page.waitForSelector('.day-cell');
+      await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'});
       await fn(page, dialogs);
       assert.deepEqual(errors, []);
       console.log('PASS', name); passed++;
@@ -68,6 +68,7 @@ const fs = require('node:fs/promises');
       assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), 8.25);
       assert.deepEqual(await page.evaluate(() => load().map(t => getOpenQty(t))), [0, 0]);
       await page.locator('#nav-trades').click();
+      await page.locator('#trades-body summary').first().click();
       assert.ok((await page.locator('#trades-body').innerText()).includes('Breakout'));
       assert.ok((await page.locator('#trades-body').innerText()).includes('Short'));
       for (const trade of records) {
@@ -75,8 +76,7 @@ const fs = require('node:fs/promises');
         await page.waitForFunction(id => editingId === id && document.getElementById('crypto-fields').hidden === false, trade.id);
         assert.equal(await page.locator('#crypto-pnl').inputValue(), String(trade.cryptoJournal.realizedPnl));
         assert.ok((await page.locator('#trade-detail-overlay').textContent()).includes('エントリー根拠'));
-        const flow = page.locator('.crypto-trade-details details').first();
-        await flow.evaluate(el => { el.open = true; });
+        const flow = page.locator('[data-analysis-panel=entry] .journal-detail-card').filter({hasText:'Order Flow'});
         assert.ok((await flow.innerText()).includes('下降、価格は横ばい'));
         assert.equal(await page.locator('#crypto-flow-footprint').inputValue(), '上部でBuy Absorption');
         await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('編集済み\n振り返り');

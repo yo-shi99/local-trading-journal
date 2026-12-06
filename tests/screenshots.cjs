@@ -14,7 +14,7 @@ const fs = require('node:fs/promises');
     page.on('pageerror', e => errors.push(e.message));
     const accept = async d => { dialogs.push(d.message()); await d.accept(); };
     page.on('dialog', accept);
-    try { await page.goto(base); await page.waitForSelector('.day-cell'); await fn(page, accept); assert.deepEqual(errors, []); console.log('PASS', name); passed++; }
+    try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page, accept); assert.deepEqual(errors, []); console.log('PASS', name); passed++; }
     finally { await context.close(); }
   }
   async function image(page, name = 'chart.png', width = 2400, height = 1200) {

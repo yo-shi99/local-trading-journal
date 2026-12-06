@@ -16,7 +16,7 @@ function tradeStateAndEventsHtml(trade, compact = false) {
     ${s.issues.length ? `<ul class="trade-state-warnings" role="status">${s.issues.map(issue => `<li>${value(issue.code)}${issue.message ? ': ' + value(issue.message) : ''}</li>`).join('')}</ul>` : ''}
     <dl class="trade-state-grid">${metrics.map(([label, v]) => `<div><dt>${label}</dt><dd>${label === 'Total Fees'?escHtml(formatFinancialNumber(v)):value(v)}</dd></div>`).join('')}</dl>
     <p class="crypto-hint">表示・カレンダー・統計は同じ決済結果を参照します。Entryの保存値は変更しません。</p></section>`;
-  return `${compact ? '' : technical}<section class="trade-events-panel" aria-label="売買履歴"><h3>売買履歴 / Trade Events</h3>
+  return `${compact ? '' : technical}<section class="trade-events-panel" aria-label="売買履歴">${compact ? '' : '<h3>売買履歴 / Trade Events</h3>'}
       <ol class="trade-event-list">${['New Entry','Final Summary','Exit Review'].map(type => {
         const count = (trade.screenshots ?? []).filter(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type)).length;
         return count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id
@@ -92,4 +92,15 @@ function journalExitAnalysis(trade) {
     journalAnalysisCard('Order Flow',fields(flow)) +
     journalAnalysisCard('詳細分析',fields(EXIT_ANALYSIS_FIELDS.map(([key])=>key).filter(key=>key!=='exitPriceStructure'&&!flow.includes(key)))) +
     journalAnalysisCard('Exit Review・振り返り',[['振り返り',u.review],['メモ',u.memo]]) + journalAnalysisRaw(u.rawText);
+}
+
+
+function journalBaselineCard(trade) {
+  const entry=getLegacyEntryBaseline(trade);
+  if (!entry) return '';
+  const count=(trade.screenshots??[]).filter(image=>image.importImageRefs?.some(ref=>!ref.eventId&&ref.type==='New Entry')).length;
+  return `<li class="trade-event-card journal-entry-baseline event-en"><strong>New Entry</strong><p>${journalDateTime(entry.datetime)}</p>
+    <p class="journal-fill-price"><b>${journalNumber(entry.price,'price')}</b> × ${journalNumber(entry.quantity)}</p>
+    ${trade.cryptoJournal ? `<p>手数料 ${journalNumber(trade.cryptoJournal.entryFee,'fee')}</p>` : ''}
+    ${count ? `<button data-event-images="@New Entry">画像 ${count}枚</button>` : ''}</li>`;
 }

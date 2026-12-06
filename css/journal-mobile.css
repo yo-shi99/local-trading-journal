@@ -305,10 +305,6 @@ body.journal-simple #view-trades tr.journal-trade-row { border-inline-start: 3px
 .event-en { --event-color:#86b9fd; } .event-ad { --event-color:#82deee; } .event-tp { --event-color:#78d9a2; }
 .event-sl { --event-color:#ff9096; } .event-ex { --event-color:#f4cd70; }
 .journal-density { display: flex; justify-content: flex-end; padding-block: 6px; }
-body.journal-simple #view-trades[data-density="compact"] td:not(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(7)),
-body.journal-simple #view-trades[data-density="compact"] th:not(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(7)),
-body.journal-simple #view-trades[data-density="compact"] td:nth-child(3) > :not(.journal-trade-name),
-body.journal-simple #view-trades[data-density="compact"] .trade-pnl-pct { display:none; }
 #update-import-source summary, #crypto-fields summary { cursor: pointer; }
 #update-import-preview { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
 #update-import .update-import-actions { position: sticky; bottom: 0; background: var(--surface); padding-bottom: max(8px,env(safe-area-inset-bottom)); z-index: 1; }
@@ -333,23 +329,6 @@ body.journal-simple #view-trades[data-density="compact"] .trade-pnl-pct { displa
 .journal-crop-stage { position:relative; touch-action:none; }
 .journal-crop-stage img { display:block; width:100%; user-select:none; }
 .journal-crop-stage span { position:absolute; outline:2px solid #fff; background:#7569ff38; pointer-events:none; }
-.journal-card-supplement,.journal-card-dates,.journal-card-net { display:none; }
-.journal-stats-title label { display:flex; align-items:center; gap:.4rem; }
-@media (max-width:1024px) {
- body.journal-simple #view-trades .journal-trade-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:6px 8px; }
- body.journal-simple #view-trades .journal-trade-row td:nth-child(3) { grid-area:1 / 1 / 2 / 3; }
- body.journal-simple #view-trades .journal-trade-row td:nth-child(4) { grid-area:2 / 1; }
- body.journal-simple #view-trades .journal-trade-row td:nth-child(2) { grid-area:3 / 1; }
- body.journal-simple #view-trades .journal-trade-row td:nth-child(7) { grid-area:2 / 2 / 4 / 3; text-align:end; align-self:center; }
- body.journal-simple #view-trades .journal-trade-row .journal-card-supplement { grid-column:1/-1; display:block; }
- body.journal-simple #view-trades .journal-trade-row :is(.journal-card-dates,.journal-card-net) { display:block; }
- body.journal-simple #view-trades .journal-trade-row .journal-card-net strong { display:block; font-size:1.25rem; }
- body.journal-simple #view-trades .journal-trade-row :is(td:nth-child(1),td:nth-child(6),td:nth-child(8),td:nth-child(9),td:nth-child(10),td:nth-child(11),.journal-table-date) { display:none; }
- body.journal-simple #view-trades .journal-trade-row td::before { display:none; }
- body.journal-simple #view-trades .journal-trade-row .journal-card-values { display:flex; flex-wrap:wrap; gap:8px 14px; margin:4px 0; }
- body.journal-simple #view-trades .journal-trade-row .journal-card-values dd { margin:0; }
- body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .journal-card-supplement { display:none; }
-}
 .journal-entry-modes { display:flex; flex-wrap:wrap; gap:8px; margin-block:8px; }
 .journal-entry-modes button { background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:0 8px; }
 .journal-entry-modes [aria-pressed="true"] { border-color:var(--accent); }
@@ -369,11 +348,11 @@ body.journal-simple .header { display:flex; flex-wrap:nowrap; min-height:54px; p
 body.journal-simple .header .logo { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; min-width:0; grid-column:auto; }
 body.journal-simple .header .logo-name { font-size:clamp(14px,4vw,20px); }
 body.journal-simple .header .util-dropdown { margin-inline-start:auto; flex:none; }
-body.journal-simple .header .header-util-btn { width:auto; min-height:40px; padding:0 8px; }
+body.journal-simple .header .header-util-btn { width:auto; min-height:44px; padding:0 8px; }
 .journal-actions, body.journal-simple > .nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .journal-actions > button, .journal-actions .header-add-btn { width:100%; min-height:44px; font-size:clamp(11px,3.4vw,14px); padding:4px; white-space:normal; }
 .journal-actions .header-add-btn { background:var(--journal-accent); color:#fff; }
-body.journal-simple > .nav .nav-btn { min-width:0; min-height:42px; padding:4px; font-size:13px; border-radius:8px; }
+body.journal-simple > .nav .nav-btn { min-width:0; min-height:44px; padding:4px; font-size:13px; border-radius:8px; }
 body.journal-simple > .nav .nav-btn.active, .journal-detail-tabs button[aria-selected="true"],
 .journal-segments button[aria-pressed="true"] { color:#fff; background:var(--journal-accent); border-color:var(--journal-accent); font-weight:700; }
 body.journal-simple select { color:var(--text); background:var(--surface2); border:1px solid var(--border); border-radius:8px; color-scheme:dark; }
@@ -469,3 +448,5 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .journal-edit-compare { width:100%; table-layout:fixed; border-collapse:collapse; margin-block:8px; }
 .journal-edit-compare :is(th,td) { text-align:start; padding:5px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 .journal-edit-compare .journal-changed { background:color-mix(in srgb,var(--journal-accent) 20%,transparent); }
+
+.journal-detail .trade-state-panel .trade-state-warnings { margin-block:8px; }

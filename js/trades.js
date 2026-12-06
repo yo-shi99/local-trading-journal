@@ -43,10 +43,6 @@ function _buildPaginationHTML(total, totalPages) {
       : `<button class="tpg-page${p === tradePage ? ' active' : ''}" onclick="setTradePage(${p})">${p}</button>`
   ).join('');
 
-  const perPageBtns = [50, 100, 200, 250].map(n =>
-    `<button class="tpg-size${n === tradePageSize ? ' active' : ''}" onclick="setTradePageSize(${n})">${n}</button>`
-  ).join('');
-
   return `<div class="trades-pagination">
     <div class="tpg-left" ${totalPages === 1 ? 'hidden' : ''}>
       <button class="tpg-nav" onclick="setTradePage(${tradePage - 1})" ${tradePage === 1 ? 'disabled' : ''}>&#8592; Prev</button>
@@ -55,10 +51,8 @@ function _buildPaginationHTML(total, totalPages) {
     </div>
     <div class="tpg-right">
       <span class="tpg-info">Showing <strong>${start}–${end}</strong> of <strong>${total}</strong> trade${total !== 1 ? 's' : ''}</span>
-      <div class="tpg-sizes">
-        <span class="tpg-size-label">Per page:</span>
-        ${perPageBtns}
-      </div>
+      <label>表示件数 <select aria-label="1ページあたりの表示件数" onchange="setTradePageSize(Number(this.value))">
+        ${[50,100,200,250].map(n=>`<option ${n===tradePageSize?'selected':''}>${n}</option>`).join('')}</select></label>
     </div>
   </div>`;
 }
@@ -105,7 +99,7 @@ function renderTrades() {
   const pgTop  = document.getElementById('trades-pg-top');
   const pgBot  = document.getElementById('trades-pg-bot');
   if (pgTop) pgTop.innerHTML = pgHTML;
-  if (pgBot) pgBot.innerHTML = pgHTML;
+  if (pgBot) pgBot.innerHTML = totalPages > 1 ? pgHTML : '';
 
   document.getElementById("journal-trade-count").textContent = total + "件";
   const tbody = document.getElementById('trades-body');
@@ -176,7 +170,7 @@ function renderTrades() {
       <details><summary><span>${count}約定 · ${t.screenshots?.length ?? 0}画像</span>補足詳細</summary>
       <dl class="journal-card-values"><div><dt>Gross P&L</dt><dd>${tradePnlDisplay(resolved,resolved.grossRealizedPnl,n=>journalNumber(n,'pnl'))}</dd></div>
       <div><dt>Fees</dt><dd>${journalNumber(resolved.totalFees,'fee')}</dd></div><div><dt>残数量</dt><dd>${journalNumber(resolved.remainingQuantity)}</dd></div></dl>
-      <p>${tradeModeLabel(t)} · ${resolved.status} ${typeLbl} ${stratPill} ${pnlPct !== null ? fmtPnlPct(pnlPct) : ''}</p>
+      <p>${tradeModeLabel(t)} · ${resolved.status} ${typeLbl} ${stratPill} ${escHtml(t.cryptoJournal?.strategy==='その他' ? t.cryptoJournal.strategyOther : t.cryptoJournal?.strategy ?? '')} ${pnlPct !== null ? fmtPnlPct(pnlPct) : ''}</p>
       ${mistakePills}${rulePills}${tagPills}${t.notes ? '<p>' + escHtml(t.notes) + '</p>' : ''}
       <div><button class="icon-btn" data-card-edit title="Edit">編集</button> <button class="icon-btn del" data-card-delete title="Delete">削除</button></div></details></div></td></tr>`;
   }).join('');

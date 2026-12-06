@@ -406,11 +406,11 @@ function openSavedImageSheet(section,id) {
         [cursor.offset,cursor.tradeOffset].some(offset=>offset && !validCursorOffset(offset))) {
       sheet.querySelector('[role=status]').textContent='カーソル日時とUTCオフセットを確認してください。'; return;
     }
-    const category=value('category'), description=value('description');
+    const category=value('category'), description=sheet.querySelector('[name=description]').value;
     sheet.close();
     await runSavedScreenshotOperation(section,tradeId=>mutateSavedScreenshots(tradeId,images=>images.map(item=>item.id!==id ? item :
-      {...item,...(category ? {category} : {}),description,
-        importImageRefs:[...(item.importImageRefs??[]).filter(ref=>!ref.eventId),...events.filter(e=>eventIds.includes(e.id)).map(e=>({type:e.type,eventId:e.id}))],
+      {...item,...(category ? {category} : {}),...(description || Object.hasOwn(item,'description') ? {description} : {}),
+        ...(item.importImageRefs || eventIds.length ? {importImageRefs:[...(item.importImageRefs??[]).filter(ref=>!ref.eventId),...events.filter(e=>eventIds.includes(e.id)).map(e=>({type:e.type,eventId:e.id}))]} : {}),
         ...(item.cursorMetadata || Object.values(cursor).some(Boolean) ? {cursorMetadata:{...item.cursorMetadata,...cursor}} : {})}
     ),{imageId:id,eventIds}),'画像情報を保存しました。');
   };

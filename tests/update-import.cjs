@@ -24,7 +24,7 @@ ROE: -3.96%
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
-    try { await page.goto(base); await page.waitForSelector('.day-cell'); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
+    try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
     finally { await context.close(); }
   }
   async function image(page) {
@@ -72,10 +72,10 @@ ROE: -3.96%
       }, raw);
       assert.deepEqual(await snapshot(page), before); assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
       await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await page.waitForFunction(() => updateImportPending !== null);
-      assert.deepEqual(await snapshot(page), before); assert.ok((await page.locator('#update-import-preview').innerText()).includes('79500'));
+      assert.deepEqual(await snapshot(page), before); assert.ok((await page.locator('#update-import-preview').innerText()).includes('79,500'));
       await confirm(page, 1);
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.totalEntryQuantity, .02); assert.equal(s.averageEntryPrice, 79500); assert.equal(s.remainingQuantity, .02);
-      assert.ok((await page.locator('.trade-event-card').innerText()).includes('Add Entry'));
+      assert.ok((await page.locator('.trade-event-card:not(.journal-entry-baseline)').innerText()).includes('Add Entry'));
       assert.equal(await page.evaluate(() => load()[0].events[0].rawText), raw);
     });
 

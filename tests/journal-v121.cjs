@@ -19,7 +19,7 @@ const sample = [...fs.readFileSync(require('node:path').join(__dirname,'../docs/
     };
     try {
       await page.goto(base);
-      await page.waitForSelector('.day-cell');
+      await page.waitForSelector('.day-cell',{state:'attached'});
       await run(page, capture);
       assert.deepEqual(errors, []);
       passed++;

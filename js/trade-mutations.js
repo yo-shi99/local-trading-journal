@@ -6,7 +6,13 @@ function protectRegisteredTradeAmount(previous, next, key, label) {
 }
 function tradeMutationCandidate(trade, targetId, patch, remove = false) {
   const next = structuredClone(trade);
-  if (targetId === 'legacy-entry') {
+  if (targetId === 'common') {
+    if (remove || !patch.common || typeof patch.common.notes!=='string' ||
+        ['tags','mistakes','rules'].some(key=>!Array.isArray(patch.common[key])||patch.common[key].some(id=>typeof id!=='string'))) {
+      throw new Error('Trade共通情報を確認してください。');
+    }
+    for(const key of ['notes','tags','mistakes','rules'])next[key]=patch.common[key];
+  } else if (targetId === 'legacy-entry') {
     if(remove)throw new Error('Entryは削除できません。');
     if (!isCryptoTrade(trade)) throw new Error('旧株式取引は従来の手動編集を使用してください。');
     protectRegisteredTradeAmount(next.cryptoJournal, patch.entryFields, 'entryFee', '手数料');
@@ -56,7 +62,7 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
     if (patch.exitUpdate.analysis) next.exitUpdate.analysis = { ...trade.exitUpdate?.analysis, ...patch.exitUpdate.analysis };
     validateExitUpdate(next.exitUpdate);
   }
-  if (!remove && targetId !== 'review') {
+  if (!remove && !['review','common'].includes(targetId)) {
     const current = getResolvedTradeState(trade);
     const revised = getResolvedTradeState(next);
     if (current.isValid && !revised.isValid) throw new Error('編集後の約定履歴が不整合です。' + revised.issues.map(issue=>issue.code).join(', '));
@@ -68,6 +74,12 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
   }
   // Delete may intentionally reopen or expose an inconsistent history. Never repair it.
   return next;
+}
+function assertJournalEditedEntryUnique(previous, candidate, trades) {
+  const key=bulkTradeEntryKey(candidate);
+  if (key && key!==bulkTradeEntryKey(previous) && trades.some(trade=>trade.id!==candidate.id && bulkTradeEntryKey(trade)===key)) {
+    throw new Error('初回約定が別のTradeと重複しています。');
+  }
 }
 async function mutateTradeHistory(tradeId, targetId, patch, expectedRevision, remove = false) {
   const db = await _openTjDb();
@@ -81,7 +93,16 @@ async function mutateTradeHistory(tradeId, targetId, patch, expectedRevision, re
       try {
         if (!req.result || updateImportRevision(req.result) !== expectedRevision) throw new Error('取引が別操作で更新されました。開き直してください。');
         updated = tradeMutationCandidate(req.result, targetId, patch, remove);
-        store.put(updated);
+        if (!remove && (patch.entryFields || patch.entrySymbol) && bulkTradeEntryKey(updated)!==bulkTradeEntryKey(req.result)) {
+          const entries=store.getAll();
+          entries.onsuccess=()=>{
+            try {
+              assertJournalEditedEntryUnique(req.result,updated,entries.result);
+              store.put(updated);
+            } catch(error) { failure=error; tx.abort(); }
+          };
+        } else store.put(updated);
+
       } catch(e) { failure=e; try { tx.abort(); } catch (_) { /* already aborted */ } }
     };
   });
