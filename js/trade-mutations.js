@@ -13,6 +13,8 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
     next.cryptoJournal = { ...next.cryptoJournal, ...patch.entryFields };
     validateCryptoJournal(next.cryptoJournal);
     next.date = next.cryptoJournal.entryAt.split('T')[0];
+  } else if (targetId === 'review') {
+    if (remove || !trade.exitUpdate || !patch.exitUpdate) throw new Error('Exit Reviewの編集対象がありません。');
   } else if (targetId === 'summary') {
     if (trade.historyMode !== 'summary' || remove) throw new Error('Final Summaryは編集のみ可能です。削除はできません。');
     next.finalSummary = { ...next.finalSummary, ...patch.summary };
@@ -53,6 +55,16 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
     next.exitUpdate = { review:'', reason:'', memo:'', ...next.exitUpdate, ...patch.exitUpdate };
     if (patch.exitUpdate.analysis) next.exitUpdate.analysis = { ...trade.exitUpdate?.analysis, ...patch.exitUpdate.analysis };
     validateExitUpdate(next.exitUpdate);
+  }
+  if (!remove && targetId !== 'review') {
+    const current = getResolvedTradeState(trade);
+    const revised = getResolvedTradeState(next);
+    if (current.isValid && !revised.isValid) throw new Error('編集後の約定履歴が不整合です。' + revised.issues.map(issue=>issue.code).join(', '));
+    const previousEvent=trade.events?.find(event=>event.id===targetId);
+    const editedEvent=next.events?.find(event=>event.id===targetId);
+    const key=event=>JSON.stringify([event.type,tradeEventTimeKey(event.datetime),event.price,event.quantity]);
+    if (previousEvent && editedEvent && key(previousEvent)!==key(editedEvent) &&
+        next.events.some(event=>event.id!==targetId && key(event)===key(editedEvent))) throw new Error('同じ約定が既に存在します。');
   }
   // Delete may intentionally reopen or expose an inconsistent history. Never repair it.
   return next;

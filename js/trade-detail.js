@@ -111,15 +111,42 @@ function renderTradeDetail() {
     }
     const action=e.target.closest('[data-detail-action]')?.dataset.detailAction;
     if(action==='close')closeTradeDetail();
-    if(action==='entry')editTradeEntry();
-    if(action==='entry-analysis')editTradeEntry('fields');
+    if(action==='edit')openJournalEditTargets(t);
     if(action==='append')editTradeEntry('append');
-    if(action==='entry-text')openEventEditor(tradeEntryTarget());
-    if(action==='summary')openEventEditor('summary');
     const edit=e.target.closest('[data-event-edit]');if(edit)openEventEditor(edit.dataset.eventEdit);
     const del=e.target.closest('[data-event-delete]');if(del)await deleteSavedEvent(del.dataset.eventDelete);
   };
   scheduleScreenshotCleanup();
+}
+function openJournalEditTargets(trade) {
+  const dialog = document.getElementById('journal-edit-targets');
+  const events = (trade.events ?? []).slice().sort((a,b)=>tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime)));
+  const targets = events.map(event=>({...event,key:event.id}));
+  if (trade.cryptoJournal && !events.some(event=>event.type==='Entry')) {
+    const {entryAt,entryPrice,positionSize} = trade.cryptoJournal;
+    targets.unshift({key:'legacy-entry',type:'Entry',datetime:entryAt,price:entryPrice,quantity:positionSize});
+  }
+  if (trade.finalSummary) targets.push({...trade.finalSummary,key:'summary',type:'Final Summary'});
+  if (trade.exitUpdate) targets.push({key:'review',type:'Exit Review'});
+  targets.push({key:'common',type:'Trade共通情報'});
+  dialog.querySelector('[data-target-list]').innerHTML=targets.map(target=>{
+    const ref=({ 'legacy-entry':'@New Entry',summary:'@Final Summary',review:'@Exit Review' })[target.key] ?? target.key;
+    const count=trade.screenshots?.filter(image=>image.importImageRefs?.some(item=>(item.eventId ?? '@'+item.type)===ref)).length ?? 0;
+    return `<button type="button" class="journal-edit-target event-${journalEventClass(target.type)}" data-journal-edit-target="${escHtml(target.key)}">
+      <strong>${escHtml(target.type==='Entry'?'New Entry':target.type)}</strong>
+      ${target.datetime ? `<span>${escHtml(journalDateTime(target.datetime,true))}</span>` : ''}
+      ${target.price != null ? `<span>${journalNumber(target.price,'price')}${target.quantity!=null?' × '+journalNumber(target.quantity):''}</span>` : ''}
+      ${count ? `<span>画像 ${count}枚</span>` : ''}</button>`;
+  }).join('');
+  // The dialog is outside the detail overlay so it survives rerender and native Back/Escape.
+  dialog.querySelector('[data-target-list]').onclick=event=>{
+    const target=event.target.closest('[data-journal-edit-target]');
+    if (!target) return;
+    dialog.close();
+    if (target.dataset.journalEditTarget==='common') editTradeEntry('fields');
+    else openEventEditor(target.dataset.journalEditTarget);
+  };
+  dialog.showModal();
 }
 function closeTradeDetail(consume=true){
   if(tradeEditorHistoryClosing){pendingDetailClose=true;return;}
@@ -148,12 +175,13 @@ const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
-  const event=summary?trade.finalSummary:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||'',rawTextFormat:trade.cryptoJournal.analysisTextFormat ?? (trade.bulkImportReceipt ? 'bulk-v1' : undefined)}:trade.events?.find(e=>e.id===target);if(!event)return;
+  const event=summary?trade.finalSummary:target==='review'&&trade.exitUpdate?{type:'Exit Review',rawText:trade.exitUpdate.rawText}:target==='legacy-entry'?{type:'Entry',datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee,realizedPnl:null,reason:trade.cryptoJournal.entryReason||'',memo:trade.cryptoJournal.review||'',rawText:trade.cryptoJournal.analysisText||'',rawTextFormat:trade.cryptoJournal.analysisTextFormat ?? (trade.bulkImportReceipt ? 'bulk-v1' : undefined)}:trade.events?.find(e=>e.id===target);if(!event)return;
   eventEditDraft={tradeId:trade.id,target,type:summary?'Final Summary':event.type,revision:updateImportRevision(trade),
-    entryFields:{},entrySymbol:null,event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',allowBulkFormatSelection:Boolean(trade.bulkImportReceipt && !event.rawTextFormat && !summary),preview:null};
+    entryFields:{},entrySymbol:null,mode:'import',event:structuredClone(event),exitUpdate:structuredClone(trade.exitUpdate||{reason:'',memo:'',review:''}),rawText:event.rawText||'',allowBulkFormatSelection:Boolean(trade.bulkImportReceipt && !event.rawTextFormat && !summary),preview:null};
   history.pushState({...history.state,tjEventEditor:true},'',location.href);renderEventEditor();
 }
 function eventEditorFields(type) {
+  if (type === 'Exit Review') return EVENT_EDIT_FIELDS.filter(([key])=>['reason','memo'].includes(key));
   return EVENT_EDIT_FIELDS.filter(([key]) =>
     (type !== 'Final Summary' || !['quantity', 'fee'].includes(key)) &&
     (!['Entry', 'Add Entry'].includes(type) || key !== 'realizedPnl'));
@@ -161,14 +189,36 @@ function eventEditorFields(type) {
 function renderEventEditor(){
   const d=eventEditDraft,summary=d.target==='summary',v=x=>escHtml(String(x??''));
   const fields=eventEditorFields(d.type);
-  document.getElementById('event-editor-host').innerHTML=`<section id="event-editor" class="event-editor"><h3>${v(d.type)}を編集（既存IDを更新）</h3>
-    <label>ChatGPT取引テキスト<textarea id="event-edit-text" rows="8">${v(d.rawText)}</textarea></label><button id="event-edit-analyse">解析して確認</button>
+  const t=load().find(trade=>trade.id===d.tradeId), c=t.cryptoJournal;
+  const isReview=d.type==='Exit Review', isEntry=d.type==='Entry' && c;
+  const exitFields=['Final Exit','Final Summary','Exit Review'].includes(d.type);
+  const label=d.type==='Entry'?'New Entry':d.type;
+  const entryValue=(key,value)=>v(d.entryFields[key] ?? value);
+  const reference=({ 'legacy-entry':'@New Entry',summary:'@Final Summary',review:'@Exit Review' })[d.target] ?? d.target;
+  const related=(t.screenshots??[]).filter(image=>image.importImageRefs?.some(ref=>(ref.eventId ?? '@'+ref.type)===reference));
+  document.getElementById('event-editor-host').innerHTML=`<section id="event-editor" class="event-editor journal-detail-card"><h3>${v(label)}を編集</h3><p>${v(t.symbol)} · ${v(c?.direction || t.side)}
+    ${d.event.datetime ? ' · '+v(journalDateTime(d.event.datetime)) : ''}${d.event.price!=null ? ' · '+journalNumber(d.event.price,'price') : ''}${d.event.quantity!=null?' × '+journalNumber(d.event.quantity):''}</p>
+    <div class="journal-segments"><button type="button" data-event-mode="import">ChatGPT Import</button><button type="button" data-event-mode="manual">手動編集</button></div>
+    <div data-event-pane="import"><details id="event-edit-source" ${d.parsed ? '' : 'open'}><summary>取引テキスト</summary>
+    <label>ChatGPT取引テキスト<textarea id="event-edit-text" rows="8">${v(d.rawText)}</textarea></label>
     ${d.allowBulkFormatSelection ? `<label><input id="event-edit-bulk-format" type="checkbox"${d.event.rawTextFormat === 'bulk-v1' ? ' checked' : ''}> 一括Import形式の継続行を解析</label>` : ''}
+    </details><button id="event-edit-analyse">解析して確認</button></div>
+    <div data-event-pane="manual">
+    ${isEntry ? `<label>銘柄<input id="event-entry-symbol" value="${v(d.entrySymbol ?? t.symbol)}"></label>
+      <label>方向<select id="event-entry-direction">${['Long','Short'].map(value=>`<option ${value===(d.entryFields.direction??c.direction)?'selected':''}>${value}</option>`).join('')}</select></label>
+      <details><summary>取引計画・分析</summary>
+        ${[['stopLossPrice','SL','number'],['takeProfitPrice','TP','number']].map(([key,label,type])=>`<label>${label}<input id="event-entry-${key}" type="${type}" step="any" value="${entryValue(key,c[key])}"></label>`).join('')}
+        <label>戦略<input id="event-entry-strategy" value="${v((d.entryFields.strategy ?? c.strategy)==='その他' ? d.entryFields.strategyOther ?? c.strategyOther : d.entryFields.strategy ?? c.strategy)}"></label>
+        ${[['orderFlow',CRYPTO_FLOW_FIELDS],['entryAnalysis',ENTRY_ANALYSIS_FIELDS]].flatMap(([group,fields])=>fields.map(([key,label])=>`<label>${v(label)}<textarea id="event-entry-${group}-${key}">${v(d.entryFields[group]?.[key]??c[group]?.[key])}</textarea></label>`)).join('')}</details>` : ''}
     ${fields.map(([key,label,type])=>`<label>${label}${['reason','memo'].includes(key)
-      ? `<textarea id="event-edit-${key}" rows="2">${v(summary ? d.exitUpdate[key] : d.event[key])}</textarea>`
+      ? `<textarea id="event-edit-${key}" rows="2">${v(summary || isReview ? d.exitUpdate[key] : d.event[key])}</textarea>`
       : `<input id="event-edit-${key}" type="${type}" step="any" value="${v(d.event[key])}">`}</label>`).join('')}
-    ${['Final Exit','Final Summary'].includes(d.type)?`<label>振り返り<textarea id="event-edit-review">${v(d.exitUpdate.review)}</textarea></label>${EXIT_ANALYSIS_FIELDS.map(([key,label])=>`<label>${label}<textarea id="event-edit-${key}">${v(d.exitUpdate.analysis?.[key])}</textarea></label>`).join('')}`:''}
-    <p>ResultはClosed時の最終実現損益から自動判定します。</p><pre id="event-edit-preview" role="status"></pre><button id="event-edit-preview-button">変更を確認</button><button id="event-edit-save" disabled>変更を保存</button><button id="event-edit-cancel">Cancel</button></section>`;
+    ${exitFields?`<label>振り返り<textarea id="event-edit-review">${v(d.exitUpdate.review)}</textarea></label>${EXIT_ANALYSIS_FIELDS.map(([key,label])=>`<label>${label}<textarea id="event-edit-${key}">${v(d.exitUpdate.analysis?.[key])}</textarea></label>`).join('')}`:''}
+    </div>
+    ${related.length ? `<details><summary>関連画像 ${related.length}枚</summary><div class="screenshot-grid">${screenshotTiles(related,t.id)}</div></details>` : ''}
+    <div id="event-edit-preview" role="status"></div><div class="journal-editor-actions"><button id="event-edit-preview-button">変更を確認</button><button id="event-edit-save" disabled>変更を保存</button><button id="event-edit-cancel">Cancel</button></div></section>`;
+  for (const button of document.querySelectorAll('[data-event-mode]')) button.onclick=()=>setJournalEventEditMode(button.dataset.eventMode);
+  setJournalEventEditMode(d.mode);
   document.getElementById('event-edit-analyse').onclick=analyseEventEdit;
   document.getElementById('event-edit-preview-button').onclick=previewEventEdit;
   document.getElementById('event-edit-save').onclick=saveEventEdit;
@@ -178,6 +228,12 @@ function renderEventEditor(){
   document.getElementById('event-edit-cancel').onclick=()=>{ if (!eventEditDraft?.dirty || confirmJournalDiscard()) closeEventEditor(); };
   document.getElementById('event-editor').oninput=()=>{d.preview=null;document.getElementById('event-edit-save').disabled=true;};
   document.getElementById('event-editor').scrollIntoView({block:'start'});
+}
+function setJournalEventEditMode(mode) {
+  eventEditDraft.mode=mode;
+  const editor=document.getElementById('event-editor');
+  editor.querySelectorAll('[data-event-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.eventMode===mode)));
+  editor.querySelectorAll('[data-event-pane]').forEach(pane=>{pane.hidden=pane.dataset.eventPane!==mode;});
 }
 function analyseEventEdit(){
   const d=eventEditDraft,raw=document.getElementById('event-edit-text').value;
@@ -192,13 +248,17 @@ function analyseEventEdit(){
       e={type:'Entry',datetime:p.fields.entryAt,price:p.fields.entryPrice,quantity:p.fields.positionSize,realizedPnl:d.event.realizedPnl,reason:p.fields.entryReason??d.event.reason,memo:p.fields.review??d.event.memo};
       if(Object.hasOwn(p.fields,'entryFee'))e.fee=p.fields.entryFee;
       if(!e.datetime||!e.price||!e.quantity)throw new Error('Entry日時・価格・数量が必要です。');
+    } else if(d.type==='Exit Review') {
+      if (!isExitReviewImport(raw)) throw new Error('編集中eventと更新種別が一致しません。');
+      exit=parseBulkTradeEvent({lines:raw.trimStart().split(/\r?\n/).filter(Boolean)}).exitUpdate;
+      e={};
     }else{
       const p=parseUpdateImportText(raw, { editing: true, indentedContinuation });notices=[...p.warnings,...p.unknown.map(x=>'未認識項目（原文に保持）: '+x.label)];if(p.errors.length)throw new Error(p.errors.join('\n'));
       e=d.target==='summary'?p.summary:p.event;exit=p.exitUpdate;
       if (d.target !== 'summary' && !Object.hasOwn(p.fields, 'realizedPnl')) delete e.realizedPnl;
       if((p.summary?'Final Summary':p.event.type)!==d.type)throw new Error('編集中eventと更新種別が一致しません。');
     }
-    d.parseNotice=notices.join('\n');d.rawText=raw;d.event={...d.event,...e,rawText:raw};if (formatChoice) d.event.rawTextFormat = indentedContinuation ? 'bulk-v1' : 'individual';d.exitUpdate={...d.exitUpdate,...exit,analysis:{...d.exitUpdate.analysis,...exit.analysis}};
+    d.parseNotice=notices.join('\n');d.parsed=true;d.rawText=raw;d.event={...d.event,...e,rawText:raw};if (formatChoice) d.event.rawTextFormat = indentedContinuation ? 'bulk-v1' : 'individual';d.exitUpdate={...d.exitUpdate,...exit,analysis:{...d.exitUpdate.analysis,...exit.analysis}};
     renderEventEditor();previewEventEdit();
   }catch(e){document.getElementById('event-edit-preview').textContent=e.message;document.getElementById('event-edit-save').disabled=true;d.preview=null;}
 }
@@ -219,12 +279,27 @@ function readEventEditPatch(){
     } else event[key]=['price','quantity'].includes(key)?value===''?null:Number(value):value;
   }
   event.rawText=d.rawText;
-  const patch=summary?{summary:event}:{event};
+  const patch=summary?{summary:event}:d.type==='Exit Review'?{}:{event};
   if(d.type==='Entry'&&isCryptoTrade(load().find(t=>t.id===d.tradeId))){patch.entryFields={...d.entryFields};if(d.entrySymbol)patch.entrySymbol=d.entrySymbol;if(d.target==='legacy-entry')Object.assign(patch.entryFields,{entryAt:event.datetime,entryPrice:event.price,positionSize:event.quantity,...(Object.hasOwn(event, 'fee') ? {entryFee:event.fee} : {}),entryReason:event.reason,review:event.memo});}
-  if(['Final Exit','Final Summary'].includes(d.type)){
+  if(d.type==='Entry'&&document.getElementById('event-entry-symbol')){
+    const symbol=normalizeEnteredSymbol(document.getElementById('event-entry-symbol').value);
+    if (!symbol) throw new Error('銘柄を入力してください。');
+    const trade=load().find(t=>t.id===d.tradeId);
+    if(symbol!==trade.symbol) patch.entrySymbol=symbol;
+    const get=id=>document.getElementById('event-entry-'+id).value;
+    const strategy=get('strategy').trim();
+    Object.assign(patch.entryFields,{direction:get('direction'),stopLossPrice:cryptoNumber('event-entry-stopLossPrice'),
+      takeProfitPrice:cryptoNumber('event-entry-takeProfitPrice'),strategy:!strategy||CRYPTO_STRATEGIES.includes(strategy)?strategy:'その他',
+      strategyOther:!strategy||CRYPTO_STRATEGIES.includes(strategy)?'':strategy,
+      orderFlow:{...trade.cryptoJournal.orderFlow,...Object.fromEntries(CRYPTO_FLOW_FIELDS.map(([key])=>[key,get('orderFlow-'+key)]))},
+      entryAnalysis:{...trade.cryptoJournal.entryAnalysis,...Object.fromEntries(ENTRY_ANALYSIS_FIELDS.map(([key])=>[key,get('entryAnalysis-'+key)]))}
+    });
+  }
+  if(['Final Exit','Final Summary','Exit Review'].includes(d.type)){
     patch.exitUpdate={...d.exitUpdate,review:document.getElementById('event-edit-review').value,
       reason:document.getElementById('event-edit-reason').value,memo:document.getElementById('event-edit-memo').value,
       analysis:Object.fromEntries(EXIT_ANALYSIS_FIELDS.map(([key])=>[key,document.getElementById('event-edit-'+key).value]))};
+    if(d.type==='Exit Review')patch.exitUpdate.rawText=d.rawText;
     if(summary){patch.summary.result=event.realizedPnl>0?'Win':event.realizedPnl<0?'Loss':'BE';}
   }
   return patch;
@@ -243,8 +318,24 @@ function previewEventEdit(){
   try{
     const d=eventEditDraft,trade=load().find(t=>t.id===d.tradeId),patch=readEventEditPatch();
     const next=tradeMutationCandidate(trade,d.target,patch),s=getResolvedTradeState(next);
+    const before=getResolvedTradeState(trade);
+    const original=d.target==='legacy-entry'?{datetime:trade.cryptoJournal.entryAt,price:trade.cryptoJournal.entryPrice,quantity:trade.cryptoJournal.positionSize,fee:trade.cryptoJournal.entryFee}
+      :d.target==='summary'?trade.finalSummary:trade.events?.find(event=>event.id===d.target);
+    const revised=patch.event??patch.summary;
+    const rows=eventEditorFields(d.type).filter(([key])=>original && revised && !Object.is(original[key],revised[key])).map(([key,label])=>
+      [label,original[key],revised[key],({price:'price',realizedPnl:'pnl',fee:'fee',quantity:'quantity',datetime:'date'})[key]]);
+    if (d.target !== 'review') for (const [label,key,kind] of [
+      ['平均Entry','averageEntryPrice','price'],['総Entry数量','totalEntryQuantity','quantity'],['決済済み数量','closedQuantity','quantity'],
+      ['残数量','remainingQuantity','quantity'],['Gross P&L','grossRealizedPnl','pnl'],['累積Fees','totalFees','fee'],['Net P&L','netRealizedPnl','pnl'],['ステータス','status']
+    ]) rows.push([label,before[key],s[key],kind]);
+    const show=(value,kind)=>kind==='date'?journalDateTime(value):kind?journalNumber(value,kind):String(value??'—');
+    const cells=([label,oldValue,newValue,kind])=>`<tr class="${Object.is(oldValue,newValue)?'':'journal-changed'}"><th scope="row">${escHtml(label)}</th>
+      ${[oldValue,newValue].map(value=>`<td title="${escHtml(String(value??'—'))}">${escHtml(show(value,kind))}</td>`).join('')}</tr>`;
     d.preview={patch,proof:JSON.stringify(patch)};
-    document.getElementById('event-edit-preview').textContent=`${s.status} · ${s.result}\nRealized P&L ${tradePnlDisplay(s, s.realizedPnl, formatFinancialNumber)}\nGross ${tradePnlDisplay(s, s.grossRealizedPnl, formatFinancialNumber)} / Fees ${s.totalFees??'未登録'} / Net ${s.netRealizedPnl??'未確定'}\nRemaining ${s.remainingQuantity??'不明'}${s.issues.length?'\n警告: '+s.issues.map(i=>i.code).join(', '):''}${d.parseNotice?'\n'+d.parseNotice:''}`;
+    document.getElementById('event-edit-preview').innerHTML=`<p>${escHtml(s.status+' · '+(s.result??''))}</p>
+      ${rows.length ? `<table class="journal-edit-compare"><thead><tr><th>項目</th><th>変更前</th><th>変更後</th></tr></thead><tbody>${rows.map(cells).join('')}</tbody></table>` : ''}
+      ${s.issues.length ? `<p>警告 · ${escHtml(s.issues.map(i=>i.code).join(', '))}</p>` : ''}
+      ${d.parseNotice ? '<p>'+escHtml(d.parseNotice)+'</p>' : ''}`;
     document.getElementById('event-edit-save').disabled=false;
   }catch(e){eventEditDraft.preview=null;showEventEditError(e.message);document.getElementById('event-edit-save').disabled=true;}
 }
