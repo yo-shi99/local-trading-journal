@@ -141,7 +141,7 @@ function renderImportPreview(preview) {
   if (preview.kind === 'new') {
     const c = preview.c;
     lines.push('更新種別: New Entry', `銘柄: ${selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset')}`,
-      `方向: ${c.direction}`, `Entry日時: ${c.entryAt}`, `Entry価格: ${fmt(c.entryPrice)}`, `数量: ${fmt(c.positionSize)}`, `SL: ${fmt(c.stopLossPrice)}`, `TP: ${fmt(c.takeProfitPrice)}`, `手数料: ${fmt(c.entryFee)}`,
+      `方向: ${c.direction}`, `Entry日時: ${journalDateTime(c.entryAt)}`, `Entry価格: ${journalNumber(c.entryPrice,'price')}`, `数量: ${fmt(c.positionSize)}`, `SL: ${journalNumber(c.stopLossPrice,'price')}`, `TP: ${journalNumber(c.takeProfitPrice,'price')}`, `手数料: ${journalNumber(c.entryFee,'fee')}`,
       `戦略: ${c.strategy === 'その他' ? c.strategyOther : c.strategy}`, `Entry理由: ${c.entryReason}`, `Entry時メモ: ${c.review}`,
       ...ENTRY_ANALYSIS_FIELDS.map(([key,label]) => `${label}: ${c.entryAnalysis?.[key] || ''}`), ...CRYPTO_FLOW_FIELDS.map(([key,label]) => `${label}: ${c.orderFlow[key]}`));
     if (preview.parsed.unknown.length) lines.push('未認識項目（原文に保持）: '+preview.parsed.unknown.join('、'));
@@ -150,12 +150,12 @@ function renderImportPreview(preview) {
     lines.push('更新種別: Exit Review', ...Object.entries(preview.exitUpdate).filter(([, value]) => typeof value === 'string').map(([key,value]) => key + ': ' + value));
   } else {
     const e = preview.summary ? { type: 'Final Summary', ...preview.summary } : preview.event;
-    lines.push(`更新種別: ${fmt(e.type)}`, `日時: ${fmt(e.datetime)}`, `価格: ${fmt(e.price)} ${preview.units.price || ''}`,
-      `数量: ${preview.summary ? '履歴未記録・推測しません' : fmt(e.quantity)}`, `実現損益: ${fmt(e.realizedPnl)}`, `結果: ${preview.after?.result || (preview.after?.status==='Invalid'?'Invalid':'未確定')}`);
+    lines.push(`更新種別: ${fmt(e.type)}`, `日時: ${journalDateTime(e.datetime)}`, `価格: ${journalNumber(e.price,'price')} ${preview.units.price || ''}`,
+      `数量: ${preview.summary ? '履歴未記録・推測しません' : fmt(e.quantity)}`, `実現損益: ${journalNumber(e.realizedPnl,'pnl')}`, `結果: ${preview.after?.result || (preview.after?.status==='Invalid'?'Invalid':'未確定')}`);
     if (!preview.summary) {
       const f = getEventFinancials(e);
-      lines.push(`手数料: ${fmt(f.fee)}`);
-      if (e.type !== 'Add Entry') lines.push(`Net P&L: ${fmt(f.netRealizedPnl)}`, `手数料率: ${f.feeRate === null ? '—' : f.feeRate.toFixed(2) + '%'}`);
+      lines.push(`手数料: ${journalNumber(f.fee,'fee')}`);
+      if (e.type !== 'Add Entry') lines.push(`Net P&L: ${journalNumber(f.netRealizedPnl,'pnl')}`, `手数料率: ${f.feeRate === null ? '—' : f.feeRate.toFixed(2) + '%'}`);
     }
     if (!preview.summary) lines.push(`理由: ${e.reason}`, `メモ: ${e.memo}`);
     const labels = { review: 'Exitレビュー', reason: 'Exit理由', memo: 'Exit時メモ', result: '原文の結果（参考）' };
@@ -164,7 +164,7 @@ function renderImportPreview(preview) {
       else lines.push(`${labels[key]}: ${value}`);
     }
     if (preview.after) lines.push('\n反映後:', `残数量 ${fmt(preview.before.remainingQuantity)} → ${fmt(preview.after.remainingQuantity)}`,
-      `累計実現損益 ${fmt(preview.before.realizedPnl)} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl, formatFinancialNumber)}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl, formatFinancialNumber)} / Fees ${fmt(preview.after.totalFees)} / Net ${fmt(preview.after.netRealizedPnl)}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${fmt(preview.before.averageEntryPrice)} → ${fmt(preview.after.averageEntryPrice)}`, `累積Gross ${fmt(preview.before.grossRealizedPnl)} → ${fmt(preview.after.grossRealizedPnl)}`, `累積Fees ${fmt(preview.before.totalFees)} → ${fmt(preview.after.totalFees)}`, `累積Net ${fmt(preview.before.netRealizedPnl)} → ${fmt(preview.after.netRealizedPnl)}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
+      `累計実現損益 ${journalNumber(preview.before.realizedPnl,'pnl')} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl,n=>journalNumber(n,'pnl'))}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl,n=>journalNumber(n,'pnl'))} / Fees ${journalNumber(preview.after.totalFees,'fee')} / Net ${journalNumber(preview.after.netRealizedPnl,'pnl')}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${journalNumber(preview.before.averageEntryPrice,'price')} → ${journalNumber(preview.after.averageEntryPrice,'price')}`, `累積Gross ${journalNumber(preview.before.grossRealizedPnl,'pnl')} → ${journalNumber(preview.after.grossRealizedPnl,'pnl')}`, `累積Fees ${journalNumber(preview.before.totalFees,'fee')} → ${journalNumber(preview.after.totalFees,'fee')}`, `累積Net ${journalNumber(preview.before.netRealizedPnl,'pnl')} → ${journalNumber(preview.after.netRealizedPnl,'pnl')}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
     if (preview.unknown.length) lines.push('\n未認識項目（原文に保持）:', ...preview.unknown.map(item => `${item.label}: ${item.value}`));
     if (preview.warnings.length) lines.push('\n注意:', ...preview.warnings);
   }
@@ -176,12 +176,12 @@ function renderImportPreview(preview) {
   const fill = preview.kind === 'new' ? {type:'New Entry',datetime:preview.c.entryAt,price:preview.c.entryPrice,quantity:preview.c.positionSize,fee:preview.c.entryFee}
     : preview.kind === 'review' ? {type:'Exit Review'} : preview.summary ? {type:'Final Summary',...preview.summary} : preview.event;
   const title = preview.kind === 'new' ? selectedCryptoChoice('crypto-asset') === 'その他' ? document.getElementById('crypto-symbol-other').value : selectedCryptoChoice('crypto-asset') : null;
-  const fields = [['約定日時',fill.datetime],['価格',fill.price],['数量',fill.quantity],['手数料',fill.fee],['実現Gross',fill.realizedPnl]]
+  const fields = [['約定日時',fill.datetime,'date'],['価格',fill.price,'price'],['数量',fill.quantity,'quantity'],['手数料',fill.fee,'fee'],['実現Gross',fill.realizedPnl,'pnl']]
     .filter(([,value])=>value!==null && value!==undefined);
   document.getElementById('update-import-card').innerHTML = `<article class="journal-preview-card event-${journalEventClass(fill.type)}">
     <strong>${escHtml(fill.type || '更新')}</strong> ${title ? '<b>'+escHtml(title)+'</b> '+escHtml(preview.c.direction) : ''}
     ${(preview.after || preview.kind==='new') ? journalStatusHtml(preview.after ?? {isValid:true,status:'Open'}) : ''}
-    <dl class="journal-card-values">${fields.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+escHtml(fmt(value))+'</dd></div>').join('')}</dl></article>`;
+    <dl class="journal-card-values">${fields.map(([label,value,kind])=>'<div><dt>'+label+'</dt><dd>'+escHtml(kind==='date'?journalDateTime(value):journalNumber(value,kind))+'</dd></div>').join('')}</dl></article>`;
   if (preview.before && preview.after && !preview.summary) {
     const quantities = [preview.before.remainingQuantity,preview.after.remainingQuantity];
     if (quantities.every(Number.isFinite)) {

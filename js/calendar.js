@@ -67,7 +67,7 @@ function renderCalendar() {
   }
 
   const pnlEl  = document.getElementById('monthly-pnl');
-  const pnlAbs = journalAmount(monthlyPnl, trades);
+  const pnlAbs = journalNumber(Math.abs(monthlyPnl),'pnl').replace(/^\+\$/,'').replace(/^\$/,'');
   const monthlyIncomplete = [...incompleteDates].some(date => date.startsWith(monthPrefix));
   const monthlyPct = !monthlyIncomplete && monthlyRisk > 0 ? (monthlyPnl / monthlyRisk) * 100 : null;
   pnlEl.innerHTML = monthlyIncomplete && !monthlyHasPnl ? '未確定' : (monthlyPnl < 0 ? '-$' : '$') + pnlAbs + (monthlyIncomplete ? '（登録済み分）' : '') +
@@ -100,7 +100,7 @@ function renderCalendar() {
     const dayPct    = info && !incomplete && info.risk > 0 ? (info.pnl / info.risk) * 100 : null;
     const pnlHtml   = info ? `
       <div class="day-pnl ${info.pnl >= 0 ? 'pos' : 'neg'}">
-        ${incomplete && !info.hasPnl ? '未確定' : (info.pnl < 0 ? '-$' : '$') + journalAmount(info.pnl, trades) + (incomplete ? '（登録済み分）' : '')}
+        ${incomplete && !info.hasPnl ? '未確定' : journalNumber(info.pnl,'pnl') + (incomplete ? '（登録済み分）' : '')}
         ${dayPct !== null ? `<span class="day-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(dayPct)}</span>` : ''}
       </div>
       ${info.fullCount    ? `<div class="day-count">${info.fullCount} close trade${info.fullCount !== 1 ? 's' : ''}</div>` : ''}
@@ -182,7 +182,7 @@ function renderWeeklySummary() {
 
   document.getElementById('weekly-summary').innerHTML = weeks.map((w, i) => {
     const pnlCls  = w.pnl > 0 ? 'pos' : w.pnl < 0 ? 'neg' : 'neu';
-    const pnlStr  = w.incomplete && !w.hasPnl ? '未確定' : (w.pnl < 0 ? '-$' : '$') + journalAmount(w.pnl, trades) + (w.incomplete ? '（登録済み分）' : '');
+    const pnlStr  = w.incomplete && !w.hasPnl ? '未確定' : journalNumber(w.pnl,'pnl') + (w.incomplete ? '（登録済み分）' : '');
     const fmtDate = iso => {
       const [y, m, d] = iso.split('-');
       return new Date(+y, +m - 1, +d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });

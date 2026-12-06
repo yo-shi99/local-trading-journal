@@ -119,17 +119,15 @@ function renderReportContent() {
 
 // ─── HELPERS ───
 
-function fmtRptAmt(v) {
-  var n = parseFloat(v);
-  if (isNaN(n)) return '$0.00';
-  return '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fmtRptAmt(value) {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? journalNumber(Math.abs(n),'pnl').replace(/^\+/,'') : '$0.00';
 }
 
-function fmtRptPnl(v) {
-  var n = parseFloat(v);
-  if (isNaN(n) || n === 0) return '<span class="neu">$0.00</span>';
-  var cls = n > 0 ? 'pos' : 'neg';
-  return '<span class="' + cls + '">' + (n > 0 ? '+' : '-') + fmtRptAmt(n) + '</span>';
+function fmtRptPnl(value) {
+  const n = Number.parseFloat(value);
+  const cls = n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu';
+  return '<span class="' + cls + '">' + journalNumber(Number.isFinite(n) ? n : 0,'pnl') + '</span>';
 }
 
 function buildRptGroupStats(trades) {
@@ -1239,11 +1237,9 @@ function perfStatCell(label, value, sub) {
     + '</div>';
 }
 
-function perfFmtPnl(v) {
-  if (v === null || v === undefined) return '<span class="neu">\u2014</span>';
-  var cls  = v > 0 ? 'pos' : v < 0 ? 'neg' : 'neu';
-  var sign = v > 0 ? '+$' : '-$';
-  return '<span class="' + cls + '">' + sign + Math.abs(v).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) + '</span>';
+function perfFmtPnl(value) {
+  if (value == null) return '<span class="neu">—</span>';
+  return fmtRptPnl(value);
 }
 
 function perfFmtR(v) {
