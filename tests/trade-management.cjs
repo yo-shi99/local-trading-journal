@@ -66,7 +66,7 @@ await test('Daily event-date PnL -2/+1, final-close-date Loss, and Detail cumula
   assert.equal(v['Realized P&L'],'-$2.00');assert.equal(v['Closed Trades'],'0');assert.equal(v.Wins,'0');assert.equal(v.Losses,'0');assert.equal(v.BE,'0');
   await p.evaluate(()=>openDay('2026-10-27'));v=await periodValues(p);
   assert.equal(v['Realized P&L'],'$1.00');assert.equal(v['Closed Trades'],'1');assert.equal(v.Losses,'1');assert.equal(v.Wins,'0');assert.equal(v.BE,'0');assert.equal(v['Avg Loss'],'1');assert.equal(v['Profit Factor'],'0.00');
-  await detail(p);assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('Loss'));assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'-$1.00');
+  await detail(p);assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('CLOSED · LOSS'));assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'-$1.00');
 });
 await test('Weekly PnL uses partial/final event weeks without rebooking cumulative loss',async p=>{
   await seed(p,[splitFixture('2026-11-01','2026-11-02')]);await p.evaluate(()=>openWeek('2026-10-26','2026-11-01'));let v=await periodValues(p);

@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 
 const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
 const captures = process.env.JOURNAL_SCREENSHOTS;
-const widths = [320,360,393,768,1024];
+const widths = process.env.JOURNAL_TEST_WIDTHS?.split(",").map(Number) ?? [320,360,393,768,1024];
 const reports = {
   daytime:['rtab-days','rtab-months','rtab-tradetime','rtab-duration'],
   risk:[],ticker:['rstab-symbols','rstab-tradetype','rstab-prices'],
@@ -188,6 +188,30 @@ async function capture(page,name,selector,fullPage=false) {
     }
     const page=await browser.newPage();
     await page.goto(base);
+    await page.locator('#view-trades').waitFor();
+    await seed(page);
+    await page.locator('[data-journal-trade=sample]').click();
+    await page.locator('[data-detail-action=edit]').click();
+    await page.locator('[data-journal-edit-target=common]').click();
+    await page.locator('#journal-common-notes').fill('Edited without changing fills.');
+    await page.locator('#event-edit-save').click();
+    await page.waitForFunction(()=>!eventEditDraft && !detailHistoryClosing);
+    await page.locator('[data-detail-action=edit]').click();
+    await page.locator('[data-journal-edit-target=review]').click();
+    await page.locator('[data-event-mode=manual]').click();
+    await page.locator('#event-edit-review').fill('Updated Exit Review');
+    await page.locator('#event-edit-preview-button').click();
+    await page.locator('#event-edit-save').click();
+    await page.waitForFunction(()=>!eventEditDraft && !detailHistoryClosing);
+    const saved=await page.evaluate(async()=>{
+      const trade=await dbGet('trades','sample');
+      return {notes:trade.notes,review:trade.exitUpdate.review,events:trade.events,refs:trade.screenshots.map(image=>image.importImageRefs)};
+    });
+    assert.equal(saved.notes,'Edited without changing fills.');
+    assert.equal(saved.review,'Updated Exit Review');
+    assert.deepEqual(saved.events,fixture.events);
+    assert.equal(saved.refs.flat().filter(ref=>ref.eventId==='exit').length,2);
+    passed++;console.log('PASS common metadata and Exit Review update without touching fills or image links');
     const output=await page.evaluate(()=>[
       journalNumber(-.047052,'pnl'),journalNumber(4.372429,'pnl'),journalNumber(.477052,'fee'),
       journalNumber(-.000531,'pnl'),journalNumber(0,'pnl'),journalNumber(null,'pnl'),

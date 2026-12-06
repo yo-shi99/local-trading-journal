@@ -451,3 +451,13 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .journal-edit-compare .journal-changed { background:color-mix(in srgb,var(--journal-accent) 20%,transparent); }
 
 .journal-detail .trade-state-panel .trade-state-warnings { margin-block:8px; }
+#stats-bar .stat-primary strong { font-size:clamp(30px,7vw,36px); }
+#stats-bar .journal-stat-twins small { font-size:12px; line-height:1.35; }
+.saved-category-segments button { white-space:nowrap; overflow-wrap:normal; min-width:0; }
+.journal-bottom-sheet :is(button,input,textarea) {
+  color:var(--text); background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:6px 9px;
+}
+.journal-bottom-sheet :is([data-image-save],[value="discard"]) { background:var(--journal-accent); color:#fff; }
+.journal-bottom-sheet fieldset { border:1px solid var(--border); border-radius:8px; padding:8px; }
+.journal-bottom-sheet fieldset label { display:flex; align-items:center; gap:8px; }
+.journal-bottom-sheet fieldset input[type=checkbox] { accent-color:var(--journal-accent); }

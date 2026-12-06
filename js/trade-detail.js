@@ -408,6 +408,8 @@ function requestJournalEventClose() {
 
 function closeEventEditor(consume=true){
   eventEditDraft=null;
+  const discard=document.getElementById('journal-discard-editor');
+  if(discard.open)discard.close();
   if(consume&&history.state?.tjEventEditor){detailHistoryClosing=true;history.back();}
   renderTradeDetail();
 }

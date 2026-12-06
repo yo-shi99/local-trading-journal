@@ -166,7 +166,7 @@ const fs = require('node:fs/promises');
       assert.equal(result.reportRows, 1);
       assert.deepEqual(result.short, ['BTC/USDC']);
       await page.locator('#nav-trades').click();
-      assert.deepEqual((await page.locator('#trades-body tr td:nth-child(3) > div:first-child strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
+      assert.deepEqual((await page.locator('#trades-body [data-journal-trade] strong').allTextContents()).sort(), ['BTC', 'BTC/USDC']);
       const csv = page.waitForEvent('download');
       await page.evaluate(() => { activeDate = '2026-10-22'; activeWeekStart = null; exportDayTradesCSV(); });
       assert.match(await fs.readFile(await (await csv).path(), 'utf8'), /^BTC\/USDC,/m);
