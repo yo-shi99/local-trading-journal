@@ -48,10 +48,10 @@ const update = (type='Partial SL',quantity='.005',pnl='-2.5892',hour=11) => `更
         const t=await dbGet('trades',id); t.events=[{id:'bad-exit',type:'Final Exit',datetime:'2026-10-29T12:00',price:80000,quantity:.02,realizedPnl:100,reason:'',memo:''}];
         await dbPut('trades',t); await _initStorageCore(); switchView('trades'); curMonth=new Date(2026,9,1);renderCalendar();renderStats();
       },id);
-      assert.ok((await page.locator('#trades-body').innerText()).includes('Invalid'));
+      assert.ok((await page.locator('#trades-body').innerText()).includes('INVALID'));
       assert.equal(await page.evaluate(()=>computeStats(load()).total),0); assert.equal(await page.evaluate(()=>computeStats(load()).invalid),1);
       assert.equal(await page.locator('[onclick="openDay(\'2026-10-28\')"] .day-open-count').count(),0);
-      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);}); assert.ok((await page.locator('.trade-state-warnings').innerText()).includes('EXIT_EXCEEDS_ENTRY'));
+      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);}); await page.locator('[data-detail-tab=events]').click();await page.getByText('状態の補足',{exact:true}).click();assert.ok((await page.locator('.trade-state-warnings').innerText()).includes('EXIT_EXCEEDS_ENTRY'));
       assert.equal(await page.locator('#trade-detail-overlay .ti-pnl').innerText(),'—');
     });
     await test('legacy stock cards and daily summary preserve cents without events',async page=>{
@@ -85,7 +85,7 @@ const update = (type='Partial SL',quantity='.005',pnl='-2.5892',hour=11) => `更
       await page.evaluate(()=>{curMonth=new Date(2026,9,1);renderCalendar();renderStats();switchView('trades');});
       assert.ok((await page.locator('#trades-body').innerText()).includes('+$2.00'));
       assert.ok((await page.locator('#monthly-pnl').innerText()).includes('$2.00'));
-      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);});assert.equal(await page.locator('#trade-detail-overlay .ti-pnl').innerText(),'$2.00');
+      await page.evaluate(()=>{openDay('2026-10-29');openTradeDetail(load()[0].id);});assert.equal(await page.locator('#trade-detail-overlay .ti-pnl').innerText(),'+$2.00');
       assert.ok((await page.locator('#day-summary').innerText()).includes('$2.00'));
       const stats=await page.evaluate(()=>computeStats(load()));assert.equal(stats.totalPnl,2);assert.equal(stats.wins,1);assert.equal(stats.losses,0);assert.equal(stats.avgWin,'2');assert.equal(stats.avgLoss,null);assert.equal(stats.pf,'∞');
       const reports=await page.evaluate(()=>{

@@ -157,7 +157,7 @@ function renderTrades() {
     const open = resolved.status === 'Open';
     const [startDate,exitDate] = journalTradeDates(getTradeEntryDatetime(t),resolved.lastExitDatetime);
     const net = resolved.netRealizedPnl;
-    const amount = net ?? (resolved.source === 'legacy' ? resolved.realizedPnl : null);
+    const amount = net ?? (['legacy','summary'].includes(resolved.source) ? resolved.realizedPnl : null);
     const metrics = [['Avg Entry',resolved.averageEntryPrice,'price'],['Final Exit',open ? null : resolved.lastExitPrice,'price'],
       [open ? '残数量' : '総数量',open ? resolved.remainingQuantity : resolved.totalEntryQuantity,'quantity']];
     const facts = metrics.map(([label,n,kind]) => `<div><dt>${label}</dt><dd>${journalNumber(n,kind)}</dd></div>`).join('');

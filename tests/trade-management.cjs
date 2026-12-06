@@ -66,7 +66,7 @@ await test('Daily event-date PnL -2/+1, final-close-date Loss, and Detail cumula
   assert.equal(v['Realized P&L'],'-$2.00');assert.equal(v['Closed Trades'],'0');assert.equal(v.Wins,'0');assert.equal(v.Losses,'0');assert.equal(v.BE,'0');
   await p.evaluate(()=>openDay('2026-10-27'));v=await periodValues(p);
   assert.equal(v['Realized P&L'],'$1.00');assert.equal(v['Closed Trades'],'1');assert.equal(v.Losses,'1');assert.equal(v.Wins,'0');assert.equal(v.BE,'0');assert.equal(v['Avg Loss'],'1');assert.equal(v['Profit Factor'],'0.00');
-  await detail(p);assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('CLOSED · LOSS'));assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'-$1.00');
+  await detail(p);assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('CLOSED · LOSS'));assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'未確定');await p.locator('[data-detail-tab=overview]').click();assert.ok((await p.locator('.journal-stat-twins').innerText()).includes('-$1.00'));
 });
 await test('Weekly PnL uses partial/final event weeks without rebooking cumulative loss',async p=>{
   await seed(p,[splitFixture('2026-11-01','2026-11-02')]);await p.evaluate(()=>openWeek('2026-10-26','2026-11-01'));let v=await periodValues(p);
@@ -75,13 +75,13 @@ await test('Weekly PnL uses partial/final event weeks without rebooking cumulati
 });
 await test('realistic -1.349/stored Win is Loss in Detail/List/day/week/calendar/statistics without rewriting labels',async p=>{
   const t=trade({result:'Win',cryptoJournal:{...c,entryPrice:80210,result:'Win'},events:[{...e('Partial SL',-2.1595,.005,'sl'),datetime:'2026-10-27T00:20'},{...e('Add Entry',null,.005,'add'),price:80333.1,datetime:'2026-10-27T01:10'},e('Final Exit',.8105,.01)]});
-  await seed(p,[t]);await detail(p);assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'-$1.349');assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('Loss'));
+  await seed(p,[t]);await detail(p);assert.equal(await p.locator('#trade-detail-overlay .ti-pnl').innerText(),'未確定');assert.ok((await p.locator('#trade-detail-overlay').innerText()).includes('CLOSED · LOSS'));await p.locator('[data-detail-tab=overview]').click();assert.ok((await p.locator('.journal-stat-twins').innerText()).includes('-$1.35'));
   await p.goBack();await p.waitForFunction(()=>!activeTradeDetailId);await p.evaluate(()=>{switchView('trades');curMonth=new Date(2026,9,1);renderCalendar();renderStats();});
-  const card=await p.locator('#trades-body').innerText();assert.ok(card.includes('Loss'));assert.ok(card.includes('-$1.349'));assert.ok(!card.includes('Win'));
-  assert.ok((await p.locator('[onclick="openDay(\'2026-10-27\')"] .day-pnl.neg').innerText()).includes('-$1.349'));
+  await p.locator('#trades-body summary').click();const card=await p.locator('#trades-body').innerText();assert.ok(card.includes('CLOSED · LOSS'));assert.ok(card.includes('-$1.35'));assert.ok(!card.includes('WIN'));
+  assert.ok((await p.locator('[onclick="openDay(\'2026-10-27\')"] .day-pnl.neg').innerText()).includes('-$1.35'));
   const stats=await p.evaluate(()=>computeStats(load()));assert.equal(stats.wins,0);assert.equal(stats.losses,1);assert.equal(stats.winRate,'0.0');assert.equal(stats.avgWin,null);assert.equal(stats.avgLoss,'1.349');assert.equal(stats.pf,'0.00');
   const cards=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#stats-bar .stat-card')].map(el=>[el.querySelector('.stat-label').textContent,el.querySelector('.stat-value').textContent])));
-  assert.equal(cards.Wins,'0');assert.equal(cards.Losses,'1');assert.equal(cards['Win Rate'],'0.0%');assert.equal(cards['Avg Win'],'—');assert.equal(cards['Avg Loss'],'-$1.349');assert.equal(cards['Profit Factor'],'0.00');
+  assert.equal(cards.Wins,'0');assert.equal(cards.Losses,'1');assert.equal(cards['Win Rate'],'0.0%');assert.equal(cards['Avg Win'],'—');assert.equal(cards['Avg Loss'],'-$1.35');assert.equal(cards['Profit Factor'],'0.00');
   for(const weekly of [false,true]){await p.evaluate(weekly=>weekly?openWeek('2026-10-26','2026-11-01'):openDay('2026-10-27'),weekly);const v=await periodValues(p);assert.equal(v['Realized P&L'],'-$1.349');assert.equal(v['Closed Trades'],'1');assert.equal(v.Losses,'1');assert.equal(v.Wins,'0');assert.equal(v.BE,'0');assert.ok((await p.locator('#trade-list').innerText()).includes('Loss'));}
   const stored=await p.evaluate(async()=>dbGet('trades','t'));assert.equal(stored.result,'Win');assert.equal(stored.cryptoJournal.result,'Win');assert.equal(stored.exitUpdate.result,'Win');assert.deepEqual(stored,t);
 });

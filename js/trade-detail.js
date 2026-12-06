@@ -57,7 +57,7 @@ function renderTradeDetail() {
   const status = journalTradeStatus(s);
   const duration = typeof rptGetDurationMins === 'function' ? rptGetDurationMins(t) : null;
   const net = s.netRealizedPnl;
-  const displayAmount = net ?? (s.source === 'legacy' ? s.realizedPnl : null);
+  const displayAmount = net ?? (['legacy','summary'].includes(s.source) ? s.realizedPnl : null);
   const strategy = c?.strategy === 'その他' ? c.strategyOther : c?.strategy;
   const facts = [['平均Entry',s.averageEntryPrice,'price'],['最終Exit',s.lastExitPrice,'price'],['総Entry数量',s.totalEntryQuantity],
     ['残数量',s.remainingQuantity],['SL',c?.stopLossPrice,'price'],['TP',c?.takeProfitPrice,'price']].filter(([,value])=>value != null);
