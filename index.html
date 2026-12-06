@@ -1023,6 +1023,11 @@
   <h2 id="journal-candidate-title">登録済みTrade</h2>
   <div id="journal-candidate-detail"></div>
 </dialog>
+<dialog id="journal-discard-editor" class="journal-bottom-sheet" aria-label="未保存の変更">
+  <form method="dialog"><h3>未保存の変更を破棄しますか？</h3>
+    <div class="journal-editor-actions"><button value="keep" autofocus>編集を続ける</button><button value="discard">破棄する</button></div>
+  </form>
+</dialog>
 <dialog id="journal-edit-targets" class="journal-bottom-sheet" aria-label="編集対象">
   <header><h3>編集対象を選択</h3><form method="dialog"><button>閉じる</button></form></header>
   <div data-target-list></div>

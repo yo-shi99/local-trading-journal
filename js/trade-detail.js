@@ -238,7 +238,7 @@ function renderEventEditor(){
   for (const type of ['input','change']) document.getElementById('event-edit-preview').parentElement.addEventListener(type, () => {
     if (eventEditDraft) eventEditDraft.dirty = true;
   });
-  document.getElementById('event-edit-cancel').onclick=()=>{ if (!eventEditDraft?.dirty || confirmJournalDiscard()) closeEventEditor(); };
+  document.getElementById('event-edit-cancel').onclick=requestJournalEventClose;
   document.getElementById('event-editor').oninput=()=>{d.preview=null;document.getElementById('event-edit-save').disabled=true;};
   document.getElementById('event-editor').scrollIntoView({block:'start'});
 }
@@ -250,7 +250,7 @@ function renderJournalCommonEditor(d) {
     ${groups.map(([key,label,items])=>`<fieldset><legend>${label}</legend>${items.map(item=>`<label><input name="${key}" type="checkbox" value="${escHtml(item.id)}" ${trade[key]?.includes(item.id)?'checked':''}> ${escHtml(item.text)}</label>`).join('')||'登録なし'}</fieldset>`).join('')}
     <p id="event-edit-preview" role="status"></p><div class="journal-editor-actions"><button id="event-edit-save">変更を保存</button><button id="event-edit-cancel">Cancel</button></div></section>`;
   host.oninput=()=>{d.dirty=true;};
-  host.querySelector('#event-edit-cancel').onclick=()=>{if (!d.dirty||confirmJournalDiscard()) closeEventEditor();};
+  host.querySelector('#event-edit-cancel').onclick=requestJournalEventClose;
   host.querySelector('#event-edit-save').onclick=async()=>{
     if(eventEditBusy)return;
     const button=host.querySelector('#event-edit-save');
@@ -397,6 +397,15 @@ async function saveEventEdit(){
   }catch(e){if(eventEditDraft===d){showEventEditError(e.message);document.getElementById('event-edit-save').disabled=false;}}
   finally{eventEditBusy=false;}
 }
+function requestJournalEventClose() {
+  if (eventEditBusy) return;
+  if (!eventEditDraft?.dirty) { closeEventEditor(); return; }
+  const draft=eventEditDraft, dialog=document.getElementById('journal-discard-editor');
+  dialog.returnValue='keep';
+  dialog.onclose=()=>{if (eventEditDraft===draft && dialog.returnValue==='discard') closeEventEditor();};
+  dialog.showModal();
+}
+
 function closeEventEditor(consume=true){
   eventEditDraft=null;
   if(consume&&history.state?.tjEventEditor){detailHistoryClosing=true;history.back();}

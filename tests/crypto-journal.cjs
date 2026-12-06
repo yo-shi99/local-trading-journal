@@ -70,7 +70,7 @@ const fs = require('node:fs/promises');
       await page.locator('#nav-trades').click();
       await page.locator('#trades-body summary').first().click();
       assert.ok((await page.locator('#trades-body').innerText()).includes('Breakout'));
-      assert.ok((await page.locator('#trades-body').innerText()).includes('Short'));
+      assert.ok((await page.locator('#trades-body').innerText()).toLowerCase().includes('short'));
       for (const trade of records) {
         await page.evaluate(()=>{if(hasTradeEditorNavigation())cancelForm();}); await page.waitForFunction(()=>!tradeEditorHistoryClosing&&!detailHistoryClosing); await page.evaluate(id => (openTradeDetail(id), editTradeEntry('fields')), trade.id);
         await page.waitForFunction(id => editingId === id && document.getElementById('crypto-fields').hidden === false, trade.id);

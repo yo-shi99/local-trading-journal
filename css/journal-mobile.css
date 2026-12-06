@@ -347,7 +347,8 @@ body.journal-simple { --journal-accent:#6460e8; }
 body.journal-simple .header { display:flex; flex-wrap:nowrap; min-height:54px; padding:6px 12px; gap:8px; }
 body.journal-simple .header .logo { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; min-width:0; grid-column:auto; }
 body.journal-simple .header .logo-name { font-size:clamp(14px,4vw,20px); }
-body.journal-simple .header .util-dropdown { margin-inline-start:auto; flex:none; }
+body.journal-simple .header .util-dropdown { margin-inline-start:auto; flex:none; width:auto; }
+body.journal-simple .header .util-dropdown-menu { right:0; left:auto; }
 body.journal-simple .header .header-util-btn { width:auto; min-height:44px; padding:0 8px; }
 .journal-actions, body.journal-simple > .nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .journal-actions > button, .journal-actions .header-add-btn { width:100%; min-height:44px; font-size:clamp(11px,3.4vw,14px); padding:4px; white-space:normal; }

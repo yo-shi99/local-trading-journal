@@ -5,7 +5,8 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const next = path.resolve(__dirname,'..');
 let old;
-const baseline = '6ae1ac9bdc5515f73620cc5e03912f616920be93';
+const baseline = process.env.JOURNAL_PWA_BASELINE || '6ae1ac9bdc5515f73620cc5e03912f616920be93';
+const sourceVersion = process.env.JOURNAL_PWA_SOURCE_VERSION || '1.20.0';
 let oldCache, newCache;
 const readCache = async root => (await fs.readFile(path.join(root,'sw.js'),'utf8')).match(/const CACHE_VERSION = '([^']+)'/)[1];
 const prefix='/local-trading-journal/';
@@ -36,7 +37,7 @@ const server=http.createServer(async(req,res)=>{
   await devtools.send('ServiceWorker.enable');
   await page.goto(origin+prefix);
   await page.waitForFunction(()=>navigator.serviceWorker.controller && document.querySelector('.day-cell'));
-  assert.equal(await page.locator('#app-version').innerText(),'v1.20.0');
+  assert.equal(await page.locator('#app-version').innerText(),'v'+sourceVersion);
   const before=await page.evaluate(async()=>{
    const t={id:'preserve',symbol:'BTCUSDT',type:'stock',date:'2026-12-03',side:'long',legs:[],
      events:[{id:'entry',type:'Entry',datetime:'2026-12-03T09:00:01',price:100,quantity:1,fee:-.0003,reason:'r',memo:'m',realizedPnl:null}],
@@ -45,8 +46,8 @@ const server=http.createServer(async(req,res)=>{
   });
   root=next;await page.evaluate(async()=>await (await navigator.serviceWorker.ready).update());
   await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting));
-  assert.equal(await page.locator('#app-version').innerText(),'v1.20.0');
-  assert.equal(await page.evaluate(()=>APP_VERSION),'1.20.0');
+  assert.equal(await page.locator('#app-version').innerText(),'v'+sourceVersion);
+  assert.equal(await page.evaluate(()=>APP_VERSION),sourceVersion);
   assert.deepEqual(await page.evaluate(async()=>await screenshotsForBackup(await dbSnapshot())),before);
   await page.close();
   await probe.waitForFunction(async ({oldCache,newCache})=>{
@@ -75,7 +76,7 @@ const server=http.createServer(async(req,res)=>{
   assert.equal(await offline.locator('#app-version').innerText(),'v1.21.1');
   assert.deepEqual(await offline.evaluate(async()=>await screenshotsForBackup(await dbSnapshot())),before);
   assert.equal(await offline.evaluate(()=>typeof cursorMatch),'function');
-  console.log('PASS v1.20.0 → v1.21.1 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event and image');
+  console.log('PASS v'+sourceVersion+' → v1.21.1 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event and image');
   console.log('1 tests passed');
  }finally{await b.close();server.close();await fs.rm(old,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

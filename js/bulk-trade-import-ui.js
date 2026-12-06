@@ -147,8 +147,8 @@ function getBulkTradeImagePlan(drafts, files) {
       targets.set(key, { draft, event, category: screenshotCategoryForTradeAction(event.type),
         label: ['Trade ' + draft.key, draft.trade.symbol + ' ' + draft.trade.cryptoJournal.direction,
           event.key + ' · ' + event.type, event.event?.datetime ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryAt : null),
-          Number.isFinite(event.event?.price ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryPrice : null)) ? '価格 ' + formatJournalDisplayNumber(event.event?.price ?? draft.trade.cryptoJournal.entryPrice) : '',
-          Number.isFinite(event.event?.quantity ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.positionSize : null)) ? '数量 ' + formatJournalDisplayNumber(event.event?.quantity ?? draft.trade.cryptoJournal.positionSize) : '',
+          Number.isFinite(event.event?.price ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryPrice : null)) ? '価格 ' + journalNumber(event.event?.price ?? draft.trade.cryptoJournal.entryPrice,'price') : '',
+          Number.isFinite(event.event?.quantity ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.positionSize : null)) ? '数量 ' + journalNumber(event.event?.quantity ?? draft.trade.cryptoJournal.positionSize) : '',
         ].filter(Boolean).join(' / ') });
       for (const name of event.filenames) {
         if (!expected.has(name)) expected.set(name, []);
@@ -275,8 +275,8 @@ function bulkTradeDraftHtml(draft, plan, duplicateMatches) {
   const c = trade.cryptoJournal;
   return `<details><summary>Trade ${escHtml(draft.key)} · ${escHtml(trade.symbol)} ${c.direction} · ${state.status}</summary>
     <p>Entry ${journalDateTime(c.entryAt)} / 最終決済 ${journalDateTime(trade.events?.find(event => event.type === 'Final Exit')?.datetime)}</p>
-    <p>残数量 ${state.remainingQuantity} / 平均建値 ${state.averageEntryPrice}</p>
-    <p>Gross ${state.grossRealizedPnl ?? '—'} / 手数料 ${state.totalFees ?? '—'} / Net ${state.netRealizedPnl ?? '—'}${state.result ? ' / ' + state.result : ''}</p>
+    <p>残数量 ${journalNumber(state.remainingQuantity)} / 平均建値 ${journalNumber(state.averageEntryPrice,'price')}</p>
+    <p>Gross ${journalNumber(state.grossRealizedPnl,'pnl')} / 手数料 ${journalNumber(state.totalFees,'fee')} / Net ${journalNumber(state.netRealizedPnl,'pnl')}${state.result ? ' / ' + state.result : ''}</p>
     ${duplicateMatches?.length ? '<p>重複候補: ' + duplicateMatches.map(m => (load().some(trade => trade.id === m.id) ? candidateLinkHtml(m.id,m.label) : escHtml(m.label)) + (m.exact ? '（約定構成一致）' : '（初回約定一致）')).join('、') + '</p>' : ''}
     <ul>${draft.events.map(event => {
       const fill = event.event ?? (event.type === 'New Entry' ? { datetime: c.entryAt, price: c.entryPrice, quantity: c.positionSize, fee: c.entryFee } : null);
@@ -327,7 +327,7 @@ function renderBulkTradeImport() {
   const display = bulkTradeElement('preview');
   const sum = key => {
     const values = drafts.map(d => d.state[key]).filter(Number.isFinite);
-    return values.length ? eventStateSum(values) : '—';
+    return values.length ? journalNumber(eventStateSum(values),key==='totalFees'?'fee':'pnl') : '—';
   };
   const linked = plan.images.filter(image => image.links.length).length;
   const unlinked = plan.images.filter(image => !image.file.excluded && !image.links.length).length;

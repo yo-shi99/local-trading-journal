@@ -126,7 +126,7 @@ const baseline = process.env.BASELINE === '1';
         await page.locator('#nav-cal').click();
         for (const hash of ['#banking', '#signal-intel', '#plan', '#bulk', '#reports']) {
           await page.goto(base + '/?view=banking' + hash); await page.waitForSelector('.day-cell',{state:'attached'});
-          assert.equal(await page.evaluate(() => state.view), 'calendar');
+          assert.equal(await page.evaluate(() => state.view), 'trades');
         }
         await page.locator('#nav-trades').click();
         await page.locator('#trades-body summary').first().click(); await page.locator('#trades-body button[title=Edit]').click(); await page.locator('[data-detail-action=edit]').click(); await page.locator('[data-journal-edit-target=common]').click();

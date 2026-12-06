@@ -394,14 +394,19 @@ function openSavedImageSheet(section,id) {
     <details><summary>カーソル情報</summary><label>表示原文<input name="raw" value="${escHtml(meta?.raw ?? '')}"></label>
     <label>日時<input name="datetime" type="datetime-local" step="1" value="${escHtml(meta?.datetime ?? '')}"></label>
     <label>画像UTCオフセット<input name="offset" value="${escHtml(meta?.offset ?? '')}"></label>
-    <label>約定UTCオフセット<input name="tradeOffset" value="${escHtml(meta?.tradeOffset ?? '')}"></label></details>
+    <label>約定UTCオフセット<input name="tradeOffset" value="${escHtml(meta?.tradeOffset ?? '')}"></label>
+    <label>時間足<input name="timeframe" value="${escHtml(meta?.timeframe ?? '')}" placeholder="15m"></label>
+    <label>日時の意味<select name="meaning">${[['','—'],['bar-start','足の開始'],['instant','時刻'],['unknown','不明']].map(([value,label])=>`<option value="${value}" ${meta?.meaning===value?'selected':''}>${label}</option>`).join('')}</select></label>
+    <label>読み取り<select name="readable"><option value="">—</option><option value="yes" ${meta?.readable===true?'selected':''}>読取済み</option><option value="no" ${meta?.readable===false?'selected':''}>判読不可</option></select></label></details>
     <p role="status"></p><footer><button type="button" data-image-delete>画像そのものを削除</button> <button type="button" data-image-save>保存</button></footer>`;
   sheet.querySelector('[data-image-cancel]').onclick=()=>sheet.close();
   sheet.querySelector('[data-image-delete]').onclick=()=>{sheet.close();updateSavedScreenshot(section,id);};
   sheet.querySelector('[data-image-save]').onclick=async()=>{
     const value = name=>sheet.querySelector('[name='+name+']').value.trim();
     const eventIds=[...sheet.querySelectorAll('[name=event]:checked')].map(input=>input.value);
-    const cursor = Object.fromEntries(['raw','datetime','offset','tradeOffset'].map(name=>[name,value(name)||undefined]));
+    const cursor = Object.fromEntries(['raw','datetime','offset','tradeOffset','timeframe','meaning'].map(name=>[name,value(name)||undefined]));
+    const readable=value('readable');
+    cursor.readable=readable ? readable==='yes' : undefined;
     if ((cursor.datetime && !validTradeEventDateTime(cursor.datetime)) ||
         [cursor.offset,cursor.tradeOffset].some(offset=>offset && !validCursorOffset(offset))) {
       sheet.querySelector('[role=status]').textContent='カーソル日時とUTCオフセットを確認してください。'; return;
@@ -411,7 +416,7 @@ function openSavedImageSheet(section,id) {
     await runSavedScreenshotOperation(section,tradeId=>mutateSavedScreenshots(tradeId,images=>images.map(item=>item.id!==id ? item :
       {...item,...(category ? {category} : {}),...(description || Object.hasOwn(item,'description') ? {description} : {}),
         ...(item.importImageRefs || eventIds.length ? {importImageRefs:[...(item.importImageRefs??[]).filter(ref=>!ref.eventId),...events.filter(e=>eventIds.includes(e.id)).map(e=>({type:e.type,eventId:e.id}))]} : {}),
-        ...(item.cursorMetadata || Object.values(cursor).some(Boolean) ? {cursorMetadata:{...item.cursorMetadata,...cursor}} : {})}
+        ...(item.cursorMetadata || Object.values(cursor).some(value=>value!==undefined) ? {cursorMetadata:{...item.cursorMetadata,...cursor}} : {})}
     ),{imageId:id,eventIds}),'画像情報を保存しました。');
   };
   sheet.onclose=()=>sheet.remove();

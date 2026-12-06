@@ -77,6 +77,12 @@ async function capture(page,name,selector,fullPage=false) {
       await page.locator('#view-trades').waitFor();
       await seed(page);
       await noOverflow(page,'home '+width);
+      const logo=await page.locator('.header .logo').boundingBox();
+      const tools=await page.locator('.header-util-btn').boundingBox();
+      assert.ok(logo.x+logo.width<=tools.x,'header does not overlap');
+      await page.locator('.header-util-btn').click();
+      await noOverflow(page,'data menu '+width);
+      await page.locator('.header-util-btn').click();
       assert.equal(await page.locator('#nav-trades').evaluate(button=>button.classList.contains('active')),true);
       assert.equal(await page.locator('.journal-legacy-pnl,.crypto-summary').count(),0);
       const sample=page.locator('.journal-trade-row').filter({has:page.locator('[data-journal-trade=sample]')});
@@ -169,10 +175,11 @@ async function capture(page,name,selector,fullPage=false) {
       await page.locator('#event-edit-preview-button').click();
       assert.equal(await page.locator('#event-edit-save').isDisabled(),true);
       if(width===393) await capture(page,'23-edit-error','#event-editor');
-      let confirmation;
-      page.once('dialog',async dialog=>{confirmation=dialog.message();await dialog.dismiss();});
       await page.locator('#event-edit-cancel').click();
-      assert.match(confirmation,/未保存/);
+      const discard=page.locator('#journal-discard-editor');
+      await discard.waitFor();
+      if(width===393) await capture(page,'24-discard-confirmation');
+      await discard.getByRole('button',{name:'編集を続ける'}).click();
       assert.equal(await page.locator('#event-edit-quantity').inputValue(),'9');
       assert.deepEqual(errors,[]);
       await page.close();
