@@ -18,21 +18,34 @@ function journalPositionChart(state, trade) {
   const times = points.map(point => Date.parse(tradeEventTimeKey(point.datetime) + 'Z'));
   const span = times.at(-1) - times[0], max = Math.max(...points.map(point => point.remainingQuantity));
   if (!max || !times.every(Number.isFinite)) return '';
-  const coords = points.map((point, index) => [8 + (span ? (times[index] - times[0]) / span : 0) * 284, 92 - point.remainingQuantity / max * 78]);
+  const coords = points.map((point,index)=>[54 + (span ? (times[index]-times[0])/span : 0)*249,104-point.remainingQuantity/max*84]);
   const types = (trade.events ?? []).slice().sort((a,b)=>tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime))).map(event=>event.type);
   if (state.baselineUsed) types.unshift('Entry');
-  const path = coords.map(([x, y]) => `H${x} V${y}`).join(' ');
-  return `<figure class="journal-chart"><figcaption>残数量の推移</figcaption>
-    <svg viewBox="0 0 300 100" role="img" aria-label="保存済み約定時点の残数量"><path d="M8 92 ${path}" fill="none" stroke="currentColor" stroke-width="2"/>
-    ${coords.map(([x,y],index) => `<circle cx="${x}" cy="${y}" r="3" class="event-${journalEventClass(types[index])}" style="fill:var(--event-color,currentColor)"><title>${points[index].datetime} · ${formatFinancialNumber(points[index].remainingQuantity)}</title></circle>`).join('')}</svg>
-    <small>${points[0].datetime} → ${points.at(-1).datetime}</small></figure>`;
+  const path = coords.map(([x,y])=>`H${x} V${y}`).join(' ');
+  const unit = tradeSymbolLabel(tradeSymbolKey(trade)) || trade.symbol;
+  return `<figure class="journal-chart journal-detail-card"><figcaption>残ポジション数量推移 · ${escHtml(unit)}</figcaption>
+    <svg viewBox="0 0 336 131" role="img" aria-label="保存済み約定時点の残数量">
+      ${[0,.5,1].map(ratio=>`<path class="chart-gridline" d="M54 ${104-ratio*84}H312"/><text x="48" y="${107-ratio*84}" text-anchor="end">${journalNumber(max*ratio)}</text>`).join('')}
+      <path d="M54 104 ${path}" fill="none" stroke="currentColor" stroke-width="2"/>
+      ${coords.map(([x,y],index)=>{
+        const kind=journalEventClass(types[index]), last=coords[index-1], same=last?.[0]===x;
+        return `<g class="event-${kind}"><circle cx="${x}" cy="${y}" r="3"><title>${journalDateTime(points[index].datetime)} · ${journalNumber(points[index].remainingQuantity)}</title></circle>
+          ${same ? '' : `<text class="chart-event-name" x="${x}" y="${Math.max(10,y-5)}" text-anchor="middle">${kind[0].toUpperCase()+kind.slice(1)}</text>`}
+          ${index===0 || (index===coords.length-1 && !same) ? `<text x="${x}" y="123" text-anchor="${index ? 'end' : 'start'}">${points[index].datetime.slice(11)}</text>` : ''}</g>`;
+      }).join('')}
+    </svg><ol>${points.map((point,index)=>`<li class="event-${journalEventClass(types[index])}">${escHtml(types[index] ?? '')} · ${journalDateTime(point.datetime,true)} · ${journalNumber(point.remainingQuantity)}</li>`).join('')}</ol></figure>`;
 }
 
 function selectJournalDetailTab(root, tab) {
   journalDetailTab = tab;
   root.querySelectorAll('[data-detail-expanded]').forEach(node=>{ node.hidden = tab !== 'overview'; });
   root.querySelectorAll('[data-detail-panel]').forEach(panel => { panel.hidden = panel.dataset.detailPanel !== tab; });
-  root.querySelectorAll('[data-detail-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.detailTab === tab)));
+  root.querySelectorAll('[data-detail-tab]').forEach(button => {
+    const selected = String(button.dataset.detailTab === tab);
+    button.setAttribute('aria-pressed',selected);
+    button.setAttribute('aria-selected',selected);
+  });
+  root.querySelector('.journal-detail')?.classList.toggle('journal-detail-compact',tab !== 'overview');
 }
 
 function renderTradeDetail() {
@@ -43,36 +56,44 @@ function renderTradeDetail() {
   const c = t.cryptoJournal;
   const status = journalTradeStatus(s);
   const duration = typeof rptGetDurationMins === 'function' ? rptGetDurationMins(t) : null;
-  const money = value => Number.isFinite(value) ? formatJournalDisplayNumber(value) : '—';
-  const facts = [['平均Entry', s.averageEntryPrice], ['最終Exit', s.lastExitPrice], ['総Entry数量', s.totalEntryQuantity],
-    ['残数量', s.remainingQuantity], ['SL', c?.stopLossPrice], ['TP', c?.takeProfitPrice],
-    ['戦略', c?.strategy === 'その他' ? c.strategyOther : c?.strategy]].filter(([,value]) => value !== null && value !== undefined && value !== '');
+  const net = s.netRealizedPnl;
+  const displayAmount = net ?? (s.source === 'legacy' ? s.realizedPnl : null);
+  const strategy = c?.strategy === 'その他' ? c.strategyOther : c?.strategy;
+  const facts = [['平均Entry',s.averageEntryPrice,'price'],['最終Exit',s.lastExitPrice,'price'],['総Entry数量',s.totalEntryQuantity],
+    ['残数量',s.remainingQuantity],['SL',c?.stopLossPrice,'price'],['TP',c?.takeProfitPrice,'price']].filter(([,value])=>value != null);
   const fills = (t.events?.length ?? 0) + (entry ? 0 : getLegacyEntryBaseline(t) ? 1 : 0);
-  root.innerHTML=`<article class="modal trade-detail journal-detail status-${status.key}"><header class="modal-hdr"><div><h2>Trade Detail · ${v(t.symbol)} / ${v(c?.direction||t.side)}</h2>
-    ${journalStatusHtml(s)} <span>${s.status} · ${tradeModeLabel(t)}${s.result ? ' · ' + s.result : ''}</span><p>${v(getTradeEntryDatetime(t))} → ${v(s.status === 'Open' ? '保有中' : s.lastExitDatetime)}</p>
-    <div>Net P&L <strong>${s.netRealizedPnl === null ? '未確定' : money(s.netRealizedPnl)}</strong></div>
-    <strong class="ti-pnl">${s.isValid ? tradePnlDisplay(s, s.realizedPnl, n => (n<0?'-':'')+'$'+(isCryptoTrade(t)||hasResolvedTradeState(t)?journalAmount(n,[t]):Math.abs(n).toFixed(2))) : '—'}</strong>
-    <p data-detail-expanded>Gross P&L ${v(tradePnlDisplay(s,s.grossRealizedPnl,formatFinancialNumber))} · Fees ${money(s.totalFees)}${Number.isFinite(duration) ? ' · 保有 ' + formatJournalDisplayNumber(duration) + ' 分' : ''}</p></div>
-    <button class="close-btn" data-detail-action="close" aria-label="Close Trade Detail">×</button></header>
-    <div class="detail-content"><nav class="journal-detail-tabs" aria-label="Trade詳細">
-      <button data-detail-tab="overview">概要</button><button data-detail-tab="events">約定 ${fills}</button><button data-detail-tab="images">画像 ${t.screenshots?.length ?? 0}</button><button data-detail-tab="analysis">分析</button></nav>
-    <section data-detail-panel="overview"><h3>ポジション</h3><dl class="trade-state-grid">${facts.map(([label,value]) => `<div><dt>${v(label)}</dt><dd>${v(typeof value === 'number' ? money(value) : value)}</dd></div>`).join('')}</dl>
-      ${journalPositionChart(s,t)}
-      ${t.screenshots?.length ? `<button type="button" data-detail-image-shortcut>画像を表示（${t.screenshots.length}枚）</button>` : ''}
-      ${(t.exitUpdate?.review || c?.review) ? `<h3>振り返り</h3><p class="journal-analysis-copy">${v(t.exitUpdate?.review || c.review)}</p>` : ''}
-      <button data-detail-action="entry">Entry / Analysisを編集</button>
-      ${isCryptoTrade(t)?'<button data-detail-action="entry-text">Entryをテキストで編集</button>':''}
-      <button data-detail-action="entry-analysis">Entry分析・画像を手動編集</button>
+  root.innerHTML=`<article class="modal trade-detail journal-detail status-${status.key}"><header class="modal-hdr">
+    <h2>Trade Detail</h2><button class="close-btn" data-detail-action="close" aria-label="Close Trade Detail">×</button></header>
+    <div class="detail-content">
+    <section class="journal-detail-card journal-detail-heading">
+      <div class="journal-trade-name"><div><strong class="journal-detail-symbol">${v(t.symbol)}</strong> <span class="badge b-${String(c?.direction || t.side).toLowerCase() === 'short' ? 'short' : 'long'}">${v(c?.direction || t.side)}</span></div>${journalStatusHtml(s)}</div>
+      <div class="journal-detail-pnl-row"><div><small>${net == null && displayAmount != null ? '実現損益' : 'Net P&L'}</small><strong class="ti-pnl ${displayAmount < 0 ? 'neg' : 'pos'}">${!s.isValid ? '—' : displayAmount == null ? '未確定' : journalNumber(displayAmount,'pnl')}</strong></div>
+        <div data-detail-expanded><small>保有時間</small><strong>${journalDuration(duration)}</strong><small>${tradeModeLabel(t)}</small></div></div>
+      <div class="journal-stat-twins" data-detail-expanded><div><small>Gross P&L</small><strong>${tradePnlDisplay(s,s.grossRealizedPnl,n=>journalNumber(n,'pnl'))}</strong></div><div><small>Fees</small><strong>${journalNumber(s.totalFees,'fee')}</strong></div></div>
+      <p>Entry ${v(journalDateTime(getTradeEntryDatetime(t)))}<br>Exit ${s.status === 'Open' ? '保有中' : v(journalDateTime(s.lastExitDatetime))}</p>
     </section>
-    <section data-detail-panel="events">${tradeStateAndEventsHtml(t)}${!hasResolvedTradeState(t)?resolvedTradeSummaryHtml(t):''}
-      ${t.historyMode==='summary'?'<button data-detail-action="summary">Final Summaryを編集</button>':''}</section>
-    <section data-detail-panel="images">${screenshotsHtml(t, true)}</section>
-    <section data-detail-panel="analysis"><details open><summary>Entry分析</summary>${cryptoTradeDetails(t)}</details>
-      <details><summary>Exit分析・レビュー</summary>${exitUpdateDetailsHtml(t) || '<p>記録なし</p>'}</details></section>
-    <button data-detail-action="append">更新を追加 / Unified Import</button>
+    <nav class="journal-detail-tabs" role="tablist" aria-label="Trade詳細">
+      <button role="tab" data-detail-tab="overview">概要</button><button role="tab" data-detail-tab="events">約定 ${fills}</button><button role="tab" data-detail-tab="images">画像 ${t.screenshots?.length ?? 0}</button><button role="tab" data-detail-tab="analysis">分析</button></nav>
+    <section data-detail-panel="overview" role="tabpanel"><div class="journal-detail-card"><h3>ポジション情報</h3><dl class="trade-state-grid">${facts.map(([label,value,kind])=>`<div><dt>${label}</dt><dd>${journalNumber(value,kind)}</dd></div>`).join('')}</dl>${strategy ? '<p>戦略 · '+v(strategy)+'</p>' : ''}</div>
+      ${journalPositionChart(s,t)}
+      ${(t.exitUpdate?.review || c?.review) ? `<div class="journal-detail-card"><h3>振り返り</h3><p class="journal-analysis-copy">${v(t.exitUpdate?.review || c.review)}</p></div>` : ''}
+      ${t.screenshots?.length ? `<div class="journal-detail-card"><h3>チャート画像</h3><div class="screenshot-grid">${screenshotTiles(t.screenshots.slice(0,2),t.id)}</div><button type="button" data-detail-image-shortcut>画像を表示（${t.screenshots.length}枚）</button></div>` : ''}
+    </section>
+    <section data-detail-panel="events" role="tabpanel">${tradeStateAndEventsHtml(t,true)}</section>
+    <section data-detail-panel="images" role="tabpanel">${screenshotsHtml(t,true)}</section>
+    <section data-detail-panel="analysis" role="tabpanel"><div class="journal-segments"><button data-analysis-tab="entry" aria-pressed="true">Entry分析</button><button data-analysis-tab="exit" aria-pressed="false">Exit分析・レビュー</button></div>
+      <div data-analysis-panel="entry">${journalEntryAnalysis(t)}</div>
+      <div data-analysis-panel="exit" hidden>${journalExitAnalysis(t)}</div></section>
+    <div class="journal-detail-actions"><button data-detail-action="edit">編集</button><button data-detail-action="append">＋ 更新を追加</button></div>
     <div id="event-editor-host"></div></div></article>`;
   selectJournalDetailTab(root, journalDetailTab);
   root.onclick=async e=>{
+    const analysisTab = e.target.closest('[data-analysis-tab]');
+    if (analysisTab) {
+      root.querySelectorAll('[data-analysis-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button===analysisTab)));
+      root.querySelectorAll('[data-analysis-panel]').forEach(panel=>{panel.hidden=panel.dataset.analysisPanel!==analysisTab.dataset.analysisTab;});
+      return;
+    }
     if (e.target.closest('[data-detail-image-shortcut]')) { selectJournalDetailTab(root,'images'); return; }
     const tab = e.target.closest('[data-detail-tab]');
     if (tab) { selectJournalDetailTab(root, tab.dataset.detailTab); root.querySelectorAll('[data-saved-shots] figure[hidden]').forEach(figure => { figure.hidden = false; }); return; }

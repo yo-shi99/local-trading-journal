@@ -126,19 +126,15 @@ function screenshotTiles(images, tradeId, manage = false) {
   const disabled = savedScreenshotBusy.has(tradeId) ? 'disabled' : '';
   const trade = manage ? load().find(item=>item.id===tradeId) : null;
   const dates = trade ? new Map((trade.events ?? []).map(event=>[event.id,event.datetime])) : new Map();
-  const matches = image => image.cursorMetadata && trade ? (image.importImageRefs ?? []).map(ref => {
+  const matches = image => trade ? (image.importImageRefs ?? []).map(ref => {
     const time = ref.eventId ? dates.get(ref.eventId) : ref.type === 'New Entry' ? trade.cryptoJournal?.entryAt : ref.type === 'Final Summary' ? trade.finalSummary?.datetime : null;
-    return time ? '<br>' + escHtml(ref.type + ' ' + time + ' · ' + cursorMatch(image.cursorMetadata,time,image.cursorMetadata.tradeOffset)) : '';
+    return time ? '<br>' + escHtml(ref.type + ' ' + journalDateTime(time,true) + (image.cursorMetadata ? ' · ' + cursorMatch(image.cursorMetadata,time,image.cursorMetadata.tradeOffset) : '')) : '';
   }).join('') : '';
   return images.map(image => `<figure class="screenshot-tile">
     <button type="button" class="screenshot-open" data-shot-id="${escHtml(image.id)}" ${tradeId ? `data-shot-trade="${escHtml(tradeId)}"` : ''} aria-label="${escHtml(image.name)}を拡大">
       <img src="${screenshotSource(image)}" alt="${escHtml(image.name)}" loading="lazy"></button>
     <figcaption>${escHtml(image.name)}${image.description ? '<br>' + escHtml(String(image.description)) : ''}${image.category ? ' · ' + escHtml(image.category) : manage ? ' · 未分類' : ''}<br>${screenshotBytes(image.size)}${image.cursorMetadata?.raw ? '<br>画像内カーソル ' + escHtml(String(image.cursorMetadata.raw)) : ''}${image.importImageRefs?.length > 1 ? '<br>共有 ' + image.importImageRefs.length + '件' : ''}${matches(image)}</figcaption>
-    ${manage ? `<div class="saved-shot-actions">
-      <label>カテゴリ<select data-saved-shot-category="${escHtml(image.id)}" aria-label="${escHtml(image.name)}のカテゴリ" ${disabled}>${savedScreenshotCategoryOptions(image.category)}</select></label>
-      <button type="button" data-saved-shot-edit="${escHtml(image.id)}" ${disabled}>説明・紐付け</button>
-      <button type="button" data-saved-shot-delete="${escHtml(image.id)}" aria-label="${escHtml(image.name)}を削除" ${disabled}>削除</button>
-    </div>` : tradeId ? '' : `<button type="button" class="screenshot-remove" data-shot-remove="${escHtml(image.id)}">この画像を削除</button>`}
+    ${manage ? `<button type="button" class="saved-shot-edit-icon" data-saved-shot-edit="${escHtml(image.id)}" aria-label="${escHtml(image.name)}を編集" ${disabled}>✎</button>` : tradeId ? '' : `<button type="button" class="screenshot-remove" data-shot-remove="${escHtml(image.id)}">この画像を削除</button>`}
   </figure>`).join('');
 }
 function renderScreenshotDraft() {
@@ -151,8 +147,7 @@ function renderScreenshotDraft() {
 const savedScreenshotSort = new Map();
 function sortedScreenshotGroups(trade, mode) {
   const images = trade.screenshots ?? [];
-  if (mode === 'category') return [...SCREENSHOT_CATEGORIES,undefined].map(category =>
-    [category ?? '未分類',images.filter(image => image.category === category)]);
+  if (mode === 'category') return [['',[...images].sort((a,b)=>SCREENSHOT_CATEGORIES.indexOf(a.category)-SCREENSHOT_CATEGORIES.indexOf(b.category))]];
   const events = new Map((trade.events ?? []).map(event => [event.id,event.datetime]));
   const time = image => (image.importImageRefs ?? []).map(ref => events.get(ref.eventId)).filter(Boolean).sort()[0] ?? '';
   const ordered = [...images].reverse();
@@ -169,17 +164,20 @@ function screenshotsHtml(trade, manage = false, category = 'Other', status = '')
   const busy = savedScreenshotBusy.has(trade.id);
   const disabled = busy ? 'disabled' : '';
   return `<section class="trade-screenshots" aria-label="添付画像" ${manage ? `data-saved-shots="${escHtml(trade.id)}"` : ''}>
-    <strong>スクリーンショット ${images.length}枚・合計 ${screenshotBytes(total)}</strong>
-    ${manage ? `<div class="saved-shot-picker">
-      <label>カテゴリ絞り込み<select data-saved-filter><option value="">すべて</option>${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select></label>
-      <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + e.datetime)}</option>`).join('')}${['New Entry','Final Summary','Exit Review'].filter(type => trade.screenshots?.some(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type))).map(type => `<option value="@${type}">${type}</option>`).join('')}</select></label>
-      <label>並び順<select data-saved-sort>${Object.entries({category:'カテゴリ',newest:'最後に登録した順',name:'ファイル名',event:'約定日時'}).map(([value,label])=>`<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label>
-      <label>表示列数<select data-saved-columns><option>1</option><option selected>2</option><option>3</option></select></label>
-      <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
-      <button type="button" data-saved-shot-add ${disabled}>画像を追加</button>
-      <input type="file" data-saved-shot-input accept="image/*" multiple hidden ${disabled}>
-    </div><p data-saved-shot-status role="status">${escHtml(status || (busy ? '画像を処理しています…' : ''))}</p>` : ''}
-    ${groups.filter(([, items]) => items.length).map(([label, items]) => `${label ? '<h4>' + label + '</h4>' : ''}<div class="screenshot-grid">${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
+    <div class="saved-gallery-heading"><strong>スクリーンショット ${images.length}枚</strong>${manage ? `<button type="button" data-saved-shot-add ${disabled}>＋ 画像を追加</button>` : ''}</div>
+    ${manage ? `<div class="journal-segments saved-category-segments">${['','Entry','Update','Exit','Other'].map(value=>`<button type="button" data-gallery-category="${value}" aria-pressed="${!value}">${value||'All'}</button>`).join('')}</div>
+      <div class="saved-shot-picker">
+        <select data-saved-filter hidden aria-label="カテゴリ絞り込み"><option value="">All</option>${SCREENSHOT_CATEGORIES.map(category => '<option>' + category + '</option>').join('')}</select>
+        <span data-gallery-count>${images.length}枚表示</span>
+        <label>列数<select data-saved-columns><option>1</option><option selected>2</option><option>3</option></select></label>
+        <details><summary>詳細設定</summary>
+          <label>約定<select data-saved-event-filter><option value="">すべて</option>${(trade.events ?? []).map(e => `<option value="${escHtml(e.id)}">${escHtml(e.type + ' · ' + journalDateTime(e.datetime,true))}</option>`).join('')}${['New Entry','Final Summary','Exit Review'].filter(type=>images.some(image=>image.importImageRefs?.some(ref=>!ref.eventId&&ref.type===type))).map(type=>`<option value="@${type}">${type}</option>`).join('')}</select></label>
+          <label>並び順<select data-saved-sort>${Object.entries({category:'カテゴリ',newest:'最後に登録した順',name:'ファイル名',event:'約定日時'}).map(([value,label])=>`<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label>
+          <label>追加する画像のカテゴリ<select data-saved-shot-add-category ${disabled}>${savedScreenshotCategoryOptions(category)}</select></label>
+        </details>
+        <input type="file" data-saved-shot-input accept="image/*" multiple hidden ${disabled}>
+      </div><p data-saved-shot-status role="status">${escHtml(status || (busy ? '画像を処理しています…' : ''))}</p>` : ''}
+    ${groups.filter(([, items]) => items.length).map(([label, items]) => `${label ? '<h4>' + label + '</h4>' : ''}<div class="screenshot-grid" ${manage ? 'data-columns="2"' : ''}>${screenshotTiles(items, trade.id, manage)}</div>`).join('')}
     ${!manage ? '<p class="crypto-hint">タップで拡大。画像はTrade詳細で管理できます。</p>' : ''}</section>`;
 }
 
@@ -379,6 +377,47 @@ function bindJournalImageViewport(image, reset, move) {
   return clear;
 }
 
+function openSavedImageSheet(section,id) {
+  const trade = load().find(item=>item.id===section.dataset.savedShots);
+  const image = trade?.screenshots?.find(item=>item.id===id);
+  if (!image) return;
+  const events = trade.events ?? [];
+  const meta = image.cursorMetadata;
+  const sheet = document.createElement('dialog');
+  sheet.className='journal-bottom-sheet';
+  sheet.setAttribute('aria-label','画像を編集');
+  sheet.innerHTML=`<header><h3>画像を編集</h3><button type="button" data-image-cancel>閉じる</button></header>
+    <p>${escHtml(image.name)}</p>
+    <label>種別<select name="category">${savedScreenshotCategoryOptions(image.category)}</select></label>
+    <label>説明<textarea name="description">${escHtml(image.description ?? '')}</textarea></label>
+    <fieldset><legend>約定への紐付け</legend>${events.map(e=>`<label><input type="checkbox" name="event" value="${escHtml(e.id)}" ${image.importImageRefs?.some(ref=>ref.eventId===e.id)?'checked':''}> ${escHtml(e.type+' · '+journalDateTime(e.datetime)+' · '+journalNumber(e.price,'price')+' × '+journalNumber(e.quantity))}</label>`).join('') || '登録済みの約定なし'}</fieldset>
+    <details><summary>カーソル情報</summary><label>表示原文<input name="raw" value="${escHtml(meta?.raw ?? '')}"></label>
+    <label>日時<input name="datetime" type="datetime-local" step="1" value="${escHtml(meta?.datetime ?? '')}"></label>
+    <label>画像UTCオフセット<input name="offset" value="${escHtml(meta?.offset ?? '')}"></label>
+    <label>約定UTCオフセット<input name="tradeOffset" value="${escHtml(meta?.tradeOffset ?? '')}"></label></details>
+    <p role="status"></p><footer><button type="button" data-image-delete>画像そのものを削除</button> <button type="button" data-image-save>保存</button></footer>`;
+  sheet.querySelector('[data-image-cancel]').onclick=()=>sheet.close();
+  sheet.querySelector('[data-image-delete]').onclick=()=>{sheet.close();updateSavedScreenshot(section,id);};
+  sheet.querySelector('[data-image-save]').onclick=async()=>{
+    const value = name=>sheet.querySelector('[name='+name+']').value.trim();
+    const eventIds=[...sheet.querySelectorAll('[name=event]:checked')].map(input=>input.value);
+    const cursor = Object.fromEntries(['raw','datetime','offset','tradeOffset'].map(name=>[name,value(name)||undefined]));
+    if ((cursor.datetime && !validTradeEventDateTime(cursor.datetime)) ||
+        [cursor.offset,cursor.tradeOffset].some(offset=>offset && !validCursorOffset(offset))) {
+      sheet.querySelector('[role=status]').textContent='カーソル日時とUTCオフセットを確認してください。'; return;
+    }
+    const category=value('category'), description=value('description');
+    sheet.close();
+    await runSavedScreenshotOperation(section,tradeId=>mutateSavedScreenshots(tradeId,images=>images.map(item=>item.id!==id ? item :
+      {...item,...(category ? {category} : {}),description,
+        importImageRefs:[...(item.importImageRefs??[]).filter(ref=>!ref.eventId),...events.filter(e=>eventIds.includes(e.id)).map(e=>({type:e.type,eventId:e.id}))],
+        ...(item.cursorMetadata || Object.values(cursor).some(Boolean) ? {cursorMetadata:{...item.cursorMetadata,...cursor}} : {})}
+    ),{imageId:id,eventIds}),'画像情報を保存しました。');
+  };
+  sheet.onclose=()=>sheet.remove();
+  document.body.append(sheet);sheet.showModal();
+}
+
 function initScreenshotUI() {
   // Rendering and visibility changes retire URLs once their image is no longer displayed.
   const observer = new MutationObserver(scheduleScreenshotCleanup);
@@ -415,6 +454,8 @@ function initScreenshotUI() {
         button.closest('figure').hidden = (category && image.category !== category) ||
           (ref && !image.importImageRefs?.some(item => (item.eventId ?? '@' + item.type) === ref));
       });
+      section.querySelectorAll('[data-gallery-category]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.galleryCategory===category)));
+      section.querySelector('[data-gallery-count]').textContent = section.querySelectorAll('figure:not([hidden])').length + '枚表示';
     } else if (control.matches('[data-saved-shot-input]')) {
       const files = Array.from(control.files);
       control.value = '';
@@ -441,35 +482,15 @@ function initScreenshotUI() {
     const section = event.target.closest('[data-saved-shots]');
     if (savedScreenshotManagerIsActive(section) && !savedScreenshotBusy.has(section.dataset.savedShots)) {
       if (event.target.closest('[data-saved-shot-add]')) section.querySelector('[data-saved-shot-input]').click();
-      const edit = event.target.closest('[data-saved-shot-edit]');
-      if (edit) {
-        const trade = load().find(item => item.id === section.dataset.savedShots);
-        const id = edit.dataset.savedShotEdit;
-        const image = trade.screenshots.find(item => item.id === id);
-        const description = prompt('画像の説明', image.description ?? '');
-        if (description === null) return;
-        const events = trade.events ?? [];
-        const selected = events.map((event, index) => image.importImageRefs?.some(ref => ref.eventId === event.id) ? index + 1 : null).filter(Boolean);
-        let indices = selected;
-        if (events.length) {
-          const answer = prompt('紐付ける約定番号（カンマ区切り。空欄は約定との紐付けなし）\n' +
-            events.map((item,index) => (index + 1) + ' ' + item.type + ' · ' + item.datetime).join('\n'), selected.join(','));
-          if (answer === null) return;
-          indices = answer.trim() ? answer.split(',').map(value => Number(value.trim())) : [];
-          if (indices.some(n => !Number.isInteger(n) || n < 1 || n > events.length)) { alert('約定番号を確認してください。'); return; }
-        }
-        runSavedScreenshotOperation(section, tradeId => mutateSavedScreenshots(tradeId, current => current.map(item => {
-          if (item.id !== id) return item;
-          const unchanged = (item.importImageRefs ?? []).filter(ref => !ref.eventId);
-          return { ...item, description, importImageRefs: [...unchanged, ...[...new Set(indices)].map(index => {
-            const event = events[index - 1];
-            return { eventId: event.id, type: event.type };
-          })] };
-        }), { eventIds: indices.map(index => events[index - 1].id), imageId: id }), '画像情報を保存しました。');
-        return;
+      const categoryButton = event.target.closest('[data-gallery-category]');
+      if (categoryButton) {
+        const filter = section.querySelector('[data-saved-filter]');
+        filter.value = categoryButton.dataset.galleryCategory;
+        filter.dispatchEvent(new Event('change',{bubbles:true}));
       }
-      const deletion = event.target.closest('[data-saved-shot-delete]');
-      if (deletion) updateSavedScreenshot(section, deletion.dataset.savedShotDelete);
+      const edit = event.target.closest('[data-saved-shot-edit]');
+      if (edit) openSavedImageSheet(section,edit.dataset.savedShotEdit);
+
     }
     const remove = event.target.closest('[data-shot-remove]');
     if (remove) {

@@ -434,7 +434,6 @@ document.addEventListener('keydown', e => {
 
     // Pre-load all data into memory before first render
     await _initStorageCore();
-    switchView(state.view);
     await _initOptionStrategiesStorage();
     await _initWotpStorage();
     await _initPlansStorage();
@@ -462,9 +461,9 @@ document.addEventListener('keydown', e => {
 
   // Kick off the UI
   initIdeaModal();
-  updateFilterBarContext('calendar');
   renderStats();
   renderCalendar();
+  switchView(state.view);
 })();
 
 initScreenshotUI();

@@ -1,7 +1,7 @@
 function journalEventClass(type) {
   return ({ Entry: 'en', 'New Entry': 'en', 'Add Entry': 'ad', 'Partial TP': 'tp', 'Partial SL': 'sl', 'Final Exit': 'ex' })[type] ?? 'review';
 }
-function tradeStateAndEventsHtml(trade) {
+function tradeStateAndEventsHtml(trade, compact = false) {
 
   const s = getResolvedTradeState(trade, true), value = v => v === null || v === undefined ? '—' : escHtml(typeof v === 'number' ? formatFinancialNumber(v) : String(v));
   const metrics = [ ['結果', s.result || (s.status === 'Closed' && hasIncompleteTradePnl(s) ? '判定保留' : '')], ['平均建値', s.averageEntryPrice], ['総Entry数量', s.totalEntryQuantity],
@@ -10,13 +10,13 @@ function tradeStateAndEventsHtml(trade) {
     ['Partial TP回数', s.partialTpCount], ['Partial SL回数', s.partialSlCount] ];
   const history = Array.isArray(trade.events) ? trade.events.map((event, index) => ({ event, index }))
     .sort((a, b) => tradeEventTimeKey(String(a.event?.datetime)).localeCompare(tradeEventTimeKey(String(b.event?.datetime))) || a.index - b.index) : [];
-  return `<section class="trade-state-panel" aria-label="Trade State"><h3>Trade State · ${value(s.status)}</h3><p>${s.source === 'summary' ? 'Summary · 途中イベント未記録（数量・平均建値の履歴は不明）' : s.source === 'legacy' ? 'Legacy' : 'Full History'}</p>
+  const technical = `<section class="trade-state-panel" aria-label="Trade State"><h3>Trade State · ${value(s.status)}</h3><p>${s.source === 'summary' ? 'Summary · 途中イベント未記録（数量・平均建値の履歴は不明）' : s.source === 'legacy' ? 'Legacy' : 'Full History'}</p>
     ${s.baselineUsed ? '<p class="crypto-hint">旧Entry情報を計算上の基準に使用しています。Entry eventの書込みは行っていません。</p>' : ''}
     ${trade.finalSummary?.rawText ? `<details><summary>簡易クローズ原文</summary><pre class="analysis-original">${value(trade.finalSummary.rawText)}</pre></details>` : ''}
     ${s.issues.length ? `<ul class="trade-state-warnings" role="status">${s.issues.map(issue => `<li>${value(issue.code)}${issue.message ? ': ' + value(issue.message) : ''}</li>`).join('')}</ul>` : ''}
     <dl class="trade-state-grid">${metrics.map(([label, v]) => `<div><dt>${label}</dt><dd>${label === 'Total Fees'?escHtml(formatFinancialNumber(v)):value(v)}</dd></div>`).join('')}</dl>
-    <p class="crypto-hint">表示・カレンダー・統計は同じ決済結果を参照します。Entryの保存値は変更しません。</p></section>
-    <section class="trade-events-panel" aria-label="売買履歴"><h3>売買履歴 / Trade Events</h3>
+    <p class="crypto-hint">表示・カレンダー・統計は同じ決済結果を参照します。Entryの保存値は変更しません。</p></section>`;
+  return `${compact ? '' : technical}<section class="trade-events-panel" aria-label="売買履歴"><h3>売買履歴 / Trade Events</h3>
       <ol class="trade-event-list">${['New Entry','Final Summary','Exit Review'].map(type => {
         const count = (trade.screenshots ?? []).filter(image => image.importImageRefs?.some(ref => !ref.eventId && ref.type === type)).length;
         return count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id
@@ -25,10 +25,10 @@ function tradeStateAndEventsHtml(trade) {
         const count = (trade.screenshots ?? []).filter(image => image.importImageRefs?.some(ref => ref.eventId === e.id)).length;
         const position = s.positionTimeline?.[index + (s.baselineUsed ? 1 : 0)];
         return `<li class="trade-event-card event-${journalEventClass(e.type)}"><strong>${value(e?.type)}</strong>
-        <p>${value(e?.datetime)} · <b>${value(e?.price)}</b> · 残数量 ${value(position?.remainingQuantity)}</p>${count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<button data-event-images="${value(e.id)}">画像 ${count}枚</button>` : ''}${typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<div class="event-actions"><button data-event-edit="${value(e.id)}">編集</button>${e.type !== 'Entry' ? `<button data-event-delete="${value(e.id)}">削除</button>` : ''}</div>` : ''}<dl><dt>価格</dt><dd>${value(e?.price)}</dd><dt>数量</dt><dd>${value(e?.quantity)}</dd>
-        <dt>実現損益（Gross）</dt><dd>${value(getEventFinancials(e).grossRealizedPnl)}</dd>${eventFinancialsHtml(e)}</dl>
-        <details><summary>理由・メモ・更新原文</summary><dl><dt>約定後平均建値</dt><dd>${value(position?.averageEntryPrice)}</dd>
-        <dt>理由</dt><dd>${value(e?.reason)}</dd><dt>メモ</dt><dd>${value(e?.memo)}</dd></dl>${e?.rawText !== undefined ? `<pre class="analysis-original">${value(e.rawText)}</pre>` : ''}</details></li>`; }).join('')}</ol></section>`;
+        <p>${value(journalDateTime(e?.datetime))}</p><p class="journal-fill-price"><b>${journalNumber(e?.price,'price')}</b> × ${journalNumber(e?.quantity)}</p><p>残数量 ${journalNumber(position?.remainingQuantity)}</p>${count && typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<button data-event-images="${value(e.id)}">画像 ${count}枚</button>` : ''}${typeof activeTradeDetailId !== 'undefined' && activeTradeDetailId === trade.id ? `<div class="event-actions"><button data-event-edit="${value(e.id)}">編集</button>${e.type !== 'Entry' ? `<button data-event-delete="${value(e.id)}">削除</button>` : ''}</div>` : ''}<dl>
+        ${['Entry','Add Entry'].includes(e.type) ? '' : `<dt>実現損益（Gross）</dt><dd>${journalNumber(getEventFinancials(e).grossRealizedPnl,'pnl')}</dd>`}${eventFinancialsHtml(e)}</dl>
+        <details><summary>理由・メモ・更新原文</summary><dl><dt>約定後平均建値</dt><dd>${journalNumber(position?.averageEntryPrice,'price')}</dd>
+        <dt>理由</dt><dd>${value(e?.reason)}</dd><dt>メモ</dt><dd>${value(e?.memo)}</dd></dl>${e?.rawText !== undefined ? `<pre class="analysis-original">${value(e.rawText)}</pre>` : ''}</details></li>`; }).join('')}</ol></section>${compact ? `<details class="journal-detail-card"><summary>状態の補足</summary>${technical}</details>` : ''}`;
 }
 
 function exitUpdateDetailsHtml(trade) {
@@ -54,8 +54,42 @@ function resolvedTradeSummaryHtml(trade) {
 }
 
 function eventFinancialsHtml(event){
-  const f=getEventFinancials(event),v=x=>escHtml(formatFinancialNumber(x));
-  const fee = `<dt>手数料</dt><dd>${v(f.fee)}</dd>`;
+  const f=getEventFinancials(event);
+  const fee = `<dt>手数料</dt><dd>${journalNumber(f.fee,'fee')}</dd>`;
   if (['Entry', 'Add Entry'].includes(event?.type)) return fee;
-  return fee + `<dt>手数料控除後損益（Net）</dt><dd>${v(f.netRealizedPnl)}</dd><dt>手数料率</dt><dd>${f.feeRate===null?'—':f.feeRate.toFixed(2)+'%'}</dd>`;
+  return fee + `<dt>手数料控除後損益（Net）</dt><dd>${journalNumber(f.netRealizedPnl,'pnl')}</dd><dt>手数料率</dt><dd>${f.feeRate===null?'—':f.feeRate.toFixed(2)+'%'}</dd>`;
+}
+
+
+function journalAnalysisCard(title, fields) {
+  const body = fields.filter(([,value])=>value != null && value !== '').map(([label,value])=>
+    `<div class="journal-analysis-copy"><strong>${escHtml(label)}</strong><p>${escHtml(String(value))}</p></div>`).join('');
+  return body ? `<section class="journal-detail-card"><h3>${title}</h3>${body}</section>` : '';
+}
+function journalAnalysisRaw(raw) {
+  return raw ? `<details class="journal-detail-card"><summary>ChatGPT登録原文</summary><pre class="analysis-original">${escHtml(raw)}</pre></details>` : '';
+}
+function journalEntryAnalysis(trade) {
+  const c=trade.cryptoJournal;
+  if (!c) return '<p>記録なし</p>';
+  const fields = keys=>ENTRY_ANALYSIS_FIELDS.filter(([key])=>keys.includes(key)).map(([key,label])=>[label,c.entryAnalysis?.[key]]);
+  const basic=['invalidation','priceStructure','keyLevelZone'];
+  const flow=['futuresCvd','spotCvd','fundingRate','oi','volume','futuresBidAskDelta'];
+  return journalAnalysisCard('エントリー根拠・Invalidation条件',[['エントリー根拠',c.entryReason],...fields(['invalidation'])]) +
+    journalAnalysisCard('取引計画・戦略',[['戦略',c.strategy==='その他' ? c.strategyOther : c.strategy],['SL',c.stopLossPrice==null?null:journalNumber(c.stopLossPrice,'price')],['TP',c.takeProfitPrice==null?null:journalNumber(c.takeProfitPrice,'price')]]) +
+    journalAnalysisCard('Price Structure / Key Level',fields(basic.slice(1))) +
+    journalAnalysisCard('Order Flow',[...flow.map(key=>[ENTRY_ANALYSIS_FIELDS.find(([k])=>k===key)?.[1] ?? key,c.entryAnalysis?.[key] ?? c.orderFlow?.[key]]),
+      ...CRYPTO_FLOW_FIELDS.filter(([key])=>!flow.includes(key)).map(([key,label])=>[label,c.orderFlow?.[key]])]) +
+    journalAnalysisCard('詳細分析',fields(ENTRY_ANALYSIS_FIELDS.map(([key])=>key).filter(key=>![...basic,...flow].includes(key)))) +
+    journalAnalysisCard('振り返り',[['振り返り',c.review]]) + journalAnalysisRaw(c.analysisText);
+}
+function journalExitAnalysis(trade) {
+  const u=trade.exitUpdate;
+  if (!u) return '<p>記録なし</p>';
+  const fields=keys=>keys.map(key=>[EXIT_ANALYSIS_FIELDS.find(([k])=>k===key)?.[1] ?? key,u.analysis?.[key]]);
+  const flow=['exitFuturesCvd','exitSpotCvd','exitFundingRate','exitOi','exitVolume','exitFuturesBidAskDelta'];
+  return journalAnalysisCard('Exit理由',[['Exit理由',u.reason]]) + journalAnalysisCard('Price Structure',fields(['exitPriceStructure'])) +
+    journalAnalysisCard('Order Flow',fields(flow)) +
+    journalAnalysisCard('詳細分析',fields(EXIT_ANALYSIS_FIELDS.map(([key])=>key).filter(key=>key!=='exitPriceStructure'&&!flow.includes(key)))) +
+    journalAnalysisCard('Exit Review・振り返り',[['振り返り',u.review],['メモ',u.memo]]) + journalAnalysisRaw(u.rawText);
 }
