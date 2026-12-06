@@ -75,12 +75,14 @@ function journalEntryAnalysis(trade) {
   const fields = keys=>ENTRY_ANALYSIS_FIELDS.filter(([key])=>keys.includes(key)).map(([key,label])=>[label,c.entryAnalysis?.[key]]);
   const basic=['invalidation','priceStructure','keyLevelZone'];
   const flow=['futuresCvd','spotCvd','fundingRate','oi','volume','futuresBidAskDelta'];
+  const details=['footprint','imbalance','orderBook','marketProfile'];
   return journalAnalysisCard('エントリー根拠・Invalidation条件',[['エントリー根拠',c.entryReason],...fields(['invalidation'])]) +
     journalAnalysisCard('取引計画・戦略',[['戦略',c.strategy==='その他' ? c.strategyOther : c.strategy],['SL',c.stopLossPrice==null?null:journalNumber(c.stopLossPrice,'price')],['TP',c.takeProfitPrice==null?null:journalNumber(c.takeProfitPrice,'price')]]) +
     journalAnalysisCard('Price Structure / Key Level',fields(basic.slice(1))) +
     journalAnalysisCard('Order Flow',[...flow.map(key=>[ENTRY_ANALYSIS_FIELDS.find(([k])=>k===key)?.[1] ?? key,c.entryAnalysis?.[key] ?? c.orderFlow?.[key]]),
-      ...CRYPTO_FLOW_FIELDS.filter(([key])=>!flow.includes(key)).map(([key,label])=>[label,c.orderFlow?.[key]])]) +
-    journalAnalysisCard('詳細分析',fields(ENTRY_ANALYSIS_FIELDS.map(([key])=>key).filter(key=>![...basic,...flow].includes(key)))) +
+      ...CRYPTO_FLOW_FIELDS.filter(([key])=>!flow.includes(key)&&!details.includes(key)).map(([key,label])=>[label,c.orderFlow?.[key]])]) +
+    journalAnalysisCard('詳細分析',[...CRYPTO_FLOW_FIELDS.filter(([key])=>details.includes(key)).map(([key,label])=>[label,c.orderFlow?.[key]]),
+      ...fields(ENTRY_ANALYSIS_FIELDS.map(([key])=>key).filter(key=>![...basic,...flow].includes(key)))]) +
     journalAnalysisCard('振り返り',[['振り返り',c.review]]) + journalAnalysisRaw(c.analysisText);
 }
 function journalExitAnalysis(trade) {
