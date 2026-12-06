@@ -72,7 +72,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('Open'));
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('0.005'));
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('旧Entry情報'));
-      await page.locator('.trade-event-card:not(.journal-entry-baseline) summary').click();
+      await page.locator('.trade-event-card:not(.journal-entry-baseline) .journal-fill-footer > details > summary').click();
       const text = await page.locator('.trade-event-card:not(.journal-entry-baseline)').innerText();
       for (const value of ['Partial TP', '2026/10/27 11:00', '81,000', '0.005', '10', '根拠', 'メモ']) assert.ok(text.includes(value));
       assert.equal(await page.locator('.trade-event-card img').count(), 0); assert.deepEqual(await snapshot(page), before);
@@ -91,7 +91,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.equal(await page.evaluate(() => getTradeState(load()[0]).totalEntryQuantity), .02);
       await attachEvents(page, [event('Add Entry', .01, 0, 79000)]); await show(page);
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.totalEntryQuantity, .02); assert.equal(s.averageEntryPrice, 79500);
-      assert.ok((await page.locator('.trade-state-panel').innerText()).includes('79500'));
+      assert.ok((await page.locator('.trade-state-panel').innerText()).includes('79,500'));
     });
 
     await test('Invalid over-exit is visibly warned and never repaired', async page => {

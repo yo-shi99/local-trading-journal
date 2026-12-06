@@ -48,7 +48,7 @@ Chromiumで合成Tradeを表示しました。BTCUSDT ShortのサンプルはEnt
 5. [補足詳細](images/journal-v1.21.1/05-card-extra.webp)
 6. [全ステータス](images/journal-v1.21.1/06-status-cards.webp)
 7. [概要](images/journal-v1.21.1/07-detail-overview.webp)
-8. [約定](images/journal-v1.21.1/08-detail-events.webp)
+8. [旧Entry基準の約定](images/journal-v1.21.1/08-detail-events.webp) · [明示Entryのカード](images/journal-v1.21.1/08b-explicit-entry.webp) · [全5種の約定](images/journal-v1.21.1/08c-all-executions.webp)
 9. [画像](images/journal-v1.21.1/09-detail-images.webp)
 10. [Entry分析](images/journal-v1.21.1/10-analysis-entry.webp)
 11. [Exit分析](images/journal-v1.21.1/11-analysis-exit.webp)
@@ -65,3 +65,5 @@ Chromiumで合成Tradeを表示しました。BTCUSDT ShortのサンプルはEnt
 22. [編集前後比較](images/journal-v1.21.1/22-comparison.webp)
 23. [編集エラー](images/journal-v1.21.1/23-edit-error.webp)
 24. [破棄確認](images/journal-v1.21.1/24-discard-confirmation.webp)
+
+約定タブは保存済みEventと旧Entry基準に共通カードを使います。旧Entryには新しいEvent IDを保存しません。編集時に数量・時系列等の問題が新しく発生する場合や、既存の数量不足が悪化する場合は保存を拒否します。既存の不整合を修復する編集は実行できます。

@@ -347,18 +347,18 @@ function cryptoTradeSummary(t) {
   if (hasResolvedTradeState(t)) return resolvedTradeSummaryHtml(t);
   return `<div class="crypto-summary"><strong>${escHtml(c.direction)} · ${escHtml(getResolvedTradeState(t).status)} · Legacy · ${escHtml(tradeOutcome(t) || '結果未確定')}</strong>
     ${c.strategy ? `<span class="trade-tag-badge">${escHtml(c.strategy === 'その他' ? c.strategyOther : c.strategy)}</span>` : ''}
-    <span>Entry ${escHtml(c.entryAt.replace('T', ' '))} / ${c.entryPrice}</span>
-    <span>Exit ${c.exitAt ? escHtml(c.exitAt.replace('T', ' ')) : '未決済／決済日時未登録'}</span>
-    <span>SL ${c.stopLossPrice ?? '—'} / TP ${c.takeProfitPrice ?? '—'} / Size ${c.positionSize}</span></div>`;
+    <span>Entry ${escHtml(journalDateTime(c.entryAt))} / ${journalNumber(c.entryPrice,'price')}</span>
+    <span>Exit ${c.exitAt ? escHtml(journalDateTime(c.exitAt)) : '未決済／決済日時未登録'}</span>
+    <span>SL ${journalNumber(c.stopLossPrice,'price')} / TP ${journalNumber(c.takeProfitPrice,'price')} / Size ${journalNumber(c.positionSize)}</span></div>`;
 }
 function cryptoTradeDetails(t) {
   if (!isCryptoTrade(t)) return '';
   const c = t.cryptoJournal;
   const entry = Array.isArray(t.events) ? t.events.filter(e=>e.type==='Entry').slice().sort((a,b)=>tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime)))[0] : null;
   const text = (label, value) => value ? `<div class="journal-analysis-copy"><strong>${label}</strong><p>${escHtml(String(value))}</p></div>` : '';
-  const entryInfo = hasResolvedTradeState(t) ? `<div class="crypto-summary"><strong>初期Entry · ${escHtml(c.direction)}</strong><span>Entry ${escHtml((entry?.datetime||c.entryAt).replace('T', ' '))} / ${entry?.price??c.entryPrice}</span><span>初期SL ${c.stopLossPrice ?? '—'} / 初期TP ${c.takeProfitPrice ?? '—'} / 初期数量 ${entry?.quantity??c.positionSize}</span><span>戦略 ${escHtml(c.strategy === 'その他' ? c.strategyOther : c.strategy)}</span></div>` : cryptoTradeSummary(t);
+  const entryInfo = hasResolvedTradeState(t) ? `<div class="crypto-summary"><strong>初期Entry · ${escHtml(c.direction)}</strong><span>Entry ${escHtml(journalDateTime(entry?.datetime || c.entryAt))} / ${journalNumber(entry?.price ?? c.entryPrice,'price')}</span><span>初期SL ${journalNumber(c.stopLossPrice,'price')} / 初期TP ${journalNumber(c.takeProfitPrice,'price')} / 初期数量 ${journalNumber(entry?.quantity ?? c.positionSize)}</span><span>戦略 ${escHtml(c.strategy === 'その他' ? c.strategyOther : c.strategy)}</span></div>` : cryptoTradeSummary(t);
   return `<section class="crypto-trade-details"><h3>Entry情報・Entry時分析</h3>${entryInfo}
-    ${hasResolvedTradeState(t) ? '' : `<p>実現損益: ${c.realizedPnl ?? '未入力'}（手入力・${cryptoRealizationDate(t) ? '決済日集計' : '決済日時または金額未登録のため集計対象外'}）</p>`}
+    ${hasResolvedTradeState(t) ? '' : `<p>実現損益: ${c.realizedPnl == null ? '未入力' : journalNumber(c.realizedPnl,'pnl')}（手入力・${cryptoRealizationDate(t) ? '決済日集計' : '決済日時または金額未登録のため集計対象外'}）</p>`}
     ${c.analysisText ? `<details class="crypto-details"><summary>ChatGPT解析テキスト（原文）</summary><pre class="analysis-original">${escHtml(c.analysisText)}</pre></details>` : ''}
     ${text('エントリー根拠', c.entryReason)}${text('振り返り（従来欄・Entry時メモ）', c.review)}
     <details class="crypto-details"><summary>Entry分析 / オーダーフロー・デリバティブ情報</summary>

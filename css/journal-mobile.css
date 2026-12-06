@@ -434,8 +434,8 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .saved-category-segments button { padding:2px; min-width:0; font-size:12px; }
 [data-saved-shots] .screenshot-tile { position:relative; min-width:0; }
 [data-saved-shots] .screenshot-open img { width:100%; height:auto; aspect-ratio:4/3; object-fit:contain; background:#10151e; }
-[data-saved-shots] .screenshot-tile figcaption { padding-inline-end:30px; overflow-wrap:anywhere; }
-.saved-shot-edit-icon { position:absolute; bottom:4px; right:4px; min-width:32px; min-height:32px; }
+[data-saved-shots] .screenshot-tile figcaption { overflow-wrap:anywhere; min-width:0; }
+.saved-shot-edit-icon { display:block; margin-inline-start:auto; min-width:44px; min-height:44px; }
 [data-saved-shots] .saved-shot-picker details { min-width:0; max-width:100%; }
 [data-saved-shots] .saved-shot-picker details select { max-width:100%; }
 .journal-bottom-sheet :is(label,fieldset) { display:block; margin-block:6px; max-width:100%; overflow-wrap:anywhere; }
@@ -461,3 +461,15 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .journal-bottom-sheet fieldset { border:1px solid var(--border); border-radius:8px; padding:8px; }
 .journal-bottom-sheet fieldset label { display:flex; align-items:center; gap:8px; }
 .journal-bottom-sheet fieldset input[type=checkbox] { accent-color:var(--journal-accent); }
+
+
+.journal-fill-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; }
+.journal-fill-heading strong { color:var(--event-color,var(--text)); }
+.journal-fill-heading time { font-size:12px; color:var(--text-muted); }
+.journal-fill-price, .journal-fill-gross { margin:6px 0; }
+.journal-fill-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.journal-fill-facts dd { font-weight:700; }
+.journal-fill-footer { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:start; gap:8px; }
+.journal-fill-footer > span, .journal-fill-footer > details > summary { min-height:44px; padding-block:10px; }
+.journal-fill-footer details { min-width:0; }
+.journal-fill-footer details[open] { grid-column:1/-1; }

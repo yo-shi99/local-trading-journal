@@ -183,7 +183,7 @@ function renderRptTable(firstHeader, labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? s.winRate + '%' : '<span class="neu">0%</span>') + '</td>';
+    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">0.0%</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.total ? fmtRptPnl(s.avgPnl) : '\u2014') + '</td>';
@@ -195,7 +195,7 @@ function renderRptTable(firstHeader, labels, statsArr) {
   var tot = sumRptGroupStats(statsArr);
   html += '<tr class="report-total-row">';
   html += '<td>Total</td>';
-  html += '<td>' + (tot.total ? tot.winRate + '%' : '<span class="neu">0%</span>') + '</td>';
+  html += '<td>' + (tot.total ? journalNumber(tot.winRate,'percent') + '%' : '<span class="neu">0.0%</span>') + '</td>';
   html += '<td>' + fmtRptPnl(tot.pnl) + '</td>';
   html += '<td>' + tot.total + '</td>';
   html += '<td>' + (tot.total ? fmtRptPnl(tot.avgPnl) : '—') + '</td>';
@@ -400,7 +400,7 @@ function renderRptRiskSummaryTable(labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? s.winRate + '%' : '<span class="neu">0%</span>') + '</td>';
+    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">0.0%</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.avgWin  !== null ? '<span class="pos">+' + fmtRptAmt(s.avgWin)  + '</span>' : '\u2014') + '</td>';
@@ -632,12 +632,10 @@ function rptCrossCell(d) {
   if (!d || d.count === 0) return '<span class="rpt-cross-zero">0</span>';
   if (activeRiskCrossView === 'trades')  return '<span class="rpt-cross-cnt">' + d.count + '</span>';
   if (activeRiskCrossView === 'winrate') {
-    var wr = Math.round(d.wins / d.count * 100);
-    return '<span class="' + (wr >= 50 ? 'pos' : 'neg') + '">' + wr + '%</span>';
+    var wr = d.wins / d.count * 100;
+    return '<span class="' + (wr >= 50 ? 'pos' : 'neg') + '">' + journalNumber(wr,'percent') + '%</span>';
   }
-  var pnlRnd = Math.round(d.pnl);
-  var cls = pnlRnd > 0 ? 'pos' : pnlRnd < 0 ? 'neg' : 'neu';
-  return '<span class="' + cls + '">' + (pnlRnd >= 0 ? '+' : '') + '$' + pnlRnd.toLocaleString('en-US') + '</span>';
+  return fmtRptPnl(d.pnl);
 }
 
 function renderCrossAnalysis(rowGroups, allTrades) {
@@ -763,7 +761,7 @@ function renderTickerSummaryTable(firstHeader, labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? s.winRate + '%' : '<span class="neu">0%</span>') + '</td>';
+    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">0.0%</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.avgWin  !== null ? '<span class="pos">+' + fmtRptAmt(s.avgWin)  + '</span>' : '\u2014') + '</td>';
@@ -925,7 +923,7 @@ function renderDTECharts(bucketLabels, counts, pnls) {
   function perfBar(pnl) {
     var pct = (Math.abs(pnl) / maxAbsPnl * 46).toFixed(1); // max 46% of half-width
     var cls = pnl >= 0 ? 'dte-bar-pos' : 'dte-bar-neg';
-    var fmt = (pnl >= 0 ? '+$' : '-$') + Math.abs(Math.round(pnl)).toLocaleString('en-US');
+    var fmt = journalNumber(pnl,'pnl');
     if (pnl >= 0) {
       return '<div class="dte-bar-row dte-perf-row">'
         + '<div class="dte-perf-left"></div>'
@@ -979,7 +977,6 @@ function renderDTESummaryTable(bucketLabels, groups) {
       if (p > 0) { wins++; grossWin  += p; }
       if (p < 0) { grossLoss += Math.abs(p); }
     }
-    pnl = Math.round(pnl * 100) / 100;
     var total   = g.length;
     var winRate = total ? (wins / total * 100).toFixed(1) : 0;
     var lossPct = total ? ((total - wins) / total * 100).toFixed(1) : 0;
@@ -989,13 +986,12 @@ function renderDTESummaryTable(bucketLabels, groups) {
       + '<div class="dte-win-seg dte-win-win"  style="width:' + winRate + '%"></div>'
       + '</div>';
 
-    var pnlCls = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : 'neu';
     html += '<tr>';
     html += '<td><strong>' + bucketLabels[i] + '</strong></td>';
-    html += '<td><span class="' + pnlCls + '">' + (pnl >= 0 ? '+' : '') + '$' + Math.abs(pnl).toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + '</span></td>';
-    html += '<td>' + winBar + '<span style="font-size:11px;color:var(--text-muted);margin-left:6px">' + winRate + '%</span></td>';
-    html += '<td><span class="pos">$' + grossWin.toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + '</span></td>';
-    html += '<td><span class="neg">-$' + grossLoss.toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) + '</span></td>';
+    html += '<td>' + fmtRptPnl(pnl) + '</td>';
+    html += '<td>' + winBar + '<span style="font-size:11px;color:var(--text-muted);margin-left:6px">' + journalNumber(Number(winRate),'percent') + '%</span></td>';
+    html += '<td><span class="pos">' + journalNumber(grossWin,'pnl') + '</span></td>';
+    html += '<td><span class="neg">' + journalNumber(-grossLoss,'pnl') + '</span></td>';
     html += '<td>' + total + '</td>';
     html += '<td>' + vol.toLocaleString('en-US', {minimumFractionDigits:1,maximumFractionDigits:1}) + '</td>';
     html += '</tr>';
@@ -1259,12 +1255,12 @@ function renderReportPerfSummary(trades, el) {
   html += perfStatCell('Avg Net Trade P&amp;L', perfFmtPnl(s.tradeExpectancy));
   html += perfStatCell('Avg Daily Volume',      s.avgDailyVol.toLocaleString('en-US', {maximumFractionDigits:1}));
   // Row 2
-  html += perfStatCell('Win %',                 s.winRate + '%');
+  html += perfStatCell('Win %',                 journalNumber(s.winRate,'percent') + '%');
   html += perfStatCell('Avg Daily Win/Loss',    s.avgDailyWinLoss !== null ? s.avgDailyWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Avg Daily Net P&amp;L', perfFmtPnl(s.avgDailyPnl));
   html += perfStatCell('Logged Days',           s.loggedDays.toString());
   // Row 3
-  html += perfStatCell('Avg Daily Win %',       s.dailyWinRate + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
+  html += perfStatCell('Avg Daily Win %',       journalNumber(s.dailyWinRate,'percent') + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
   html += perfStatCell('Avg Trade Win/Loss',    s.avgTradeWinLoss !== null ? s.avgTradeWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Avg. Planned R-Multiple', perfFmtR(s.avgPlannedR));
   html += perfStatCell('Max Daily Net Drawdown',  s.maxDailyDrawdown !== null ? perfFmtPnl(s.maxDailyDrawdown) : '\u2014');
@@ -1281,7 +1277,7 @@ function renderReportPerfDays(trades, el) {
   if (!trades.length) { el.innerHTML = '<div class="report-empty">No trades to display.</div>'; return; }
   var s = rptBuildPerfStats(trades);
   var html = '<div class="perf-stats-grid">';
-  html += perfStatCell('Avg Daily Win %',          s.dailyWinRate + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
+  html += perfStatCell('Avg Daily Win %',          journalNumber(s.dailyWinRate,'percent') + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
   html += perfStatCell('Avg Daily Win/Loss',        s.avgDailyWinLoss !== null ? s.avgDailyWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Largest Profitable Day',    s.bestDay && s.bestDay.pnl > 0 ? perfFmtPnl(s.bestDay.pnl) : '\u2014');
   html += perfStatCell('Avg Daily Net P&amp;L',     perfFmtPnl(s.avgDailyPnl));
@@ -1295,14 +1291,14 @@ function renderReportPerfTrades(trades, el) {
   if (!trades.length) { el.innerHTML = '<div class="report-empty">No trades to display.</div>'; return; }
   var s = rptBuildPerfStats(trades);
   var html = '<div class="perf-stats-grid">';
-  html += perfStatCell('Win %',                    s.winRate + '%');
+  html += perfStatCell('Win %',                    journalNumber(s.winRate,'percent') + '%');
   html += perfStatCell('Avg Trade Win/Loss',        s.avgTradeWinLoss !== null ? s.avgTradeWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Largest Profitable Trade',  s.bestTrade && s.bestTrade.pnl > 0 ? perfFmtPnl(s.bestTrade.pnl) : '\u2014');
   html += perfStatCell('Longest Trade Duration',    rptFmtDurationMins(s.longestDurMins));
-  html += perfStatCell('Longs Win %',               s.longsWinRate !== null ? s.longsWinRate + '%' : '\u2014');
+  html += perfStatCell('Longs Win %',               s.longsWinRate !== null ? journalNumber(s.longsWinRate,'percent') + '%' : '\u2014');
   html += perfStatCell('Trade Expectancy',          perfFmtPnl(s.tradeExpectancy));
   html += perfStatCell('Largest Losing Trade',      s.worstTrade && s.worstTrade.pnl < 0 ? perfFmtPnl(s.worstTrade.pnl) : '\u2014');
-  html += perfStatCell('Shorts Win %',              s.shortsWinRate !== null ? s.shortsWinRate + '%' : '\u2014');
+  html += perfStatCell('Shorts Win %',              s.shortsWinRate !== null ? journalNumber(s.shortsWinRate,'percent') + '%' : '\u2014');
   html += perfStatCell('Avg Net Trade P&amp;L',     perfFmtPnl(s.tradeExpectancy));
   html += perfStatCell('Avg Trading Day Duration',  rptFmtDurationMins(s.avgSessionMins));
   html += '</div>';

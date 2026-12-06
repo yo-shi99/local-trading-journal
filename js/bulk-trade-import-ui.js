@@ -146,7 +146,7 @@ function getBulkTradeImagePlan(drafts, files) {
       const key = bulkTradeTargetKey(draft, event);
       targets.set(key, { draft, event, category: screenshotCategoryForTradeAction(event.type),
         label: ['Trade ' + draft.key, draft.trade.symbol + ' ' + draft.trade.cryptoJournal.direction,
-          event.key + ' · ' + event.type, event.event?.datetime ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryAt : null),
+          event.key + ' · ' + event.type, journalDateTime(event.event?.datetime ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryAt : null)),
           Number.isFinite(event.event?.price ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.entryPrice : null)) ? '価格 ' + journalNumber(event.event?.price ?? draft.trade.cryptoJournal.entryPrice,'price') : '',
           Number.isFinite(event.event?.quantity ?? (event.type === 'New Entry' ? draft.trade.cryptoJournal.positionSize : null)) ? '数量 ' + journalNumber(event.event?.quantity ?? draft.trade.cryptoJournal.positionSize) : '',
         ].filter(Boolean).join(' / ') });

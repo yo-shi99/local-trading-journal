@@ -125,6 +125,15 @@ async function capture(page,name,selector,fullPage=false) {
         await page.locator('[data-detail-tab='+tab+']').click();
         assert.equal(await page.locator('[data-detail-tab='+tab+']').getAttribute('aria-selected'),'true');
         await noOverflow(page,tab+' '+width);
+        if(tab==='events'){
+          const baseline=page.locator('[data-baseline-entry]');
+          assert.equal(await baseline.count(),1);
+          for(const value of ['New Entry','2026/12/03 23:19:24','53,027.5','0.01','$0.2500','約定後残数量','画像 1枚']){
+            assert.ok((await baseline.innerText()).includes(value),value);
+          }
+          assert.equal(await page.locator('#trade-detail-overlay [data-event-edit]:visible').count(),0);
+          assert.equal(await page.locator('#trade-detail-overlay [data-event-delete]:visible').count(),0);
+        }
         if(width===393) await capture(page,captureName);
       }
       await page.locator('[data-analysis-tab=exit]').click();
@@ -136,6 +145,11 @@ async function capture(page,name,selector,fullPage=false) {
         assert.equal(await grid.count(),1);
         assert.equal(await grid.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),columns);
         assert.deepEqual(await grid.locator('img').evaluateAll(elements=>elements.map(el=>getComputedStyle(el).objectFit)),['contain','contain','contain']);
+        assert.ok(await grid.locator('figure').evaluateAll(figures=>figures.every(figure=>{
+          const text=figure.querySelector('figcaption').getBoundingClientRect();
+          const button=figure.querySelector('[data-saved-shot-edit]').getBoundingClientRect();
+          return text.bottom<=button.top+1 && button.width>=44 && button.height>=44;
+        })));
         if(width===393 && columns>1) await capture(page,columns===2?'14-gallery-2':'15-gallery-3','[data-saved-shots]');
       }
       if(width===393){
@@ -181,12 +195,18 @@ async function capture(page,name,selector,fullPage=false) {
       if(width===393) await capture(page,'24-discard-confirmation');
       await discard.getByRole('button',{name:'編集を続ける'}).click();
       assert.equal(await page.locator('#event-edit-quantity').inputValue(),'9');
+      await page.getByText('関連画像 0枚',{exact:true}).click();
+      let galleryConfirmation;
+      page.once('dialog',async dialog=>{galleryConfirmation=dialog.message();await dialog.dismiss();});
+      await page.locator('[data-edit-open-images]').click();
+      assert.match(galleryConfirmation,/未保存/);
+      assert.equal(await page.locator('#event-edit-quantity').inputValue(),'9');
       assert.deepEqual(errors,[]);
       await page.close();
       passed++;
       console.log('PASS responsive views, reports, gallery, edits and exact save at '+width+'px');
     }
-    const page=await browser.newPage();
+    const page=await browser.newPage({viewport:{width:393,height:850},isMobile:true,hasTouch:true});
     await page.goto(base);
     await page.locator('#view-trades').waitFor();
     await seed(page);
@@ -212,6 +232,63 @@ async function capture(page,name,selector,fullPage=false) {
     assert.deepEqual(saved.events,fixture.events);
     assert.equal(saved.refs.flat().filter(ref=>ref.eventId==='exit').length,2);
     passed++;console.log('PASS common metadata and Exit Review update without touching fills or image links');
+    await page.evaluate(async()=>{
+      closeTradeDetail();
+      const t=structuredClone(load().find(trade=>trade.id==='sample'));
+      t.id='explicit';t.screenshots=[];
+      const fill=(id,type,datetime,price,quantity,fee,realizedPnl=null)=>({id,type,datetime,price,quantity,fee,realizedPnl,reason:'',memo:''});
+      t.events=[
+        fill('en','Entry','2026-12-03T23:19:24',53027.5,.01,.25),
+        fill('ad','Add Entry','2026-12-03T23:21:41',53008.2,.005,-.0013),
+        fill('tp','Partial TP','2026-12-03T23:25:15',52910,.003,.072,.29),
+        fill('sl','Partial SL','2026-12-03T23:29:21',53100,.002,.048,-.15),
+        fill('ex','Final Exit','2026-12-03T23:33:19',52984.4,.01,.227052,.43)
+      ];
+      await dbPut('trades',t);await _initStorageCore();renderTrades();
+    });
+    await page.waitForFunction(()=>!detailHistoryClosing);
+    await page.locator('[data-journal-trade=explicit]').click();
+    await page.locator('[data-detail-tab=events]').click();
+    const fills=page.locator('#trade-detail-overlay [data-fill-id]');
+    assert.deepEqual(await fills.locator('.journal-fill-heading strong').allTextContents(),['New Entry','Add Entry','Partial TP','Partial SL','Final Exit']);
+    const en=fills.first();
+    for(const value of ['2026/12/03 23:19:24','53,027.5','0.01','$0.2500','約定後残数量','画像 0枚']){
+      assert.ok((await en.innerText()).includes(value),value);
+    }
+    assert.equal(await page.locator('[data-baseline-entry]').count(),0);
+    await capture(page,'08b-explicit-entry','#trade-detail-overlay [data-fill-id=en]');
+    if(captures){
+      const viewport=page.viewportSize();
+      await page.setViewportSize({...viewport,height:1300});
+      await capture(page,'08c-all-executions');
+      await page.setViewportSize(viewport);
+    }
+    passed++;console.log('PASS explicit and virtual Entry show full execution cards without duplicate rows');
+    const mutation=await page.evaluate(()=>{
+      const valid=load().find(t=>t.id==='explicit');
+      const event=valid.events.find(e=>e.id==='ex');
+      const change=(trade,event,quantity)=>tradeMutationCandidate(trade,event.id,{event:{...event,quantity}});
+      const rejects=fn=>{try{fn();return false;}catch{return true;}};
+      const invalid=structuredClone(valid);invalid.events.at(-1).quantity=.011;
+      const improved=change(invalid,invalid.events.at(-1),.0105);
+      const sameSecond=structuredClone(valid);
+      const add=sameSecond.events[1];
+      sameSecond.events.splice(2,0,{...add,id:'another-add',price:53010});
+      sameSecond.events.at(-1).quantity+=add.quantity;
+      const updated=tradeMutationCandidate(sameSecond,'another-add',{event:{...sameSecond.events[2],fee:-.0001}});
+      return {
+        rejectsInvalid:rejects(()=>change(valid,event,.02)),
+        rejectsWorse:rejects(()=>change(invalid,invalid.events.at(-1),.012)),
+        rejectsNewIssue:rejects(()=>change(invalid,invalid.events[2],.02)),
+        improvement:getResolvedTradeState(improved).issues.length,
+        repairs:getResolvedTradeState(change(invalid,invalid.events.at(-1),.01)).isValid,
+        duplicates:rejects(()=>tradeMutationCandidate(sameSecond,'another-add',{event:{...add}})),
+        ids:updated.events.slice(1,3).map(e=>e.id),fees:updated.events.slice(1,3).map(e=>e.fee)
+      };
+    });
+    assert.deepEqual(mutation,{rejectsInvalid:true,rejectsWorse:true,rejectsNewIssue:true,improvement:2,repairs:true,
+      duplicates:true,ids:['ad','another-add'],fees:[-.0013,-.0001]});
+    passed++;console.log('PASS invalid repair, worsening rejection, self exclusion and same-second identity');
     const output=await page.evaluate(()=>[
       journalNumber(-.047052,'pnl'),journalNumber(4.372429,'pnl'),journalNumber(.477052,'fee'),
       journalNumber(-.000531,'pnl'),journalNumber(0,'pnl'),journalNumber(null,'pnl'),

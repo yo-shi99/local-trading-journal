@@ -259,9 +259,9 @@ const fs = require('node:fs/promises');
       assert.equal(await page.locator('#monthly-pnl').evaluate(el => el.firstChild.textContent.trim()), '$12.50');
       await page.locator('#nav-cal').click();      await page.locator('.day-cell[onclick="openDay(\'2026-11-02\')"]').click();
       assert.ok((await page.locator('#trade-list').innerText()).includes('BTC'));
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '$12.50');
+      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '+$12.50');
       await page.evaluate(() => { closeModal(); openWeek('2026-11-01', '2026-11-07'); });
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '$12.50');
+      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '+$12.50');
     });
 
     await test('pending amounts stay saved but are excluded from daily realized PnL', async page => {

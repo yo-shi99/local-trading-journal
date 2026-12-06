@@ -4,6 +4,22 @@ function protectRegisteredTradeAmount(previous, next, key, label) {
     throw new Error('登録済みの' + label + 'は空欄にできません。');
   }
 }
+function assertJournalEditDoesNotWorsenHistory(current, revised) {
+  if (revised.isValid) return;
+  const severity = issue => {
+    if (issue.code === 'EXIT_EXCEEDS_ENTRY') return Math.abs(issue.remainingQuantity);
+    if (issue.code === 'FINAL_EXIT_QUANTITY_MISMATCH') return Math.abs(issue.expectedQuantity - issue.actualQuantity);
+    return 0;
+  };
+  const slack = Math.max(current.epsilon || 0, revised.epsilon || 0);
+  const added = revised.issues.filter(issue => {
+    const previous = current.issues.find(old => old.code === issue.code && old.eventId === issue.eventId && old.message === issue.message);
+    return !previous || severity(issue) > severity(previous) + slack;
+  });
+  if (current.isValid || added.length) {
+    throw new Error('編集後の約定履歴が不整合です。' + (current.isValid ? revised.issues : added).map(issue=>issue.code).join(', '));
+  }
+}
 function tradeMutationCandidate(trade, targetId, patch, remove = false) {
   const next = structuredClone(trade);
   if (targetId === 'common') {
@@ -65,7 +81,7 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
   if (!remove && !['review','common'].includes(targetId)) {
     const current = getResolvedTradeState(trade);
     const revised = getResolvedTradeState(next);
-    if (current.isValid && !revised.isValid) throw new Error('編集後の約定履歴が不整合です。' + revised.issues.map(issue=>issue.code).join(', '));
+    assertJournalEditDoesNotWorsenHistory(current,revised);
     const previousEvent=trade.events?.find(event=>event.id===targetId);
     const editedEvent=next.events?.find(event=>event.id===targetId);
     const key=event=>JSON.stringify([event.type,tradeEventTimeKey(event.datetime),event.price,event.quantity]);

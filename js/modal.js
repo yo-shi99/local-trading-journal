@@ -35,13 +35,12 @@ function tradeItemHtml(t, opts) {
   const p    = getPnl(t);
   const pCls = p >= 0 ? 'pos' : 'neg';
   const resolved = hasResolvedTradeState(t) ? getResolvedTradeState(t) : null;
-  const amount = isCryptoTrade(t) || resolved ? journalAmount(p, [t]) : Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const pStr = resolved && !resolved.isValid ? '—' : (p < 0 ? '-$' : '$') + amount;
+  const pStr = resolved && !resolved.isValid ? '—' : journalNumber(p,'pnl');
   const pPct = getPnlPct(t);
   const openQty = getOpenQty(t);
   const unit    = isCryptoTrade(t) ? escHtml(t.symbol) : t.type === 'option' ? 'contract' : 'share';
   const openHtml = openQty > 0
-    ? `<div class="ti-open">${openQty} ${unit}${!isCryptoTrade(t) && openQty !== 1 ? 's' : ''} open</div>`
+    ? `<div class="ti-open">${journalNumber(openQty)} ${unit}${!isCryptoTrade(t) && openQty !== 1 ? 's' : ''} open</div>`
     : '';
 
   const typeBadge = isCryptoTrade(t) ? `<span class="badge b-stock">Crypto</span>` : t.type === 'option'
@@ -61,9 +60,9 @@ function tradeItemHtml(t, opts) {
       const commFees = (parseFloat(leg.commission)||0) + (parseFloat(leg.fees)||0);
       return `<div class="ti-leg-row ${cls}">
         <span class="ti-leg-action">${lbl}</span>
-        <span>${leg.quantity}${unit} @ $${parseFloat(leg.price).toFixed(2)}</span>
-        ${commFees > 0 ? `<span style="color:var(--text-muted)">C+F $${commFees.toFixed(2)}</span>` : ''}
-        <span style="color:var(--text-muted);font-size:11px">${formatLegDatetime(leg.date)}</span>
+        <span>${journalNumber(Number(leg.quantity))}${unit} @ $${journalNumber(Number(leg.price),'price')}</span>
+        ${commFees !== 0 ? `<span style="color:var(--text-muted)">C+F ${journalNumber(commFees,'fee')}</span>` : ''}
+        <span style="color:var(--text-muted);font-size:11px">${journalDateTime(leg.date)}</span>
       </div>`;
     }).join('')}</div>`;
   } else {
@@ -71,10 +70,10 @@ function tradeItemHtml(t, opts) {
     const unit = t.type === 'option' ? ' contract' : ' share';
     legsHtml = `<div class="ti-detail">
       <span class="badge b-${t.side}" style="margin-right:6px">${t.side.toUpperCase()}</span>
-      $${parseFloat(t.entryPrice).toFixed(2)} &rarr; $${parseFloat(t.exitPrice).toFixed(2)}
-      &nbsp;&bull;&nbsp;${t.quantity}${unit}${t.quantity!=1?'s':''}
-      ${t.commission > 0 ? `&nbsp;&bull;&nbsp;Comm $${parseFloat(t.commission).toFixed(2)}` : ''}
-      ${t.fees > 0 ? `&nbsp;&bull;&nbsp;Fees $${parseFloat(t.fees).toFixed(2)}` : ''}
+      $${journalNumber(Number.parseFloat(t.entryPrice),'price')} &rarr; $${journalNumber(Number.parseFloat(t.exitPrice),'price')}
+      &nbsp;&bull;&nbsp;${journalNumber(Number.parseFloat(t.quantity))}${unit}${t.quantity!=1?'s':''}
+      ${Number(t.commission) ? `&nbsp;&bull;&nbsp;Comm ${journalNumber(Number(t.commission),'fee')}` : ''}
+      ${Number(t.fees) ? `&nbsp;&bull;&nbsp;Fees ${journalNumber(Number(t.fees),'fee')}` : ''}
     </div>`;
   }
 
@@ -915,21 +914,16 @@ function tradeItemSummaryHtml(t) {
   if (isCryptoTrade(t)) return '';
   const s = getTradeSummary(t);
 
-  const fmtTime = dt => {
-    if (!dt || !dt.includes('T')) return '—';
-    const p = dt.split('T')[1];
-    return p ? p.substring(0, 5) : '—';
-  };
-  const fmtMoney = n => (n >= 0 ? '+$' : '-$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtMoney = n => journalNumber(n,'pnl');
   const clr  = n => ` style="color:${n >= 0 ? 'var(--green)' : 'var(--red)'}"`;
   const row  = (lbl, val) => `<div class="ti-summary-row"><span class="ti-summary-label">${lbl}</span><span class="ti-summary-val">${val}</span></div>`;
 
   // Col 2 — timing (always present when legs exist)
   const timingHtml = !t.legs || !t.legs.length ? '' : [
-    s.avgEntry != null ? row('Avg Entry',   `$${s.avgEntry.toFixed(2)}`)  : '',
-    s.avgExit  != null ? row('Avg Exit',    `$${s.avgExit.toFixed(2)}`)   : '',
-    s.entryTime        ? row('Entry Time',  fmtTime(s.entryTime))         : '',
-    s.exitTime         ? row('Exit Time',   fmtTime(s.exitTime))          : '',
+    s.avgEntry != null ? row('Avg Entry',   `$${journalNumber(s.avgEntry,'price')}`)  : '',
+    s.avgExit  != null ? row('Avg Exit',    `$${journalNumber(s.avgExit,'price')}`)   : '',
+    s.entryTime        ? row('Entry Time',  escHtml(journalDateTime(s.entryTime)))         : '',
+    s.exitTime         ? row('Exit Time',   escHtml(journalDateTime(s.exitTime)))          : '',
   ].join('');
 
   // Col 3 — targets / risk (only when profit targets or stop loss are defined)

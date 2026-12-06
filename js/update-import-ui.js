@@ -26,7 +26,7 @@ document.getElementById('trade-form').addEventListener('change',invalidateReview
 function renderUpdateImportTarget(trade) {
   if (!trade) { document.getElementById('update-import-target').textContent = '新規Trade · New Entry（更新種別なしの旧Entry形式も利用可）'; return; }
   const c = trade.cryptoJournal, baseline = getLegacyEntryBaseline(trade), s = getResolvedTradeState(trade);
-  document.getElementById('update-import-target').textContent = `対象取引: ${trade.symbol} / ${c?.direction || trade.side || '—'}\nEntry ${c?.entryAt || baseline?.datetime || trade.date}\n平均Entry ${formatJournalDisplayNumber(s.averageEntryPrice ?? c?.entryPrice ?? baseline?.price)}\n現在残数量 ${s.remainingQuantity ?? '—'} ${trade.symbol} / ${s.status}`;
+  document.getElementById('update-import-target').textContent = `対象取引: ${trade.symbol} / ${c?.direction || trade.side || '—'}\nEntry ${journalDateTime(c?.entryAt || baseline?.datetime || trade.date)}\n平均Entry ${journalNumber(s.averageEntryPrice ?? c?.entryPrice ?? baseline?.price,'price')}\n現在残数量 ${journalNumber(s.remainingQuantity)} ${trade.symbol} / ${s.status}`;
 }
 function invalidateUpdateImport(message = '') {
   updateImportPending = null;
@@ -136,7 +136,7 @@ function previewNewEntryImport(text) {
   return { kind: 'new', text, proof: newEntryImportProof(), c, parsed };
 }
 function renderImportPreview(preview) {
-  const fmt = value => value === null || value === undefined ? '未取得' : typeof value === 'number' ? formatJournalDisplayNumber(value) : String(value);
+  const fmt = value => value === null || value === undefined ? '未取得' : typeof value === 'number' ? journalNumber(value) : String(value);
   const lines = [];
   if (preview.kind === 'new') {
     const c = preview.c;
