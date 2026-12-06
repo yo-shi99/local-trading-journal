@@ -38,7 +38,7 @@ TPO / Market Profile: Poor Lowあり
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', accept);
     page.on('request', request => { if (new URL(request.url()).origin !== new URL(base).origin) external.push(request.url()); });
     try {
-      await page.goto(base); await page.waitForSelector('.day-cell');
+      await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'});
       await page.locator('.header-add-btn').click();
       await page.waitForSelector('#update-import-text', { state: 'visible' });
       await fn(page, dialogs, accept);
@@ -123,7 +123,7 @@ TPO / Market Profile: Poor Lowあり
       await save(page);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), text);
       await page.evaluate(() => openTradeDetail(load()[0].id)); await page.locator('[data-detail-tab=analysis]').click();
-      const details = page.locator('.crypto-trade-details details').filter({ has: page.locator('summary', { hasText: '原文' }) });
+      const details = page.locator('[data-analysis-panel=entry] details').filter({ has: page.locator('summary', { hasText: '原文' }) });
       await details.locator('summary').click();
       assert.ok((await details.innerText()).includes('<img src=x onerror=alert(1)>'));
       assert.equal(await details.locator('img').count(), 0);

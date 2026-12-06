@@ -43,22 +43,16 @@ function _buildPaginationHTML(total, totalPages) {
       : `<button class="tpg-page${p === tradePage ? ' active' : ''}" onclick="setTradePage(${p})">${p}</button>`
   ).join('');
 
-  const perPageBtns = [50, 100, 200, 250].map(n =>
-    `<button class="tpg-size${n === tradePageSize ? ' active' : ''}" onclick="setTradePageSize(${n})">${n}</button>`
-  ).join('');
-
   return `<div class="trades-pagination">
-    <div class="tpg-left">
+    <div class="tpg-left" ${totalPages === 1 ? 'hidden' : ''}>
       <button class="tpg-nav" onclick="setTradePage(${tradePage - 1})" ${tradePage === 1 ? 'disabled' : ''}>&#8592; Prev</button>
       <div class="tpg-pages">${pageButtons}</div>
       <button class="tpg-nav" onclick="setTradePage(${tradePage + 1})" ${tradePage === totalPages ? 'disabled' : ''}>Next &#8594;</button>
     </div>
     <div class="tpg-right">
       <span class="tpg-info">Showing <strong>${start}–${end}</strong> of <strong>${total}</strong> trade${total !== 1 ? 's' : ''}</span>
-      <div class="tpg-sizes">
-        <span class="tpg-size-label">Per page:</span>
-        ${perPageBtns}
-      </div>
+      <label>表示件数 <select aria-label="1ページあたりの表示件数" onchange="setTradePageSize(Number(this.value))">
+        ${[50,100,200,250].map(n=>`<option ${n===tradePageSize?'selected':''}>${n}</option>`).join('')}</select></label>
     </div>
   </div>`;
 }
@@ -105,11 +99,12 @@ function renderTrades() {
   const pgTop  = document.getElementById('trades-pg-top');
   const pgBot  = document.getElementById('trades-pg-bot');
   if (pgTop) pgTop.innerHTML = pgHTML;
-  if (pgBot) pgBot.innerHTML = pgHTML;
+  if (pgBot) pgBot.innerHTML = totalPages > 1 ? pgHTML : '';
 
+  document.getElementById("journal-trade-count").textContent = total + "件";
   const tbody = document.getElementById('trades-body');
   if (!total) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="12">No trades found. Click a calendar day or use "+ Add Trade" to get started.</td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="1">No trades found. Click a calendar day or use "+ Add Trade" to get started.</td></tr>`;
     return;
   }
 
@@ -121,15 +116,9 @@ function renderTrades() {
   const allRules    = loadRules();
   const allTags     = loadTags();
 
-  const pageOffset = (tradePage - 1) * tradePageSize;
-  tbody.innerHTML = trades.map((t, i) => {
-    const pnl    = getPnl(t);
-    const pnlCls = pnl == null ? 'neu' : pnl >= 0 ? 'pos' : 'neg';
+  tbody.innerHTML = trades.map(t => {
     const resolved = getResolvedTradeState(t);
-    const pnlStr = resolved && !resolved.isValid ? '—' : tradePnlDisplay(resolved, pnl, n => (n >= 0 ? '+$' : '-$') + (isCryptoTrade(t) || hasResolvedTradeState(t) ? journalAmount(n, [t]) : Math.abs(n).toFixed(2)));
     const pnlPct = getPnlPct(t);
-    const [y, m, d] = getTradeEntryDatetime(t).split('T')[0].split('-');
-    const dateStr = `${m}/${d}/${y}`;
     const typeLbl = t.type === 'option'
       ? `<span class="badge b-option">${(t.optionType||'OPT').toUpperCase()} $${t.strikePrice||'?'}</span>
          ${t.expiryDate ? `<span style="font-size:11px;color:var(--text-muted);margin-left:4px">exp ${fmtExpiry(t.expiryDate)}</span>` : ''}`
@@ -165,47 +154,34 @@ function renderTrades() {
       : '';
 
     const status = journalTradeStatus(resolved);
-    const value = formatJournalDisplayNumber;
-    const exit = resolved.status === 'Open' ? '保有中' : resolved.lastExitDatetime?.replace('T',' ') ?? '—';
-    const summary = [
-      ['Avg Entry',resolved.averageEntryPrice], ['Final Exit',resolved.status === 'Open' ? null : resolved.lastExitPrice],
-      [resolved.status === 'Open' ? '残数量' : '総Entry数量',resolved.status === 'Open' ? resolved.remainingQuantity : resolved.totalEntryQuantity],
-    ].filter(([,n]) => Number.isFinite(n));
-    const net = Number.isFinite(resolved.netRealizedPnl) ? value(resolved.netRealizedPnl) : '未確定';
-    return `<tr class="journal-trade-row status-${status.key}">
-      <td class="col-rownum-cell">${pageOffset + i + 1}</td>
-      <td><span class="journal-table-date">${dateStr}</span><span class="journal-card-dates">Entry ${escHtml(getTradeEntryDatetime(t).replace('T',' '))}<br>Exit ${escHtml(exit)}</span></td>
-      <td><div class="journal-trade-name"><button type="button" data-journal-trade="${escHtml(t.id)}"><strong>${escHtml(t.symbol)}</strong></button>${journalStatusHtml(resolved)}</div>${stratPill}${cryptoTradeSummary(t)}${!isCryptoTrade(t) && resolved ? resolvedTradeSummaryHtml(t) : ''}</td>
-      <td>${sideLabel}</td>
-      <td>${typeLbl}</td>
-      <td>${legsSummary(t)}</td>
-      <td class="${pnlCls}" style="font-weight:700"><div class="journal-card-net"><small>Net P&L</small><strong>${net}</strong></div><span class="journal-legacy-pnl">${pnlStr}</span>${pnlPct !== null ? `<div class="trade-pnl-pct" title="${RISK_BASIS_HINT}">${fmtPnlPct(pnlPct)}</div>` : ''}</td>
-      <td>${mistakePills ? `<div class="trade-pills-wrap">${mistakePills}</div>` : '<span class="trade-pills-empty">—</span>'}</td>
-      <td>${rulePills   ? `<div class="trade-pills-wrap">${rulePills}</div>`   : '<span class="trade-pills-empty">—</span>'}</td>
-      <td>${tagPills    ? `<div class="trade-pills-wrap">${tagPills}</div>`    : '<span class="trade-pills-empty">—</span>'}</td>
-      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)">${t.notes ? escHtml(t.notes) : '—'}</td>
-      <td>
-        <div style="display:flex;gap:5px">
-          <button class="icon-btn" onclick="editFromTable('${t.id}')" title="Edit">&#9998;</button>
-          <button class="icon-btn del" onclick="deleteTrade('${t.id}')" title="Delete">&#128465;</button>
-        </div>
-      </td>
-      <td class="journal-card-supplement">
-        ${summary.length ? '<dl class="journal-card-values">' + summary.map(([label,n]) => '<div><dt>' + label + '</dt><dd>' + value(n) + '</dd></div>').join('') + '</dl>' : ''}
-        <span>${(t.events?.length ?? 0) + (getLegacyEntryBaseline(t) && !t.events?.some(e=>e.type==='Entry') ? 1 : 0)} 約定 · ${t.screenshots?.length ?? 0} 画像</span>
-        <details><summary>補足詳細</summary><dl class="journal-card-values"><div><dt>Gross</dt><dd>${value(resolved.grossRealizedPnl)}</dd></div><div><dt>Fees</dt><dd>${value(resolved.totalFees)}</dd></div></dl>
-        ${mistakePills}${rulePills}${tagPills}${t.notes ? '<p>' + escHtml(t.notes) + '</p>' : ''}</details></td>
-    </tr>`;
+    const open = resolved.status === 'Open';
+    const [startDate,exitDate] = journalTradeDates(getTradeEntryDatetime(t),resolved.lastExitDatetime);
+    const net = resolved.netRealizedPnl;
+    const amount = net ?? (['legacy','summary'].includes(resolved.source) ? resolved.realizedPnl : null);
+    const metrics = [['Avg Entry',resolved.averageEntryPrice,'price'],['Final Exit',open ? null : resolved.lastExitPrice,'price'],
+      [open ? '残数量' : '総数量',open ? resolved.remainingQuantity : resolved.totalEntryQuantity,'quantity']];
+    const facts = metrics.map(([label,n,kind]) => `<div><dt>${label}</dt><dd>${journalNumber(n,kind)}</dd></div>`).join('');
+    const count = (t.events?.length ?? 0) + (getLegacyEntryBaseline(t) && !t.events?.some(e=>e.type==='Entry') ? 1 : 0);
+    return `<tr class="journal-trade-row status-${status.key}"><td class="journal-card-cell">
+      <div class="journal-trade-name"><div><button type="button" data-journal-trade="${escHtml(t.id)}"><strong>${escHtml(t.symbol)}</strong></button> ${sideLabel}</div>${journalStatusHtml(resolved)}</div>
+      <div class="journal-card-mid"><div>${escHtml(startDate)}<br>〜 ${escHtml(open ? '保有中' : exitDate)}</div>
+      <div class="journal-card-net ${amount == null ? 'neu' : amount >= 0 ? 'pos' : 'neg'}"><small>${net == null && amount != null ? '実現損益' : 'Net P&L'}</small><strong>${!resolved.isValid ? '—' : amount == null ? '未確定' : journalNumber(amount,'pnl')}</strong></div></div>
+      <div class="journal-card-supplement"><dl class="journal-card-values">${facts}</dl>
+      <details><summary><span>${count}約定 · ${t.screenshots?.length ?? 0}画像</span>補足詳細</summary>
+      <dl class="journal-card-values"><div><dt>Gross P&L</dt><dd>${tradePnlDisplay(resolved,resolved.grossRealizedPnl,n=>journalNumber(n,'pnl'))}</dd></div>
+      <div><dt>Fees</dt><dd>${journalNumber(resolved.totalFees,'fee')}</dd></div><div><dt>残数量</dt><dd>${journalNumber(resolved.remainingQuantity)}</dd></div></dl>
+      <p>${tradeModeLabel(t)} · ${resolved.status} ${typeLbl} ${stratPill} ${escHtml(t.cryptoJournal?.strategy==='その他' ? t.cryptoJournal.strategyOther : t.cryptoJournal?.strategy ?? '')} ${pnlPct !== null ? fmtPnlPct(pnlPct) : ''}</p>
+      ${mistakePills}${rulePills}${tagPills}${t.notes ? '<p>' + escHtml(t.notes) + '</p>' : ''}
+      <div><button class="icon-btn" data-card-edit title="Edit">編集</button> <button class="icon-btn del" data-card-delete title="Delete">削除</button></div></details></div></td></tr>`;
   }).join('');
   tbody.querySelectorAll('[data-journal-trade]').forEach(button => {
-    button.onclick = () => openTradeDetail(button.dataset.journalTrade);
-    button.closest('tr').addEventListener('click', event => {
-      if (!event.target.closest('button,a,summary,details,input,select,textarea') && isSimpleJournal()) openTradeDetail(button.dataset.journalTrade);
+    const id = button.dataset.journalTrade;
+    const row = button.closest('tr');
+    button.onclick = () => openTradeDetail(id);
+    row.querySelector('[data-card-edit]').onclick = () => editFromTable(id);
+    row.querySelector('[data-card-delete]').onclick = () => deleteTrade(id);
+    row.addEventListener('click', event => {
+      if (!event.target.closest('button,a,summary,details,input,select,textarea')) openTradeDetail(id);
     });
-  });
-  // Labels for the same table when presented as stacked cards on a phone.
-  const labels = ['番号', '日付', '銘柄', '方向', '種類', '売買回数', '損益', 'ミス', 'ルール', 'タグ', 'メモ', '操作'];
-  tbody.querySelectorAll('tr').forEach(row => {
-    Array.from(row.cells).forEach((cell, index) => { cell.dataset.label = labels[index]; });
   });
 }

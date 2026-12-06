@@ -1,6 +1,6 @@
-const state = { view: 'calendar', tradesVisited: false };
+const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.21.1';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -461,9 +461,9 @@ document.addEventListener('keydown', e => {
 
   // Kick off the UI
   initIdeaModal();
-  updateFilterBarContext('calendar');
   renderStats();
   renderCalendar();
+  switchView(state.view);
 })();
 
 initScreenshotUI();

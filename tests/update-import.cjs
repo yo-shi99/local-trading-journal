@@ -24,7 +24,7 @@ ROE: -3.96%
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
-    try { await page.goto(base); await page.waitForSelector('.day-cell'); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
+    try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
     finally { await context.close(); }
   }
   async function image(page) {
@@ -72,10 +72,10 @@ ROE: -3.96%
       }, raw);
       assert.deepEqual(await snapshot(page), before); assert.equal(await page.locator('#update-import-confirm').isEnabled(), false);
       await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await page.waitForFunction(() => updateImportPending !== null);
-      assert.deepEqual(await snapshot(page), before); assert.ok((await page.locator('#update-import-preview').innerText()).includes('79500'));
+      assert.deepEqual(await snapshot(page), before); assert.ok((await page.locator('#update-import-preview').innerText()).includes('79,500'));
       await confirm(page, 1);
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.totalEntryQuantity, .02); assert.equal(s.averageEntryPrice, 79500); assert.equal(s.remainingQuantity, .02);
-      assert.ok((await page.locator('.trade-event-card').innerText()).includes('Add Entry'));
+      assert.ok((await page.locator('.trade-event-card:not(.journal-entry-baseline)').innerText()).includes('Add Entry'));
       assert.equal(await page.evaluate(() => load()[0].events[0].rawText), raw);
     });
 
@@ -113,7 +113,7 @@ ROE: -3.96%
       assert.equal(events[0].datetime, '2026-10-26T17:41:04'); assert.equal(events[0].price, 80339.3); assert.equal(events[0].quantity, .01); assert.equal(events[0].realizedPnl, -3.1737);
       assert.equal(events[0].reason, 'SL到達'); assert.equal(events[0].rawText, actual); assert.equal(exitUpdate.result, undefined); assert.ok(exitUpdate.review.includes('80,313'));
       assert.equal(await page.evaluate(() => getTradeState(load()[0]).status), 'Closed');
-      await page.locator('.trade-event-card details summary').click(); assert.ok((await page.locator('.trade-event-card details').innerText()).includes('ROE: -3.96%'));
+      await page.locator('.trade-event-card:not(.journal-entry-baseline) .journal-fill-footer > details > summary').click(); assert.ok((await page.locator('.trade-event-card:not(.journal-entry-baseline) .journal-fill-footer > details').innerText()).includes('ROE: -3.96%'));
     });
 
     await test('PnL zero and unexpected sign are preserved; null registration is atomic', async page => {
@@ -144,7 +144,7 @@ ROE: -3.96%
       const raw = text() + '\n未知指標: <img src=x onerror=alert(1)>\nROE: -3.96%';
       await analyse(page, raw); assert.equal(await page.locator('#update-import-preview img').count(), 0); await confirm(page, 1);
       assert.equal(await page.evaluate(() => load()[0].events[0].rawText), raw);
-      await page.locator('.trade-event-card details summary').click(); assert.equal(await page.locator('.trade-event-card details img').count(), 0);
+      await page.locator('.trade-event-card:not(.journal-entry-baseline) .journal-fill-footer > details > summary').click(); assert.equal(await page.locator('.trade-event-card:not(.journal-entry-baseline) details img').count(), 0);
     });
 
     await test('cancel discards pending update and raw text without DB writes', async page => {

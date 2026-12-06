@@ -13,7 +13,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
-    try { await page.goto(base); await page.waitForSelector('.day-cell'); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
+    try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
     finally { await context.close(); }
   }
   async function image(page, name = 'test.png') {
@@ -39,7 +39,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
     assert.equal(await page.locator('#exit-update-editor').isVisible(), true);
   }
   async function snapshot(page) { return page.evaluate(async () => screenshotsForBackup(await dbSnapshot())); }
-  async function show(page) { await page.evaluate(() => openTradeDetail(load()[0].id)); }
+  async function show(page) { await page.evaluate(() => openTradeDetail(load()[0].id)); await page.locator('[data-detail-tab=events]').click(); await page.getByText('状態の補足',{exact:true}).click(); }
   async function attachEvents(page, events) {
     await page.evaluate(async events => { const t = structuredClone(load()[0]); t.events = events; await dbPut('trades', t); await _initStorageCore(); }, events);
   }
@@ -50,8 +50,8 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
   try {
     await test('legacy display/edit/save/reload/backup/restore adds no events or Exit metadata', async page => {
       const id = await create(page, true); const before = (await snapshot(page)).trades[0];
-      await show(page); assert.equal(await page.locator('.trade-events-panel .trade-event-card').count(), 0); assert.ok((await page.locator('.trade-state-panel').innerText()).includes('Legacy'));
-      assert.ok((await page.locator('.crypto-trade-details').innerText()).includes('元の振り返り'));
+      await show(page); assert.equal(await page.locator('.trade-events-panel .trade-event-card:not(.journal-entry-baseline)').count(), 0); assert.ok((await page.locator('.trade-state-panel').innerText()).includes('Legacy'));
+      assert.ok((await page.locator('[data-analysis-panel=entry]').innerText()).includes('元の振り返り'));
       await edit(page, id); await revealJournalField(page,'#crypto-review'); await page.locator('#crypto-review').fill('従来欄を編集');
       await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
       await page.waitForFunction(() => document.getElementById('trade-form').style.display === 'none');
@@ -72,8 +72,9 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('Open'));
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('0.005'));
       assert.ok((await page.locator('.trade-state-panel').innerText()).includes('旧Entry情報'));
-      const text = await page.locator('.trade-event-card').innerText();
-      for (const value of ['Partial TP', '2026-10-27T11:00', '81000', '0.005', '10', '根拠', 'メモ']) assert.ok(text.includes(value));
+      await page.locator('.trade-event-card:not(.journal-entry-baseline) .journal-fill-footer > details > summary').click();
+      const text = await page.locator('.trade-event-card:not(.journal-entry-baseline)').innerText();
+      for (const value of ['Partial TP', '2026/10/27 11:00', '81,000', '0.005', '10', '根拠', 'メモ']) assert.ok(text.includes(value));
       assert.equal(await page.locator('.trade-event-card img').count(), 0); assert.deepEqual(await snapshot(page), before);
     });
 
@@ -81,7 +82,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       await create(page); await page.evaluate(async () => { const t = structuredClone(load()[0]); t.cryptoJournal.positionSize = .02; await dbPut('trades', t); await _initStorageCore(); });
       await attachEvents(page, [event('Final Exit', .015, 1, 79000, 3), event('Partial SL', .005, 0, 81000, -4)]);
       await show(page); assert.ok((await page.locator('.trade-state-panel').innerText()).includes('Closed'));
-      assert.ok((await page.locator('.trade-event-card').first().innerText()).includes('Partial SL'));
+      assert.ok((await page.locator('.trade-event-card:not(.journal-entry-baseline)').first().innerText()).includes('Partial SL'));
       assert.equal(await page.evaluate(() => getTradeState(load()[0]).remainingQuantity), 0);
     });
 
@@ -90,7 +91,7 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.equal(await page.evaluate(() => getTradeState(load()[0]).totalEntryQuantity), .02);
       await attachEvents(page, [event('Add Entry', .01, 0, 79000)]); await show(page);
       const s = await page.evaluate(() => getTradeState(load()[0])); assert.equal(s.totalEntryQuantity, .02); assert.equal(s.averageEntryPrice, 79500);
-      assert.ok((await page.locator('.trade-state-panel').innerText()).includes('79500'));
+      assert.ok((await page.locator('.trade-state-panel').innerText()).includes('79,500'));
     });
 
     await test('Invalid over-exit is visibly warned and never repaired', async page => {
@@ -123,8 +124,8 @@ const event = (type, quantity, i = 0, price = 80000, realizedPnl = 0) => ({ id: 
       assert.deepEqual(exitUpdate, { review: 'Exitレビュー\n独立保存', reason: '利確条件', memo: '更新メモ' });
       assert.equal(screenshots[2].category, 'Exit'); assert.equal(screenshots[0].category, undefined); assert.equal(screenshots[1].category, 'Entry');
       assert.equal(await page.evaluate(() => load()[0].screenshots.every(i => i.blob instanceof Blob)), true);
-      await show(page); await page.locator('[data-detail-tab=analysis]').click(); await page.locator('[data-detail-panel=analysis] > details').nth(1).locator(':scope > summary').click(); assert.ok((await page.locator('.exit-update-panel').innerText()).includes('Exitレビュー'));
-      assert.ok((await page.locator('.crypto-trade-details').innerText()).includes('元のEntry根拠'));
+      await show(page); await page.locator('[data-detail-tab=analysis]').click(); await page.locator('[data-analysis-tab=exit]').click(); assert.ok((await page.locator('[data-analysis-panel=exit]').innerText()).includes('Exitレビュー'));
+      assert.ok((await page.locator('[data-analysis-panel=entry]').innerText()).includes('元のEntry根拠'));
       await page.evaluate(() => closeModal());
       const dl = page.waitForEvent('download'); await page.evaluate(() => backupData()); const backup = await fs.readFile(await (await dl).path());
       assert.equal(JSON.parse(backup).version, 10); assert.equal(JSON.parse(backup).databaseVersion, 5);

@@ -17,7 +17,7 @@ const entry = { type: 'Entry', datetime: '2026-10-22T09:00', price: 10, quantity
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
     try {
-      await page.goto(base); await page.waitForSelector('.day-cell');
+      await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'});
       await fn(page, context); assert.deepEqual(errors, []); passed++; console.log('PASS', name);
     } finally { await context.close(); }
   }
@@ -36,7 +36,7 @@ const entry = { type: 'Entry', datetime: '2026-10-22T09:00', price: 10, quantity
   async function restore(page, data) {
     const loaded = page.waitForEvent('load');
     await page.setInputFiles('#restore-input', { name: 'events.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
-    await loaded; await page.waitForSelector('.day-cell');
+    await loaded; await page.waitForSelector('.day-cell',{state:'attached'});
   }
   try {
     await test('legacy load performs no trade writes; edit/save keeps events absent and unknown metadata', async (page, context) => {

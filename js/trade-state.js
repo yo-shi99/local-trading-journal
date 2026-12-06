@@ -346,6 +346,39 @@ function formatJournalDisplayNumber(value) {
   return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: Math.abs(value) >= 10000 ? 6 : 8 });
 }
 
+// Display formatting only. Callers retain the original numeric values.
+function journalNumber(value, kind = 'quantity') {
+  if (!Number.isFinite(value)) return '—';
+  const money = kind === 'pnl' || kind === 'fee';
+  const fixed = {pnl:2, fee:4, ratio:2, percent:1}[kind];
+  const maximumFractionDigits = fixed ?? (kind === 'price' && Math.abs(value) >= 1 ? 2 : 8);
+  const absolute = Math.abs(value);
+  const tiny = absolute !== 0 && Number(absolute.toFixed(maximumFractionDigits)) === 0;
+  const magnitude = tiny ? (absolute < 1e-9 ? absolute.toExponential(2) : absolute.toLocaleString('en-US',{maximumSignificantDigits:3}))
+    : absolute.toLocaleString('en-US',{minimumFractionDigits:fixed ?? 0, maximumFractionDigits});
+  return (value < 0 ? '-' : kind === 'pnl' && value > 0 ? '+' : '') + (money ? '$' : '') + magnitude;
+}
+
+function journalDateTime(raw, compact = false) {
+  if (typeof raw !== 'string' || !raw) return '—';
+  return raw.replace(/^(\d{4})-(\d{2})-(\d{2})(?:T| |$)/,(_, year, month, day) =>
+    (compact ? '' : year + '/') + month + '/' + day + (raw.length > 10 ? ' ' : ''));
+}
+
+function journalTradeDates(entry, exit) {
+  const sameYear = typeof entry === 'string' && typeof exit === 'string' && entry.slice(0,4) === exit.slice(0,4);
+  const sameDay = sameYear && entry.slice(0,10) === exit.slice(0,10);
+  return [journalDateTime(entry,sameYear),sameDay && exit.length > 10 ? exit.slice(11) : journalDateTime(exit,sameYear)];
+}
+
+function journalDuration(minutes) {
+  if (!Number.isFinite(minutes) || minutes < 0) return '—';
+  const seconds = Math.round(minutes * 60);
+  const parts = [[Math.floor(seconds / 86400),'日'],[Math.floor(seconds / 3600) % 24,'時間'],
+    [Math.floor(seconds / 60) % 60,'分'],[seconds % 60,'秒']];
+  return parts.filter(([amount])=>amount).map(([amount,unit])=>amount + unit).join('') || '0秒';
+}
+
 function journalTradeStatus(state) {
   if (!state.isValid || state.status === 'Invalid') return { key: 'invalid', label: 'INVALID' };
   if (state.status === 'Open') return { key: 'open', label: 'OPEN' };

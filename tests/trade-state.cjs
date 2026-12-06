@@ -19,7 +19,7 @@ const events = [
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
-    try { await page.goto(base); await page.waitForSelector('.day-cell'); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
+    try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
     finally { await context.close(); }
   }
   async function seed(page, trade) { await page.evaluate(async t => { await dbPut('trades', t); await _initStorageCore(); }, trade); }
