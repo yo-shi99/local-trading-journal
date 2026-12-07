@@ -136,19 +136,39 @@ function refreshCurrentModal() {
 // legs sharing a trade_id are grouped back into a single trade on import.
 const TRADEBYFIRE_CSV_HEADER = 'symbol,type,option_type,strike,expiry,action,datetime,price,quantity,commission,fees,trade_id';
 
-function exportDayTradesCSV() {
-  let trades, fileTag;
-  if (activeWeekStart) {
-    trades = load().filter(t => t.legs && t.legs.length
-      ? t.legs.some(l => l.date && l.date.split('T')[0] >= activeWeekStart && l.date.split('T')[0] <= activeWeekEnd)
-      : t.date >= activeWeekStart && t.date <= activeWeekEnd);
-    fileTag = `${activeWeekStart}_${activeWeekEnd}`;
-  } else {
-    trades = load().filter(t => t.legs && t.legs.length
-      ? t.legs.some(l => l.date && l.date.split('T')[0] === activeDate)
-      : t.date === activeDate);
-    fileTag = activeDate;
+function csvExecutionLegs(trade) {
+  const state = getResolvedTradeState(trade);
+  if (!state.isValid) return trade.legs || [];
+  const entryAction = (trade.cryptoJournal?.direction || trade.side)?.toLowerCase() === 'short' ? 'sell' : 'buy';
+  if (state.source !== 'events') {
+    const legs = trade.legs || [];
+    if (state.source !== 'legacy' || !isCryptoTrade(trade)) return legs;
+    const opening = legs.filter(leg => leg.action === entryAction);
+    if (opening.length > 1 || (legs.length && opening.length !== 1)) return legs;
+    const journal = trade.cryptoJournal;
+    const entry = { ...opening[0], action:entryAction, date:journal.entryAt, price:journal.entryPrice,
+      quantity:journal.positionSize, fees:journal.entryFee ?? opening[0]?.fees, preserveMissingFee:true };
+    return legs.length ? legs.map(leg => leg === opening[0] ? entry : leg) : [entry];
   }
+  const baseline = state.baselineUsed ? { ...state.baseline, type: 'Entry',
+    fee: isCryptoTrade(trade) ? trade.cryptoJournal.entryFee : trade.legacyEntryFee } : null;
+  return (baseline ? [baseline, ...trade.events] : [...trade.events])
+    .sort((a,b) => tradeEventTimeKey(a.datetime).localeCompare(tradeEventTimeKey(b.datetime)))
+    .map(event => ({
+      action: ['Entry','Add Entry'].includes(event.type) ? entryAction : entryAction === 'buy' ? 'sell' : 'buy',
+      date: event.datetime, price: event.price, quantity: event.quantity,
+      commission: 0, fees: event.fee, preserveMissingFee: true,
+    }));
+}
+
+function exportDayTradesCSV() {
+  const start = activeWeekStart || activeDate, end = activeWeekStart ? activeWeekEnd : activeDate;
+  const inRange = date => date && date >= start && date <= end;
+  const fileTag = activeWeekStart ? `${start}_${end}` : activeDate;
+  let trades = load().filter(trade => {
+    const legs = csvExecutionLegs(trade);
+    return legs.length ? legs.some(leg => inRange(leg.date?.split('T')[0])) : inRange(trade.date);
+  });
 
   // Export what the dialog is showing, not the unfiltered day
   trades = applyGlobalFilter(trades);
@@ -169,15 +189,16 @@ function exportDayTradesCSV() {
     const strike = t.type === 'option' ? (t.strikePrice ?? '')   : '';
     const expiry = t.type === 'option' ? (t.expiryDate || '')    : '';
     // Legacy trades have no legs — synthesize entry/exit legs from side.
-    const legs = (t.legs && t.legs.length) ? t.legs : [
-      { action: t.side === 'short' ? 'sell' : 'buy', date: (t.date || '') + 'T09:30', price: t.entryPrice, quantity: t.quantity, commission: t.commission || 0, fees: t.fees || 0 },
+    const existing = csvExecutionLegs(t);
+    const legs = existing.length ? existing : [
+      { action: t.side === 'short' ? 'sell' : 'buy', date: t.entryAt || (t.date || '') + 'T09:30', price: t.entryPrice, quantity: t.quantity, commission: t.commission || 0, fees: t.fees || 0 },
       { action: t.side === 'short' ? 'buy'  : 'sell', date: (t.date || '') + 'T16:00', price: t.exitPrice,  quantity: t.quantity, commission: 0, fees: 0 },
     ];
     for (const leg of legs) {
       rows.push([
         esc(t.symbol), esc(t.type || 'stock'), esc(otype), esc(strike), esc(expiry),
         esc(leg.action), esc(leg.date), esc(leg.price), esc(leg.quantity),
-        esc(leg.commission || 0), esc(leg.fees || 0), esc(t.id),
+        esc(leg.commission || 0), esc(leg.preserveMissingFee ? leg.fees : leg.fees || 0), esc(t.id),
       ].join(','));
     }
   }

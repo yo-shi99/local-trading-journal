@@ -114,6 +114,7 @@ function updateImportRevision(trade) {
     cryptoJournal: trade.cryptoJournal, legs: trade.legs, entryPrice: trade.entryPrice, quantity: trade.quantity,
     notes:trade.notes,tags:trade.tags,mistakes:trade.mistakes,rules:trade.rules,
     events: trade.events, exitUpdate: trade.exitUpdate, historyMode: trade.historyMode, finalSummary: trade.finalSummary,
+    legacyEntryFee: trade.legacyEntryFee,
     screenshots: trade.screenshots?.map(({ blob, dataUrl, ...metadata }) => metadata) });
 }
 

@@ -473,3 +473,35 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .journal-fill-footer > span, .journal-fill-footer > details > summary { min-height:44px; padding-block:10px; }
 .journal-fill-footer details { min-width:0; }
 .journal-fill-footer details[open] { grid-column:1/-1; }
+
+#bulk-update-dialog {
+  width: min(680px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#bulk-update-dialog::backdrop { background: #0009; }
+#bulk-update-dialog h2 { font-size: 18px; margin: 8px 0 12px; }
+#bulk-update-close { float: right; }
+#bulk-update-text { display: block; width: 100%; resize: vertical; margin-block: 4px 8px; }
+.bulk-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#bulk-update-dialog button, #bulk-update-preview label { min-height: 44px; }
+#bulk-update-preview label { display: flex; align-items: center; gap: 8px; }
+#bulk-update-preview input[type=checkbox] { flex: 0 0 auto; width: 20px; height: 20px; min-width: 0; }
+#bulk-update-status { white-space: pre-wrap; margin-block: 8px; }
+.bulk-update-trade, .bulk-update-event {
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-block: 8px;
+}
+.bulk-update-trade summary { font-weight: 700; cursor: pointer; padding: 4px; }
+.bulk-update-event small, .bulk-update-trade small { color: var(--text-muted); }
+.bulk-update-event ul { list-style: none; padding: 0; margin: 4px 0; }
+.bulk-update-event li { display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+.bulk-update-totals { margin: 0; }
+.bulk-update-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
+.bulk-update-totals dd { margin: 0; font-variant-numeric: tabular-nums; }

@@ -252,7 +252,7 @@ function getTradeFeeFills(trade, state) {
     if (journal) fills.push({ datetime: journal.entryAt, fee: journal.entryFee });
     else {
       const baseline = getLegacyEntryBaseline(trade);
-      if (baseline) fills.push(baseline);
+      if (baseline) fills.push({ ...baseline, fee: trade.type === 'stock' ? trade.legacyEntryFee : undefined });
     }
   }
   // Summary and legacy closes lack an independently recorded closing fee.

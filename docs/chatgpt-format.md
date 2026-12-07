@@ -335,3 +335,35 @@ Event: en
 End Event
 End Trade
 ```
+
+## 既存Trade一括更新（Bulk Trade Update: 1）
+
+データ管理 → **既存Trade一括更新** を開きます。この形式は登録済みの約定補正専用です。対象のTrade IDとEvent ID、現在の値はバックアップJSONで確認してください。銘柄・日時・並び順からIDを推測しないでください。
+
+```text
+Bulk Trade Update: 1
+Trade ID: example-trade-id
+Event ID: example-event-id
+Expected Gross P&L: 4.880147
+Gross P&L: 5.637300
+Expected Fee: null
+Fee: 0.757153 USDT
+End Event
+End Trade
+```
+
+この例は対象Eventの手数料控除前利益を `5.637300` に、手数料を `0.757153` に訂正します。EventのNet P&Lは `4.880147` です。TradeのNet P&Lには他の対象約定の費用も含まれます。
+
+- 1行に1項目です。ヘッダーは先頭に1回、Tradeごとに `Trade ID: <保存済みID>` と `End Trade`、Eventごとに `Event ID: <保存済みID>` と `End Event` を指定します。同一Tradeの複数Eventは同じTradeブロックに記載します。空行は無視します。
+- 変更できるのは `Datetime`、`Price`、`Quantity`、`Fee`、`Gross P&L` です。各項目は `Expected <項目名>` と変更後の値のペアが必要です。指定しなかった項目は保持します。重複したTrade・Event・フィールド、未知フィールド、存在しないID、変更のないEventはエラーです。
+- `Datetime` は保存済みのローカル時刻と同じタイムゾーンで `YYYY-MM-DDTHH:mm[:ss]` とします。区切りの `T` は半角スペースでも入力できます。時刻はタイムゾーン変換せず、Expectedでは秒の有無も区別します。PriceとQuantityは正の有限数です。FeeとGross P&Lは既存の金額形式（単位なし、USD、USDT、USDC、ドル記号）を使用し、負数や0を指定できます。内部値は既存のJavaScript数値精度で保存します。
+- Expectedの `null` は未登録（フィールドなしまたは明示null）です。0とは別です。変更後に `null` は指定できません。Gross P&LはPartial TP、Partial SL、Final Exitにのみ指定します。
+- 明示Entryがない場合は Event ID の行を `Event: Legacy Entry` に置き換えます。暗号資産は `cryptoJournal`、株式は一意な旧Entryを補正します。株式の複数約定を集約したEntryには適用できません。株式の旧記録に日付しか保存されていない場合、日時補完では `Expected Datetime: null` を指定します。株式の旧形式のみのTradeで Fee は旧Entryの `fees` を指し、別項目の commission は保持します。Event付きの旧株式Entryでは独立した約定Feeを記録し、旧株式の手数料列は保持します。Final Summaryや旧単独決済の損益は対象外です。
+- 初期選択は変更対象がすべて未登録のEventだけです。選択はEvent内の全変更に適用されます。全件・Trade・Event単位で変更でき、選択中の組み合わせで履歴を再検証します。修正に複数Eventが必要ならまとめて選択してください。比較欄で手数料不足等による未確定を確認できます。
+- 保存中は同じTradeの変更を再確認し、選択全体を一括で確定します。適用済みのテキストを再投入した場合は弾かれます。部分適用後に残りを更新するときは、残りのEventだけを最新のExpected値で記述してください。Trade・Eventの作成や削除、画像・分析・メモ・原文の変更は自動では行いません。
+
+[393px幅の比較・選択画面](images/bulk-trade-update/mobile-review.webp)
+
+損益は手数料控除前の取引所データを Gross P&L に使用します。元資料が手数料控除後の Net P&L しか示していない場合は、Grossの裏付けを得てから補正テキストを作成してください。既存の個別／一括登録では「実現損益」などの入力値を決済Eventの `realizedPnl` に保存します。アプリは、入力額が取引所側ですでに手数料控除済みかを自動判別できません。
+
+日別・週別CSVの列は従来どおりです。Full Historyでは更新された約定日時・価格・数量・手数料を出力します。CSVにはEvent IDやGross／Net P&L専用列がないため、それらの確認と完全なデータ移行にはBackupを使用します。
