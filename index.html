@@ -1060,11 +1060,13 @@
 <dialog id="bulk-update-dialog" aria-labelledby="bulk-update-title" oncancel="event.preventDefault(); closeBulkTradeUpdate()">
   <button type="button" id="bulk-update-close" class="close-btn" aria-label="閉じる" onclick="closeBulkTradeUpdate()">×</button>
   <h2 id="bulk-update-title">既存Trade一括更新</h2>
-  <label for="bulk-update-text">Bulk Trade Update テキスト</label>
-  <textarea id="bulk-update-text" rows="6" spellcheck="false" oninput="clearBulkUpdatePreview()"></textarea>
-  <div class="bulk-update-actions">
-    <button type="button" id="bulk-update-analyse" onclick="analyseBulkTradeUpdate()">解析・比較</button>
-    <button type="button" id="bulk-update-save" class="btn-primary" onclick="saveSelectedBulkUpdates()" disabled>選択分を保存</button>
+  <div id="bulk-update-form">
+    <label for="bulk-update-text">Bulk Trade Update テキスト</label>
+    <textarea id="bulk-update-text" rows="6" spellcheck="false" oninput="clearBulkUpdatePreview()"></textarea>
+    <div class="bulk-update-actions">
+      <button type="button" id="bulk-update-analyse" onclick="analyseBulkTradeUpdate()">解析・比較</button>
+      <button type="button" id="bulk-update-save" class="btn-primary" onclick="saveSelectedBulkUpdates()" disabled>選択分を保存</button>
+    </div>
   </div>
   <p id="bulk-update-status" role="status"></p>
   <div id="bulk-update-preview" onchange="changeBulkUpdateSelection(event)"></div>

@@ -107,6 +107,57 @@ function bulkCheckExpected(target, event) {
   if (!changed) throw new Error('実際に変わる値がありません。');
 }
 
+function inspectBulkUpdateEvent(trade, event, receipt) {
+  try {
+    if (!trade) throw new Error('Trade ID が存在しません。');
+    const target = bulkUpdateTarget(trade, event.id);
+    const recorded = trade.bulkUpdateEventReceipts?.some(record => record.receipt === receipt && record.eventIds.includes(event.id));
+    const atDestination = [...event.fields].every(([field, change]) =>
+      target[BULK_UPDATE_FIELDS.get(field)] === change.value);
+    const legacyReceipt = trade.bulkUpdateReceipts?.includes(receipt);
+    if ((recorded || legacyReceipt) && atDestination) return { status: 'applied', target, reason: '適用済み' };
+    if (recorded) return { status: 'conflict', target, reason: '適用後に保存値が変更されました。' };
+    bulkCheckExpected(target, event);
+    return { status: 'pending', target };
+  } catch (error) {
+    return { status: 'conflict', reason: error.message };
+  }
+}
+
+function summarizeBulkUpdate(preview, updated) {
+  const result = { events: 0, fields: 0, feeFilled: 0, corrected: 0, byField: new Map(), skipped: [] };
+  for (const [id, events] of preview.patches) {
+    for (const event of events.values()) {
+      if (!preview.selected.has(event)) {
+        result.skipped.push({ id, event, reason: preview.inspections.get(event).reason || '未選択' });
+        continue;
+      }
+      result.events++;
+      for (const [field, change] of event.fields) {
+        if (change.expected === change.value) continue;
+        result.fields++;
+        result.byField.set(field, (result.byField.get(field) || 0) + 1);
+        if (field === 'Fee' && change.expected === null) result.feeFilled++;
+        if (change.expected !== null) result.corrected++;
+      }
+    }
+  }
+  const states = updated.map(trade => getResolvedTradeState(trade));
+  const aggregate = (key, coverage) => {
+    const known = states.filter(state => Number.isFinite(state[key]));
+    const sum = known.length ? eventStateSum(known.map(state => state[key])) : null;
+    return { amount: Number.isFinite(sum) ? sum : null,
+      partial: known.length !== states.length || states.some(state => state[coverage] === 'partial') };
+  };
+  const gross = aggregate('grossRealizedPnl', 'pnlCoverage'), fees = aggregate('totalFees', 'feeCoverage');
+  const net = aggregate('netRealizedPnl');
+  result.totals = { grossRealizedPnl: gross.amount, totalFees: fees.amount,
+    netRealizedPnl: net.partial ? null : net.amount,
+    pnlCoverage: gross.partial ? 'partial' : 'complete', feeCoverage: fees.partial ? 'partial' : 'complete' };
+  result.trades = updated.map((trade, index) => ({ trade, state: states[index] }));
+  return result;
+}
+
 function applyBulkLegacyEntry(trade, projected, changes) {
   const original = bulkLegacyEntryTarget(trade);
   const journal = isCryptoTrade(trade) ? trade.cryptoJournal : null;
@@ -298,9 +349,17 @@ async function commitBulkTradeUpdate({ patches, originals, receipt }) {
         };
         const save = () => {
           try {
-            if (current.bulkUpdateReceipts?.includes(receipt)) throw new Error('このテキストは適用済みです。');
+            for (const event of events) {
+              const inspection = inspectBulkUpdateEvent(current, event, receipt);
+              if (inspection.status !== 'pending') throw new Error(inspection.reason);
+            }
             const { next } = buildBulkUpdatedTrade(current, events);
-            next.bulkUpdateReceipts = [...(current.bulkUpdateReceipts || []), receipt];
+            const receipts = current.bulkUpdateEventReceipts || [];
+            const previous = receipts.find(record => record.receipt === receipt);
+            next.bulkUpdateEventReceipts = [
+              ...receipts.filter(record => record.receipt !== receipt),
+              { receipt, eventIds: [...(previous?.eventIds || []), ...events.map(event => event.id)] },
+            ];
             store.put(next);
             updated.push(next);
           } catch (error) { fail(error); }

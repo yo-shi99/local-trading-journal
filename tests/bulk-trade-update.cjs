@@ -43,6 +43,8 @@ End Trade`;
     await page.getByRole('button',{name:'データ管理'}).click();
     await page.getByRole('button',{name:'既存Trade一括更新'}).click();
     async function preview(text=fixture) {
+      const again=page.getByRole('button',{name:'続けて解析'});
+      if (await again.isVisible()) await again.click();
       await page.locator('#bulk-update-text').fill(text);
       await page.locator('#bulk-update-analyse').click();
       await page.waitForFunction(()=>!document.getElementById('bulk-update-text').disabled);
@@ -63,9 +65,33 @@ End Trade`;
     await page.locator('#bulk-update-text').fill(fixture+'\n');
     assert.equal(await page.locator('#bulk-update-save').isDisabled(),true);
     await preview();
+    await page.locator('#bulk-update-save').click();
+    await page.locator('#bulk-update-result').waitFor();
+    assert.match(await page.locator('#bulk-update-result').innerText(),/未更新 1 Event[\s\S]*未選択/);
+    assert.deepEqual(await page.evaluate(async()=>{
+      const {events} = await dbGet('trades','example-trade-id');
+      return [events[0].fee,events[1].fee];
+    }),[0,null]);
+    await preview();
+    assert.equal(await checkboxes.nth(1).isDisabled(),true);
+    assert.equal(await checkboxes.nth(0).isEnabled(),true);
+    assert.match(await page.locator('#bulk-update-status').innerText(),/適用済み 1 · 競合・対象エラー 0/);
     await page.locator('[data-bulk-update-trade]').check();
     await page.locator('#bulk-update-save').click();
     await page.waitForFunction(()=>document.getElementById('bulk-update-status').textContent.includes('保存しました'));
+    const result=page.locator('#bulk-update-result');
+    const report=await result.innerText();
+    for (const [label,count] of [['更新Trade',1],['更新Event',1],['更新フィールド',4],
+      ['手数料補完',1],['既存値修正',3],['日時補正',1],['価格補正',1],['数量補正',0],['Gross P&L補正',1]]) {
+      assert.ok(report.includes(label+'\n'+count+'件'),report);
+    }
+    assert.match(report,/未更新 1 Event[\s\S]*適用済み/);
+    assert.match(report,/Net P&L\n\+\$4\.88/);
+    if (process.env.BULK_UPDATE_RESULT_CAPTURE) {
+      await page.setViewportSize({width:393,height:850});
+      await page.screenshot({path:process.env.BULK_UPDATE_RESULT_CAPTURE});
+    }
+    console.log('PASS partial replay and result counts distinguish pending and applied Events');
     const outputs=await page.evaluate(async()=>{
       const t=await dbGet('trades','example-trade-id');
       const backup=await screenshotsForBackup(await dbSnapshot());
@@ -79,8 +105,8 @@ End Trade`;
         reports:rptBuildPerfStats([t]).totalPnl, stats:stats.totalPnl,
         price:pine.markers.at(-1)[1], csv:csvExecutionLegs(t).at(-1), receipt:t.bulkImportReceipt, notes:t.notes,
         refs:t.screenshots[0].importImageRefs, image:await t.screenshots[0].blob.text(), raws:t.events.map(e=>e.rawText),
-        restoredFields:[restored.events,restored.bulkUpdateReceipts,restored.screenshots[0].importImageRefs],
-        expectedFields:[t.events,t.bulkUpdateReceipts,t.screenshots[0].importImageRefs], restoredImage:await restored.screenshots[0].blob.text() };
+        restoredFields:[restored.events,restored.bulkUpdateEventReceipts,restored.screenshots[0].importImageRefs],
+        expectedFields:[t.events,t.bulkUpdateEventReceipts,t.screenshots[0].importImageRefs], restoredImage:await restored.screenshots[0].blob.text() };
     });
     assert.equal(outputs.net,4.880147);
     assert.equal(outputs.calendar,4.880147);
@@ -129,8 +155,32 @@ End Trade`;
       const row=await dbGet('trades','example-trade-id');
       return [row.events[1].fee,await row.screenshots[0].blob.text()];
     }),[.757153,'b']);
+    await preview(secondPatch.replace('Expected Fee: 0.757153','Expected Fee: 0'));
+    assert.match(await page.locator('#bulk-update-preview').innerText(),/競合・対象エラー.*Expected が不一致/);
+    assert.equal(await page.locator('#bulk-update-save').isDisabled(),true);
     await secondTab.close();
     console.log('PASS exact image bytes and concurrent tab writes are detected');
+
+    await page.evaluate(async()=>{
+      const source=await dbGet('trades','example-trade-id');
+      const [entry,exit]=source.events;
+      const missing={...exit,id:'partial',type:'Partial TP',datetime:'2026-12-03T09:30:00',quantity:.5,realizedPnl:null,fee:0};
+      await dbPut('trades',{...source,id:'missing-gross',screenshots:[],bulkUpdateEventReceipts:[],
+        events:[entry,missing,{...exit,quantity:.5}]});
+    });
+    await preview(`Bulk Trade Update: 1
+Trade ID: missing-gross
+Event ID: partial
+Expected Price: 53550.125
+Price: 53560
+End Event
+End Trade`);
+    await page.locator('[data-bulk-update-all]').check();
+    assert.match(await page.locator('[data-bulk-update-totals]').innerText(),/Gross P&L\n\+\$5\.64（登録済み分）[\s\S]*Net P&L\n未確定 → 未確定/);
+    await page.locator('#bulk-update-save').click();
+    await page.locator('#bulk-update-result').waitFor();
+    assert.match(await page.locator('#bulk-update-result').innerText(),/Gross P&L\n\+\$5\.64（登録済み分）[\s\S]*Net P&L\n未確定/);
+    console.log('PASS partial Gross is labeled in preview and results; Net stays unknown');
 
     const scale=await page.evaluate(async()=>{
       const date='2026-12-03';
@@ -177,6 +227,6 @@ End Trade`;
     assert.deepEqual(scale,{fills:88,corrections:113,failed:true,rolledBack:true,rejected:1,count:25,allFees:true,sameIds:true});
     assert.deepEqual(pageErrors,[]);
     console.log('PASS atomic rollback, concurrent save, 25 Trades / 88 Events / 113 corrections');
-    console.log('3 tests passed');
+    console.log('5 tests passed');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -7,6 +7,7 @@ function openBulkTradeUpdate() {
 
 function clearBulkUpdatePreview() {
   bulkUpdateUi.preview = null;
+  bulkUpdateElement('form').hidden = false;
   bulkUpdateElement('preview').replaceChildren();
   bulkUpdateElement('status').textContent = '';
   bulkUpdateElement('save').disabled = true;
@@ -35,24 +36,15 @@ async function analyseBulkTradeUpdate() {
     const text = bulkUpdateElement('text').value;
     const patches = parseBulkTradeUpdate(text);
     const [originals, receipt] = await Promise.all([readBulkUpdateTrades(patches.keys()), bulkImportReceiptForText(text)]);
-    const selected = new Set(), errors = [];
+    const selected = new Set(), inspections = new Map();
     for (const [id, events] of patches) {
-      const trade = originals.get(id);
-      try {
-        if (!trade) throw new Error('Trade ID が存在しません。');
-        if (trade.bulkUpdateReceipts?.includes(receipt)) throw new Error('このテキストは適用済みです。');
-        for (const event of events.values()) {
-          try {
-            bulkCheckExpected(bulkUpdateTarget(trade, event.id), event);
-            if ([...event.fields.values()].every(change => change.expected === null)) selected.add(event);
-          } catch (error) {
-            errors.push(`Trade ID ${id} / ${event.line}行目: ${error.message}`);
-          }
-        }
-      } catch (error) { errors.push(`Trade ID ${id}: ${error.message}`); }
+      for (const event of events.values()) {
+        const inspection = inspectBulkUpdateEvent(originals.get(id), event, receipt);
+        inspections.set(event, inspection);
+        if (inspection.status === 'pending' && [...event.fields.values()].every(change => change.expected === null)) selected.add(event);
+      }
     }
-    if (errors.length) throw new Error(errors.join('\n'));
-    bulkUpdateUi.preview = { patches, originals, selected, receipt };
+    bulkUpdateUi.preview = { patches, originals, selected, inspections, receipt };
     renderBulkUpdatePreview();
   } catch (error) {
     bulkUpdateElement('status').textContent = error.message;
@@ -68,18 +60,20 @@ function renderBulkUpdatePreview() {
   const rows = [...preview.patches].map(([id, group], index) => {
     const trade = preview.originals.get(id);
     const events = [...group.values()].map(event => {
-      const target = bulkUpdateTarget(trade, event.id);
+      const inspection = preview.inspections.get(event);
+      const target = inspection.target;
       const fields = [...event.fields].map(([field, change]) =>
         `<li><b>${escape(field)}</b> <span>${escape(change.expected)} → ${escape(change.value)}</span></li>`).join('');
       return `<section class="bulk-update-event">
-        <label><input type="checkbox" data-bulk-update-event="${event.line}" ${preview.selected.has(event) ? 'checked' : ''}>
-          <b>${escape(event.id === null ? 'Legacy Entry' : target.type)}</b> ${escape(journalDateTime(target.datetime))}
+        <label><input type="checkbox" data-bulk-update-event="${event.line}" ${preview.selected.has(event) ? 'checked' : ''} ${inspection.status !== 'pending' ? 'disabled' : ''}>
+          <b>${escape(event.id === null ? 'Legacy Entry' : target?.type ?? 'Event')}</b> ${escape(journalDateTime(target?.datetime))}
         </label>
         <small>${escape(event.id ?? '旧Entry')} · ${event.line}行目</small>
+        ${inspection.reason ? `<p>${inspection.status === 'conflict' ? '競合・対象エラー · ' : ''}${escape(inspection.reason)}</p>` : ''}
         <ul>${fields}</ul></section>`;
     }).join('');
-    return `<details class="bulk-update-trade" ${index === 0 ? 'open' : ''}>
-      <summary>${escape(trade.symbol)} · ${escape(trade.cryptoJournal?.direction || trade.side || '—')} · ${group.size} Event</summary>
+    return `<details class="bulk-update-trade" ${index === 0 || !trade || [...group.values()].some(event => preview.inspections.get(event).status === 'conflict') ? 'open' : ''}>
+      <summary>${escape(trade?.symbol ?? 'Trade不明')} · ${escape(trade?.cryptoJournal?.direction || trade?.side || '—')} · ${group.size} Event</summary>
       <small>${escape(id)}</small>
       <label><input type="checkbox" data-bulk-update-trade="${index}"> このTradeを選択</label>
       <div data-bulk-update-totals="${index}"></div>
@@ -88,17 +82,50 @@ function renderBulkUpdatePreview() {
   bulkUpdateElement('preview').innerHTML = `<label><input type="checkbox" data-bulk-update-all> 全件を選択</label>${rows}`;
 }
 
-function showBulkUpdateTotals(node, before, after) {
-  const format = (value, kind) => value == null ? '未確定' : journalNumber(value, kind);
-  const rows = [
-    ['Gross P&L', 'grossRealizedPnl', 'pnl'], ['Fees', 'totalFees', 'fee'], ['Net P&L', 'netRealizedPnl', 'pnl'],
+const bulkUpdateFinancialRows = [
+  ['Gross P&L', 'grossRealizedPnl', 'pnl'], ['Total Fees', 'totalFees', 'fee'], ['Net P&L', 'netRealizedPnl', 'pnl'],
+];
+
+function bulkUpdateTotalsHtml(before, after) {
+  const display = (state, key, kind, exact) => {
+    const value = state[key];
+    if (!Number.isFinite(value)) return '未確定';
+    const partial = (key === 'grossRealizedPnl' && state.pnlCoverage === 'partial') ||
+      (key === 'totalFees' && state.feeCoverage === 'partial');
+    return (exact ? String(value) : journalNumber(value, kind)) + (partial ? '（登録済み分）' : '');
+  };
+  const rows = exact => bulkUpdateFinancialRows.map(([label, key, kind]) =>
+    `<div><dt>${label}</dt><dd>${before ? display(before, key, kind, exact) + ' → ' : ''}${display(after, key, kind, exact)}</dd></div>`).join('');
+  return `<dl class="bulk-update-totals">${rows(false)}</dl>
+    <details class="bulk-update-precision"><summary>計算精度で表示</summary><dl class="bulk-update-totals">${rows(true)}</dl></details>`;
+}
+
+function renderBulkUpdateResult(result) {
+  const escape = value => escHtml(String(value));
+  const counts = [
+    ['更新Trade', result.trades.length], ['更新Event', result.events], ['更新フィールド', result.fields],
+    ['手数料補完', result.feeFilled], ['既存値修正', result.corrected],
+    ['手数料既存値修正', (result.byField.get('Fee') || 0) - result.feeFilled],
+    ...[['日時','Datetime'],['価格','Price'],['数量','Quantity'],['Gross P&L','Gross P&L']]
+      .map(([label, field]) => [label + '補正', result.byField.get(field) || 0]),
   ];
-  const display = (state, key, kind) => format(state[key], kind) +
-    (key === 'totalFees' && state.feeCoverage === 'partial' ? '（登録分）' : '');
-  node.innerHTML = `<dl class="bulk-update-totals">${rows.map(([label, key, kind]) =>
-    `<div><dt>${label}</dt><dd>${display(before, key, kind)} → ${display(after, key, kind)}</dd></div>`).join('')}</dl>
-    <details class="bulk-update-precision"><summary>計算精度で表示</summary><dl class="bulk-update-totals">${rows.map(([label, key]) =>
-      `<div><dt>${label}</dt><dd>${before[key] ?? '未確定'} → ${after[key] ?? '未確定'}</dd></div>`).join('')}</dl></details>`;
+  const skipped = result.skipped.map(({ id, event, reason }) =>
+    `<li>${escape(id)} / ${escape(event.id ?? 'Legacy Entry')}（${event.line}行目）· ${escape(reason)}</li>`).join('');
+  const perTrade = result.trades.map(({ trade, state }) =>
+    `<details><summary>${escape(trade.symbol)} · ${escape(trade.id)}</summary>${bulkUpdateTotalsHtml(null, state)}</details>`).join('');
+  bulkUpdateElement('form').hidden = true;
+  bulkUpdateElement('preview').innerHTML = `<section id="bulk-update-result" class="bulk-update-trade" tabindex="-1">
+    <h3>更新結果</h3>
+    <dl class="bulk-update-totals">${counts.map(([label, count]) => `<div><dt>${label}</dt><dd>${count}件</dd></div>`).join('')}</dl>
+    <h4>更新したTrade全体の損益</h4>${bulkUpdateTotalsHtml(null, result.totals)}
+    <details><summary>Trade別の損益</summary>${perTrade}</details>
+    <h4>未更新 ${result.skipped.length} Event</h4>${skipped ? `<ul>${skipped}</ul>` : 'なし'}
+    <button type="button" onclick="startAnotherBulkUpdate()">続けて解析</button></section>`;
+}
+
+function startAnotherBulkUpdate() {
+  clearBulkUpdatePreview();
+  bulkUpdateElement('text').focus();
 }
 
 function reviewBulkUpdateSelection() {
@@ -106,8 +133,10 @@ function reviewBulkUpdateSelection() {
   if (!preview) return;
   const root = bulkUpdateElement('preview');
   const setCheckbox = (checkbox, events) => {
+    events = events.filter(event => preview.inspections.get(event).status === 'pending');
+    checkbox.disabled = events.length === 0;
     const count = events.filter(event => preview.selected.has(event)).length;
-    checkbox.checked = count === events.length;
+    checkbox.checked = events.length > 0 && count === events.length;
     checkbox.indeterminate = count > 0 && count < events.length;
   };
   const groups = [...preview.patches];
@@ -122,10 +151,11 @@ function reviewBulkUpdateSelection() {
     const selected = events.filter(event => preview.selected.has(event));
     const node = root.querySelector(`[data-bulk-update-totals="${index}"]`);
     try {
+      if (!trade) { node.textContent = '対象Tradeが見つかりません。'; continue; }
       const before = getResolvedTradeState(trade);
-      if (!selected.length) { showBulkUpdateTotals(node, before, before); continue; }
+      if (!selected.length) { node.innerHTML = bulkUpdateTotalsHtml(before, before); continue; }
       const result = buildBulkUpdatedTrade(trade, selected);
-      showBulkUpdateTotals(node, result.before, result.after);
+      node.innerHTML = bulkUpdateTotalsHtml(result.before, result.after);
       chosen.set(id, selected);
     } catch (error) {
       node.textContent = `選択中のEvent（${selected.map(event => event.line + '行').join('、')}）: ${error.message}`;
@@ -134,9 +164,12 @@ function reviewBulkUpdateSelection() {
   }
   preview.chosen = chosen;
   const count = preview.selected.size;
+  const inspections = [...preview.inspections.values()];
+  const applied = inspections.filter(item => item.status === 'applied').length;
+  const conflicts = inspections.filter(item => item.status === 'conflict').length;
   bulkUpdateElement('status').textContent = errors.length
     ? `更新できないTradeが ${errors.length}件あります。比較欄を確認し、選択を調整してください。\n${errors.join('\n')}`
-    : `選択中: ${chosen.size} Trade / ${count} Event`;
+    : `選択中: ${chosen.size} Trade / ${count} Event · 適用済み ${applied} · 競合・対象エラー ${conflicts}`;
   bulkUpdateElement('save').disabled = bulkUpdateUi.busy || !count || errors.length > 0;
 }
 
@@ -150,6 +183,7 @@ function changeBulkUpdateSelection(event) {
     input.hasAttribute('data-bulk-update-trade') ? [...groups[Number(input.dataset.bulkUpdateTrade)].values()] :
       all.filter(fill => fill.line === Number(input.dataset.bulkUpdateEvent));
   for (const fill of events) {
+    if (preview.inspections.get(fill).status !== 'pending') continue;
     if (input.checked) preview.selected.add(fill);
     else preview.selected.delete(fill);
   }
@@ -162,19 +196,25 @@ async function saveSelectedBulkUpdates() {
   const count = preview.selected.size;
   if (!confirm(`${preview.chosen.size} Trade / ${count} Event の約定情報を更新します。保存しますか？`)) return;
   setBulkUpdateBusy(true);
+  let updated;
   try {
-    const updated = await commitBulkTradeUpdate({ patches: preview.chosen, originals: preview.originals, receipt: preview.receipt });
-    bulkUpdateElement('text').value = '';
-    clearBulkUpdatePreview();
-    bulkUpdateElement('status').textContent = `保存しました。 ${updated.length} Trade / ${count} Event を更新しました。`;
-    const byId = new Map(updated.map(trade => [trade.id, trade]));
-    _trades = load().map(trade => byId.get(trade.id) || trade);
-    bulkUpdateChannel?.postMessage([...byId.keys()]);
-    try { refreshBulkUpdatedViews(); } catch (error) { console.error('Could not refresh committed changes', error); }
+    updated = await commitBulkTradeUpdate({ patches: preview.chosen, originals: preview.originals, receipt: preview.receipt });
   } catch (error) {
     clearBulkUpdatePreview();
     bulkUpdateElement('status').textContent = `保存できませんでした。再解析してください。\n${error.message}`;
-  } finally { setBulkUpdateBusy(false); }
+    return;
+  } finally {
+    setBulkUpdateBusy(false);
+  }
+  bulkUpdateElement('text').value = '';
+  clearBulkUpdatePreview();
+  bulkUpdateElement('status').textContent = `保存しました。 ${updated.length} Trade / ${count} Event を更新しました。`;
+  const byId = new Map(updated.map(trade => [trade.id, trade]));
+  _trades = load().map(trade => byId.get(trade.id) || trade);
+  bulkUpdateChannel?.postMessage([...byId.keys()]);
+  renderBulkUpdateResult(summarizeBulkUpdate(preview, updated));
+  bulkUpdateElement('result').focus();
+  try { refreshBulkUpdatedViews(); } catch (error) { console.error('Could not refresh committed changes', error); }
 }
 
 function refreshBulkUpdatedViews() {

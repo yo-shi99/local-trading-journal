@@ -360,10 +360,23 @@ End Trade
 - Expectedの `null` は未登録（フィールドなしまたは明示null）です。0とは別です。変更後に `null` は指定できません。Gross P&LはPartial TP、Partial SL、Final Exitにのみ指定します。
 - 明示Entryがない場合は Event ID の行を `Event: Legacy Entry` に置き換えます。暗号資産は `cryptoJournal`、株式は一意な旧Entryを補正します。株式の複数約定を集約したEntryには適用できません。株式の旧記録に日付しか保存されていない場合、日時補完では `Expected Datetime: null` を指定します。株式の旧形式のみのTradeで Fee は旧Entryの `fees` を指し、別項目の commission は保持します。Event付きの旧株式Entryでは独立した約定Feeを記録し、旧株式の手数料列は保持します。Final Summaryや旧単独決済の損益は対象外です。
 - 初期選択は変更対象がすべて未登録のEventだけです。選択はEvent内の全変更に適用されます。全件・Trade・Event単位で変更でき、選択中の組み合わせで履歴を再検証します。修正に複数Eventが必要ならまとめて選択してください。比較欄で手数料不足等による未確定を確認できます。
-- 保存中は同じTradeの変更を再確認し、選択全体を一括で確定します。適用済みのテキストを再投入した場合は弾かれます。部分適用後に残りを更新するときは、残りのEventだけを最新のExpected値で記述してください。Trade・Eventの作成や削除、画像・分析・メモ・原文の変更は自動では行いません。
+- 保存中は同じTradeの変更を再確認し、選択全体を一括で確定します。部分適用後は同じテキストを再投入できます。適用が記録され、変更後の値と一致するEventは「適用済み」として除外します。未適用でExpectedが一致するEventは選択できます。値が合わないEventや、適用後に値が変更されたEventは競合として表示します。Trade・Eventの作成や削除、画像・分析・メモ・原文の変更は自動では行いません。
 
 [393px幅の比較・選択画面](images/bulk-trade-update/mobile-review.webp)
 
 損益は手数料控除前の取引所データを Gross P&L に使用します。元資料が手数料控除後の Net P&L しか示していない場合は、Grossの裏付けを得てから補正テキストを作成してください。既存の個別／一括登録では「実現損益」などの入力値を決済Eventの `realizedPnl` に保存します。アプリは、入力額が取引所側ですでに手数料控除済みかを自動判別できません。
 
 日別・週別CSVの列は従来どおりです。Full Historyでは更新された約定日時・価格・数量・手数料を出力します。CSVにはEvent IDやGross／Net P&L専用列がないため、それらの確認と完全なデータ移行にはBackupを使用します。
+
+### 旧形式Entryの適合条件
+
+- `type: stock` でも `cryptoJournal.version: 1` があれば暗号資産の保存形式として扱います。明示的なEntry Eventがある場合は、その実IDを使います。
+- 明示Entryのない暗号資産では `cryptoJournal.entryAt`（有効な保存日時）、`entryPrice`・`positionSize`（正の数値）が基準です。手数料のExpectedは `entryFee` で、未登録は `null` です。決済Eventがあっても使えます。補正後に後続EventよりEntryが遅くなる、保有数量が不足する、Final Exit後の残数量が一致しない等の場合は拒否します。
+- 複数の取引所約定がすでに1件の `cryptoJournal` Entryへ集約されている場合、保存済みの集約値と一致するExpectedを使って、その集約Entryを補正できます。個別約定への分割、按分、個別の手数料推定は行いません。非暗号資産の旧株式では、複数の開始約定行や基準フィールドと一致しない約定行を一意に補正できないため拒否します。
+- 日付をまたぐ日時補正ではEntryとTradeの日付を更新します。日時・価格・数量が一致する約定行の控えが1件あれば同期し、その他の約定行や原文は保持します。旧決済日時やSummaryとの順序に矛盾する修正は拒否します。
+
+更新結果には、保存されたTradeとEvent、実際に値が変わったフィールド、未更新Eventの理由、更新したTradeの約定全体の損益を表示します。Gross P&LやTotal Feesの一部が未登録なら、既知の小計に「登録済み分」と表示します。Net P&Lの確定に必要な情報が不足する場合は未確定です。
+
+[393px幅の更新結果画面](images/bulk-trade-update/mobile-result.webp)
+
+旧開発版でTrade単位の適用記録だけが保存されている場合は、該当テキストの変更後の値と一致するEventを適用済みと判定します。旧記録にはEvent ID一覧がないため、過去に更新した値をその後Expected値へ戻した場合は、未適用と区別できません。

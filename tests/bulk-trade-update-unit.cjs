@@ -6,7 +6,7 @@ const context = vm.createContext({ structuredClone, Blob });
 for (const file of ['crypto-journal.js','trade-events.js','trade-state.js','trade-import-format.js','trade-mutations.js','calc.js','bulk-trade-update.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js',file),'utf8'),context);
 }
-const api = vm.runInContext('({parseBulkTradeUpdate,buildBulkUpdatedTrade,getResolvedTradeState,getRealizationsByDate})',context);
+const api = vm.runInContext('({parseBulkTradeUpdate,buildBulkUpdatedTrade,getResolvedTradeState,getRealizationsByDate,inspectBulkUpdateEvent,summarizeBulkUpdate})',context);
 let passed = 0;
 function test(name, fn) { fn(); console.log('PASS',name); passed++; }
 const event = (id,type,time,quantity,fee=0,realizedPnl=null) =>
@@ -88,5 +88,28 @@ test('standalone stock Entry preserves closing legs and existing commission',()=
   const {next}=apply(stock,block(null,'Expected Fee: 0\nFee: -0.25\nExpected Price: 53000\nPrice: 52999'));
   assert.deepEqual(next.legs,[{...opening,price:52999,fees:-.25},closing]);
   assert.throws(()=>apply({...stock,legs:[opening,{...opening,id:'buy2'},closing]},block(null,'Expected Fee: 0\nFee: 1')),/一意/);
+});
+test('receipt distinguishes applied, reverted, independent conflicts and legacy pending Events',()=>{
+  const parsed=api.parseBulkTradeUpdate(text(correction)).get('t').get('ex');
+  const {next}=apply(trade,correction);
+  const inspect=record=>api.inspectBulkUpdateEvent(record,parsed,'hash').status;
+  const receipt={receipt:'hash',eventIds:['ex']};
+  assert.equal(inspect({...next,bulkUpdateEventReceipts:[receipt]}),'applied');
+  assert.equal(inspect({...trade,bulkUpdateEventReceipts:[receipt]}),'conflict');
+  assert.equal(inspect(next),'conflict');
+  assert.equal(inspect({...next,bulkUpdateReceipts:['hash']}),'applied');
+  assert.equal(inspect({...trade,bulkUpdateReceipts:['hash']}),'pending');
+  assert.equal(inspect(null),'conflict');
+});
+test('result distinguishes known Gross and fees from incomplete Net across updated Trades',()=>{
+  const partial={...trade,events:[entry,event('tp','Partial TP','09:10:00',.5,0,null),{...close,quantity:.5}]};
+  const complete=apply(trade,correction).next;
+  const result=api.summarizeBulkUpdate({patches:new Map(),selected:new Set()},[partial,complete]);
+  assert.equal(result.totals.grossRealizedPnl,4.880147+5.6373);
+  assert.equal(result.totals.pnlCoverage,'partial');
+  assert.equal(result.totals.totalFees,.757153);
+  assert.equal(result.totals.feeCoverage,'partial');
+  assert.equal(result.totals.netRealizedPnl,null);
+  assert.equal(result.trades[0].state.netRealizedPnl,null);
 });
 console.log(passed+' tests passed');

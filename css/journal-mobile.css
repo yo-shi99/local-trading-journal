@@ -505,3 +505,6 @@ body.journal-simple #view-trades[data-density="compact"] .journal-trade-row .jou
 .bulk-update-totals { margin: 0; }
 .bulk-update-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
 .bulk-update-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+#bulk-update-result h3, #bulk-update-result h4,
+#bulk-update-result > details, #bulk-update-result > button { margin-block: 8px; }
+#bulk-update-result ul { padding-inline-start: 20px; }
