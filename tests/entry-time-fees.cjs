@@ -126,7 +126,7 @@ await test('new amounts required with one error list and no writes, legacy incom
  assert.equal(await p.evaluate(()=>Object.hasOwn(load()[0].events[1],'fee')),false);
  await p.evaluate(()=>{closeTradeDetail();});await p.waitForFunction(()=>!detailHistoryClosing);
  await p.evaluate(()=>{curMonth=new Date(2026,10,1);renderCalendar();openDay('2026-11-13');});
- assert.match(await p.locator('#day-summary').innerText(),/損益未確定/);
+ assert.match(await p.locator('#day-summary').innerText(),/Net P&L未確定/i);
  assert.match(await p.locator('[onclick="openDay(\'2026-11-13\')"] .day-pnl').innerText(),/未確定/);
 });
 await test('fee save abort rolls back amount and prior fee without corrupting cached trade',async p=>{await real(p);const before=await p.evaluate(()=>JSON.stringify(load()[0]));await p.evaluate(()=>openEventEditor(load()[0].events[1].id));await p.locator('[data-event-mode=manual]').click(); await p.locator('#event-edit-fee').fill('2');await p.locator('#event-edit-preview-button').click();await p.evaluate(()=>{window.origFeePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v){if(this.name==='trades'){this.transaction.abort();throw new Error('test abort');}return origFeePut.call(this,v);};});await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditBusy);assert.equal(await p.evaluate(()=>JSON.stringify(load()[0])),before);await p.evaluate(()=>IDBObjectStore.prototype.put=origFeePut);assert.equal(await p.evaluate(async()=>JSON.stringify(await dbGet('trades',load()[0].id))),before);});

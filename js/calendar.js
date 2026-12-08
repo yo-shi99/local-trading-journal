@@ -38,13 +38,15 @@ function renderCalendar() {
       incompleteDates.add(date);
       getDay(date);
     }
-    if (closedDate && !Object.hasOwn(realizations, closedDate)) getDay(closedDate).fullCount++;
+    if (closedDate) getDay(closedDate).fullCount++;
+    if (resolved.isValid && resolved.source === 'events') {
+      const partialDates = new Set(t.events.filter(e=>['Partial TP','Partial SL'].includes(e.type)).map(e=>e.datetime.split('T')[0]));
+      for (const date of partialDates) getDay(date).partialCount++;
+    }
     for (const [date, pnl] of Object.entries(realizations)) {
       getDay(date).hasPnl = true;
       map[date].pnl  += pnl;
       map[date].risk += riskByDate[date] || 0;
-      if (date === closedDate) map[date].fullCount   += 1;
-      else             map[date].partialCount += 1;
       if (date.startsWith(monthPrefix)) {
         monthlyPnl  += pnl;
         monthlyRisk += riskByDate[date] || 0;
@@ -55,12 +57,12 @@ function renderCalendar() {
   // build date → count of trades taken (entered) that day but NOT closed the same day
   const takenMap = {};
   for (const t of trades) {
-    if (hasResolvedTradeState(t) && !getResolvedTradeState(t).isValid) continue;
+    const state = getResolvedTradeState(t);
+    if (!state.isValid) continue;
     const entryDate = getTradeEntryDatetime(t).split('T')[0];
-    if(!entryDate)continue;
-    const realizations = getNetPnlByDate(t);
-    // Only show on entry day if it was NOT closed on that same day
-    if (!Object.prototype.hasOwnProperty.call(realizations, entryDate)) {
+    if (!entryDate) continue;
+    const closedOnEntryDate = state.status === 'Closed' && state.lastExitDatetime?.split('T')[0] === entryDate;
+    if (!closedOnEntryDate) {
       takenMap[entryDate] = (takenMap[entryDate] || 0) + 1;
     }
   }
