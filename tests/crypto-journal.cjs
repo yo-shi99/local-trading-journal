@@ -193,7 +193,8 @@ const fs = require('node:fs/promises');
           const date = '2026-10-' + day;
           await dbPut('trades', { id: symbol, symbol, date, tags, type: 'stock', side: direction.toLowerCase(),
             cryptoJournal: { version: 1, direction, entryAt: date + 'T12:34:56', entryPrice: 100,
-              positionSize: 1, entryFee: 0, strategy: 'SFP' } });
+              positionSize: 1, entryFee: 0, strategy: 'SFP' },
+            events:[{id:symbol+'-exit',type:'Final Exit',datetime:date+'T13:00',price:101,quantity:1,fee:0,realizedPnl:1,reason:'',memo:''}] });
         }
         await _initStorageCore();
         const before = JSON.stringify(await dbSnapshot());
