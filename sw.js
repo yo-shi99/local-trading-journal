@@ -1,5 +1,5 @@
 // Bump this version whenever any cached file changes.
-const CACHE_VERSION = '1.22.0-bulk-update-results';
+const CACHE_VERSION = '1.22.1-legacy-trade-history';
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = `ltj-static:${APP_BASE.pathname}:`;
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -16,7 +16,7 @@ const APP_FILES = [
   'js/wotp-storage.js', 'js/helpers.js', 'js/crypto-journal.js', 'js/trade-events.js', 'js/trade-state.js',
   'js/trade-import-format.js', 'js/analysis-import.js', 'js/screenshots.js', 'js/exit-update.js', 'js/update-import-parser.js', 'js/update-import-ui.js', 'js/trade-history-ui.js', 'js/wotp-helpers.js',
   'js/bulk-trade-import.js', 'js/bulk-trade-import-ui.js',
-  'js/bulk-trade-update.js', 'js/bulk-trade-update-ui.js',
+  'js/bulk-trade-update.js', 'js/bulk-trade-update-ui.js', 'js/legacy-trade-history.js',
   'js/wotp-modal.js', 'js/llm-import.js', 'js/plan.js', 'js/calc.js',
   'js/filters.js', 'js/stats.js', 'js/calendar.js', 'js/trades.js',
   'js/modal.js', 'js/form-navigation.js', 'js/reports.js', 'js/bulk.js', 'js/llm-prompts.js',

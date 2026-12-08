@@ -380,3 +380,44 @@ End Trade
 [393px幅の更新結果画面](images/bulk-trade-update/mobile-result.webp)
 
 旧開発版でTrade単位の適用記録だけが保存されている場合は、該当テキストの変更後の値と一致するEventを適用済みと判定します。旧記録にはEvent ID一覧がないため、過去に更新した値をその後Expected値へ戻した場合は、未適用と区別できません。
+
+## 旧Tradeの約定履歴復元（v1.22.1）
+
+データ管理の「旧Tradeの約定履歴復元」を開きます。対象は、`cryptoJournal.version: 1` に決済日時を持ち、約定EventもFinal Summaryも存在しない旧形式のClosed Tradeです。保存済みTrade IDをそのまま指定してください。
+
+```text
+Legacy Trade History Restore: 1
+Trade ID: legacy-long-example
+Expected Exit Datetime: 2026-12-05T11:00:00
+Expected Legacy P&L: 5
+Expected Entry Datetime: 2026-12-05T09:00:00
+Entry Datetime: 2026-12-05T09:00:02
+Expected Entry Price: 100
+Entry Price: 101
+Expected Entry Quantity: 2
+Entry Quantity: 2
+Expected Entry Fee: null
+Entry Fee: -0.05 USDT
+Event: Partial SL
+Datetime: 2026-12-05T10:00:00
+Price: 98
+Quantity: 1
+Fee: 0.1 USDT
+Gross P&L: -3 USDT
+End Event
+Event: Final Exit
+Datetime: 2026-12-05T11:00:03
+Price: 109
+Quantity: 1
+Fee: 0.15 USDT
+Gross P&L: 8 USDT
+End Event
+End Trade
+```
+
+- 複数Tradeは `Trade ID` から `End Trade` までを繰り返します。各Tradeの旧決済日時と旧登録損益、Entryの4項目の変更前後を必ず指定します。変更しないEntry項目には同じ値を書きます。Expectedは保存値と厳密に比較し、未登録の手数料・旧登録損益の `null` と `0` を区別します。
+- 決済は `Partial TP`・`Partial SL` を時系列順に必要数記載し、各Tradeの末尾に `Final Exit` を1件指定します。全決済の日時・価格・数量・Fee・Gross P&Lが必須です。全決済数量は補正後のEntry数量と一致する必要があります。同じ時刻の約定は記載順で扱います。負数の手数料はリベートです。日時と金額の形式は既存の一括更新に準じます。
+- 例の復元後は Gross P&L 5、Total Fees 0.20、Net P&L 4.80 です。旧登録損益は監査用に退避し、復元後の集計には含めません。既存Trade IDと画像・分析・原文等を維持し、追加する決済Eventに新しい内部IDを付けます。画像の約定への割り当ては推測しません。
+- プレビューでは書き込みません。保存は入力した全Tradeを1トランザクションで確定し、競合・失敗時は全件を取り消します。復元済みTradeへの再適用は拒否します。
+
+[393px幅の復元プレビュー](images/legacy-trade-history/mobile-preview.webp)

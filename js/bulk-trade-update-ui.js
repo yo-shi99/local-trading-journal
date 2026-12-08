@@ -1,7 +1,11 @@
 const bulkUpdateUi = { preview: null, busy: false };
 const bulkUpdateElement = id => document.getElementById('bulk-update-' + id);
 
-function openBulkTradeUpdate() {
+function openBulkTradeUpdate(restore = false) {
+  bulkUpdateUi.restore = restore;
+  bulkUpdateElement('title').textContent = restore ? '旧Tradeの約定履歴復元' : '既存Trade一括更新';
+  bulkUpdateElement('label').textContent = restore ? LEGACY_RESTORE_HEADER + ' テキスト' : 'Bulk Trade Update テキスト';
+  bulkUpdateElement('save').textContent = restore ? '全件を復元' : '選択分を保存';
   bulkUpdateElement('dialog').showModal();
 }
 
@@ -34,6 +38,7 @@ async function analyseBulkTradeUpdate() {
   setBulkUpdateBusy(true);
   try {
     const text = bulkUpdateElement('text').value;
+    if (bulkUpdateUi.restore) { await previewLegacyTradeHistory(text); return; }
     const patches = parseBulkTradeUpdate(text);
     const [originals, receipt] = await Promise.all([readBulkUpdateTrades(patches.keys()), bulkImportReceiptForText(text)]);
     const selected = new Set(), inspections = new Map();
@@ -50,7 +55,8 @@ async function analyseBulkTradeUpdate() {
     bulkUpdateElement('status').textContent = error.message;
   } finally {
     setBulkUpdateBusy(false);
-    if (bulkUpdateUi.preview) reviewBulkUpdateSelection();
+    if (bulkUpdateUi.preview?.restoration) bulkUpdateElement('save').disabled = false;
+    else if (bulkUpdateUi.preview) reviewBulkUpdateSelection();
   }
 }
 
@@ -193,12 +199,15 @@ function changeBulkUpdateSelection(event) {
 async function saveSelectedBulkUpdates() {
   const preview = bulkUpdateUi.preview;
   if (!preview || bulkUpdateUi.busy || bulkUpdateElement('save').disabled) return;
-  const count = preview.selected.size;
-  if (!confirm(`${preview.chosen.size} Trade / ${count} Event の約定情報を更新します。保存しますか？`)) return;
+  const restoration = preview.restoration;
+  const count = restoration ? [...preview.chosen.values()].reduce((sum, patch) => sum + patch.exits.length, 0) : preview.selected.size;
+  const verb = restoration ? '復元' : '更新';
+  if (!confirm(`${preview.chosen.size} Trade / ${count} Event を${verb}します。保存しますか？`)) return;
   setBulkUpdateBusy(true);
   let updated;
   try {
-    updated = await commitBulkTradeUpdate({ patches: preview.chosen, originals: preview.originals, receipt: preview.receipt });
+    const commit = restoration ? commitLegacyTradeHistory : commitBulkTradeUpdate;
+    updated = await commit({ patches: preview.chosen, originals: preview.originals, receipt: preview.receipt });
   } catch (error) {
     clearBulkUpdatePreview();
     bulkUpdateElement('status').textContent = `保存できませんでした。再解析してください。\n${error.message}`;
@@ -208,13 +217,50 @@ async function saveSelectedBulkUpdates() {
   }
   bulkUpdateElement('text').value = '';
   clearBulkUpdatePreview();
-  bulkUpdateElement('status').textContent = `保存しました。 ${updated.length} Trade / ${count} Event を更新しました。`;
+  bulkUpdateElement('status').textContent = `保存しました。 ${updated.length} Trade / ${count} Event を${verb}しました。`;
   const byId = new Map(updated.map(trade => [trade.id, trade]));
   _trades = load().map(trade => byId.get(trade.id) || trade);
   bulkUpdateChannel?.postMessage([...byId.keys()]);
-  renderBulkUpdateResult(summarizeBulkUpdate(preview, updated));
+  if (restoration) {
+    bulkUpdateElement('form').hidden = true;
+    bulkUpdateElement('preview').innerHTML = `<section id="bulk-update-result" class="bulk-update-trade" tabindex="-1">
+      <h3>復元結果</h3>${bulkUpdateTotalsHtml(null, bulkUpdateFinancialSummary(updated).totals)}
+      <button type="button" onclick="startAnotherBulkUpdate()">続けて解析</button></section>`;
+  } else renderBulkUpdateResult(summarizeBulkUpdate(preview, updated));
   bulkUpdateElement('result').focus();
   try { refreshBulkUpdatedViews(); } catch (error) { console.error('Could not refresh committed changes', error); }
+}
+
+async function previewLegacyTradeHistory(text) {
+  const chosen = parseLegacyTradeHistory(text);
+  const [originals, receipt] = await Promise.all([readBulkUpdateTrades(chosen.keys()), bulkImportReceiptForText(text)]);
+  const errors = [], rows = [];
+  for (const [id, patch] of chosen) {
+    try {
+      const trade = originals.get(id);
+      const { next, before, after } = buildLegacyRestoredTrade(trade, patch, receipt);
+      const previous = trade.cryptoJournal, restored = next.cryptoJournal;
+      const entry = [
+        ['日時', previous.entryAt, restored.entryAt], ['価格', previous.entryPrice, restored.entryPrice],
+        ['数量', previous.positionSize, restored.positionSize], ['Fee', previous.entryFee, restored.entryFee],
+      ];
+      rows.push(`<section class="bulk-update-trade">
+        <h3>${escHtml(trade.symbol)} · ${escHtml(previous.direction)} · ${escHtml(id)}</h3>
+        <p>Closed · 旧形式 → Closed · Full History</p>
+        <p>旧決済日時 ${escHtml(journalDateTime(previous.exitAt))} · 旧登録損益 ${journalNumber(previous.realizedPnl,'pnl')}</p>
+        <dl class="bulk-update-totals">${entry.map(([label, from, to]) =>
+          `<div><dt>Entry ${label}</dt><dd>${escHtml(String(from ?? '未登録'))} → ${escHtml(String(to))}</dd></div>`).join('')}</dl>
+        ${bulkUpdateTotalsHtml(before, after)}
+        <details><summary>追加する決済 ${next.events.length}件</summary>
+          <ul>${next.events.map(fill => `<li>${escHtml(fill.type)} · ${escHtml(journalDateTime(fill.datetime))} ·
+            価格 ${fill.price} / 数量 ${fill.quantity} / Gross ${fill.realizedPnl} / Fee ${fill.fee}</li>`).join('')}</ul>
+        </details></section>`);
+    } catch (error) { errors.push(`Trade ID ${id}: ${error.message}`); }
+  }
+  bulkUpdateElement('preview').innerHTML = rows.join('');
+  if (errors.length) throw new Error(errors.join('\n'));
+  bulkUpdateUi.preview = { restoration: true, chosen, originals, receipt };
+  bulkUpdateElement('status').textContent = `${chosen.size} Tradeを一括復元できます。`;
 }
 
 function refreshBulkUpdatedViews() {
