@@ -111,7 +111,7 @@ End Trade`;
     assert.equal(outputs.net,4.880147);
     assert.equal(outputs.calendar,4.880147);
     assert.equal(outputs.stats,4.880147);
-    assert.equal(outputs.reports,4.88); // Existing reports round only their own aggregate.
+    assert.equal(outputs.reports,4.880147);
     assert.equal(outputs.price,53550.125);
     assert.equal(outputs.csv.price,53550.125);
     assert.equal(outputs.csv.fees,.757153);

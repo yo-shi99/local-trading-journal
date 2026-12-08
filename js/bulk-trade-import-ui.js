@@ -276,13 +276,13 @@ function bulkTradeDraftHtml(draft, plan, duplicateMatches) {
   return `<details><summary>Trade ${escHtml(draft.key)} · ${escHtml(trade.symbol)} ${c.direction} · ${state.status}</summary>
     <p>Entry ${journalDateTime(c.entryAt)} / 最終決済 ${journalDateTime(trade.events?.find(event => event.type === 'Final Exit')?.datetime)}</p>
     <p>残数量 ${journalNumber(state.remainingQuantity)} / 平均建値 ${journalNumber(state.averageEntryPrice,'price')}</p>
-    <p>Gross ${journalNumber(state.grossRealizedPnl,'pnl')} / 手数料 ${journalNumber(state.totalFees,'fee')} / Net ${journalNumber(state.netRealizedPnl,'pnl')}${state.result ? ' / ' + state.result : ''}</p>
+    <p>Gross P&L ${journalNumber(state.grossRealizedPnl,'pnl')} / Total Fees ${journalNumber(state.totalFees,'fee')} / Net P&L ${journalNumber(state.netRealizedPnl,'pnl')}${state.result ? ' / ' + state.result : ''}</p>
     ${duplicateMatches?.length ? '<p>重複候補: ' + duplicateMatches.map(m => (load().some(trade => trade.id === m.id) ? candidateLinkHtml(m.id,m.label) : escHtml(m.label)) + (m.exact ? '（約定構成一致）' : '（初回約定一致）')).join('、') + '</p>' : ''}
     <ul>${draft.events.map(event => {
       const fill = event.event ?? (event.type === 'New Entry' ? { datetime: c.entryAt, price: c.entryPrice, quantity: c.positionSize, fee: c.entryFee } : null);
       const key = bulkTradeTargetKey(draft, event);
       const files = plan.images.filter(image => image.links.some(link => link.key === key));
-      return `<li>${escHtml(event.key)} · ${event.type}${fill ? ` · ${journalDateTime(fill.datetime)} · 価格 ${journalNumber(fill.price,'price')} · 数量 ${journalNumber(fill.quantity)} · 手数料 ${journalNumber(fill.fee,'fee')} · 実現損益 ${journalNumber(fill.realizedPnl,'pnl')}` : ''}
+      return `<li>${escHtml(event.key)} · ${event.type}${fill ? ` · ${journalDateTime(fill.datetime)} · 価格 ${journalNumber(fill.price,'price')} · 数量 ${journalNumber(fill.quantity)} · 手数料 ${journalNumber(fill.fee,'fee')} · Gross P&L ${journalNumber(fill.realizedPnl,'pnl')}` : ''}
         <br>画像: ${files .map(({file, links}) => `<button type="button" data-bulk-image="${bulkTradeFiles.indexOf(file)}">${escHtml(file.name)}${links.length > 1 ? '（共有 ' + links.length + '件）' : ''}</button> <button type="button" data-bulk-sheet="${bulkTradeFiles.indexOf(file)}">紐付け編集</button>`).join(' ') || 'なし'}</li>`;
     }).join('')}</ul></details>`;
 }
@@ -358,7 +358,7 @@ function renderBulkTradeImport() {
 
   display.innerHTML = `${preview ? `<p>Trade ${drafts.length}件 / 約定 ${drafts.reduce((n, draft) => n + draft.events.filter(e => e.type !== 'Exit Review').length, 0)}件
     / Open ${drafts.filter(d => d.state.status === 'Open').length}件 / Closed ${drafts.filter(d => d.state.status === 'Closed').length}件</p>
-    <p>Gross ${sum('grossRealizedPnl')} / 手数料 ${sum('totalFees')} / Net ${sum('netRealizedPnl')}</p>
+    <p>Gross P&L ${sum('grossRealizedPnl')} / Total Fees ${sum('totalFees')} / Net P&L ${sum('netRealizedPnl')}</p>
     <p>エラー ${errors.length}件 / 重複候補Trade ${preview.duplicates.size}件</p>
     ${errors.length ? '<ul>' + errors.map(error => '<li>' + escHtml(error) + '</li>').join('') + '</ul>' : ''}
     ${!active ? '<p>テキスト変更後は再解析してください。</p>' : ''}

@@ -19,7 +19,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.22.1</div>
+    <div class="logo-version" id="app-version">v1.23.0</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -37,6 +37,7 @@
         <span class="di-icon">&#8679;</span> Import CSV
       </button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openBulkTradeImport()">トレード一括登録</button>
+      <button class="util-dropdown-item" onclick="closeUtilDropdown(); exportFinancialCSV()">損益CSV</button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openBulkTradeUpdate()">既存Trade一括更新</button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openBulkTradeUpdate(true)">旧Tradeの約定履歴復元</button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openPineExport()">TradingView Pine Export</button>
@@ -595,7 +596,7 @@
           <h3>ChatGPT取引テキスト</h3>
           <p id="update-import-target"></p>
           <p class="crypto-hint">更新種別を自動判定します。新規画面ではNew Entry、既存取引では追加・部分決済・Final Exit・Final Summaryを保存できます。更新時はEntry情報を変更しません。</p>
-          <details id="update-import-source" open><summary>取引テキストを表示・編集</summary><label class="crypto-field" for="update-import-text">ChatGPT取引テキスト<textarea id="update-import-text" rows="10" placeholder="更新種別: Partial TP&#10;日時: 2026-10-27 10:15&#10;価格: 78800&#10;数量: 0.005 BTC&#10;実現損益: 7.05 USDT"></textarea></label></details>
+          <details id="update-import-source" open><summary>取引テキストを表示・編集</summary><label class="crypto-field" for="update-import-text">ChatGPT取引テキスト<textarea id="update-import-text" rows="10" placeholder="更新種別: Partial TP&#10;日時: 2026-10-27 10:15&#10;価格: 78800&#10;数量: 0.005 BTC&#10;Gross P&amp;L: 7.05 USDT"></textarea></label></details>
           <label class="crypto-field" for="update-import-category">追加済み画像を一括分類<select id="update-import-category"><option value="Update">Update</option><option value="Exit">Exit</option><option value="Entry">Entry</option><option value="Other">Other</option></select></label>
           <label class="screenshot-picker">今回の画像を追加<input id="update-import-input" type="file" accept="image/*" multiple></label>
           <p id="update-import-category-status" role="status"></p>

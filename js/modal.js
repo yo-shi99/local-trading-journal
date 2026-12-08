@@ -32,10 +32,10 @@ function refreshWeekModal() { refreshPeriodModal(activeWeekStart, activeWeekEnd,
 
 function tradeItemHtml(t, opts) {
   opts = opts || {};
-  const p    = getPnl(t);
-  const pCls = p >= 0 ? 'pos' : 'neg';
-  const resolved = hasResolvedTradeState(t) ? getResolvedTradeState(t) : null;
-  const pStr = resolved && !resolved.isValid ? '—' : journalNumber(p,'pnl');
+  const resolved = getResolvedTradeState(t);
+  const p = resolved.netRealizedPnl ?? registeredUnknownPnl(resolved);
+  const pCls = p == null ? 'neu' : p >= 0 ? 'pos' : 'neg';
+  const pStr = (registeredUnknownPnl(resolved) === null ? 'Net P&L' : UNKNOWN_BASIS_PNL_LABEL) + ' ' + journalNumber(p,'pnl');
   const pPct = getPnlPct(t);
   const openQty = getOpenQty(t);
   const unit    = isCryptoTrade(t) ? escHtml(t.symbol) : t.type === 'option' ? 'contract' : 'share';
@@ -147,7 +147,7 @@ function csvExecutionLegs(trade) {
     if (opening.length > 1 || (legs.length && opening.length !== 1)) return legs;
     const journal = trade.cryptoJournal;
     const entry = { ...opening[0], action:entryAction, date:journal.entryAt, price:journal.entryPrice,
-      quantity:journal.positionSize, fees:journal.entryFee ?? opening[0]?.fees, preserveMissingFee:true };
+      quantity:journal.positionSize, fees:journal.entryFee, preserveMissingFee:true };
     return legs.length ? legs.map(leg => leg === opening[0] ? entry : leg) : [entry];
   }
   const baseline = state.baselineUsed ? { ...state.baseline, type: 'Entry',
@@ -191,14 +191,14 @@ function exportDayTradesCSV() {
     // Legacy trades have no legs — synthesize entry/exit legs from side.
     const existing = csvExecutionLegs(t);
     const legs = existing.length ? existing : [
-      { action: t.side === 'short' ? 'sell' : 'buy', date: t.entryAt || (t.date || '') + 'T09:30', price: t.entryPrice, quantity: t.quantity, commission: t.commission || 0, fees: t.fees || 0 },
+      { action: t.side === 'short' ? 'sell' : 'buy', date: t.entryAt || (t.date || '') + 'T09:30', price: t.entryPrice, quantity: t.quantity, commission: t.commission, fees: t.fees },
       { action: t.side === 'short' ? 'buy'  : 'sell', date: (t.date || '') + 'T16:00', price: t.exitPrice,  quantity: t.quantity, commission: 0, fees: 0 },
     ];
     for (const leg of legs) {
       rows.push([
         esc(t.symbol), esc(t.type || 'stock'), esc(otype), esc(strike), esc(expiry),
         esc(leg.action), esc(leg.date), esc(leg.price), esc(leg.quantity),
-        esc(leg.commission || 0), esc(leg.preserveMissingFee ? leg.fees : leg.fees || 0), esc(t.id),
+        esc(leg.commission), esc(leg.fees), esc(t.id),
       ].join(','));
     }
   }
@@ -210,6 +210,36 @@ function exportDayTradesCSV() {
   a.download = `tradebyfire-import-${fileTag}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function financialCsvRows(trades) {
+  const rows = [['Trade ID','Symbol','Execution date','Trade status','Gross P&L','Gross P&L coverage',
+    'Total Fees','Total Fees coverage','Net P&L','Net P&L coverage',UNKNOWN_BASIS_PNL_LABEL,'Net P&L pending reason']];
+  const coverageText = value => value.known ? 'confirmed' : value.partial ? 'partial' : 'unconfirmed';
+  for (const trade of trades) {
+    const state = getResolvedTradeState(trade);
+    for (const day of [...new Set(getTradeActivityDates(trade))].sort()) {
+      const p = getPeriodFinancials([trade],day,day);
+      rows.push([trade.id,trade.symbol,day,state.status,p.grossRealizedPnl,coverageText(p.coverage.gross),
+        p.totalFees,coverageText(p.coverage.fees),p.netRealizedPnl,coverageText(p.coverage.net),p.registeredPnl,p.pending[0]?.reason]);
+    }
+  }
+  return rows;
+}
+
+function exportFinancialCSV() {
+  const esc = value => {
+    const raw = String(value ?? '');
+    const text = typeof value === 'string' && /^[=+\-@\t\r]/.test(raw) ? "'" + raw : raw;
+    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g,'""') + '"' : text;
+  };
+  const rows = financialCsvRows(applyGlobalFilter(load()));
+  const url = URL.createObjectURL(new Blob([rows.map(row=>row.map(esc).join(',')).join('\n')],{type:'text/csv'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'trading-journal-pnl.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 // ─── DAY MODAL ───
@@ -232,7 +262,7 @@ function refreshDayModal() { refreshPeriodModal(activeDate, activeDate); }
 
 // Render a strategy wrapper around its sibling trades for the daily dialog.
 function strategyGroupHtml(strategy, trades) {
-  const pnl  = trades.reduce((s, t) => s + getPnl(t), 0);
+  const pnl = eventStateSum(trades.map(confirmedNetPnl).filter(Number.isFinite));
   const pCls = pnl >= 0 ? 'pos' : 'neg';
   const pStr = (pnl < 0 ? '-$' : '$') + Math.abs(pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const risk = trades.reduce((s, t) => s + Object.values(getRiskByDate(t)).reduce((r, v) => r + v, 0), 0);
@@ -324,7 +354,7 @@ function openDailyCreateStrategyModal() {
 
   const list = document.getElementById('se-trades-list');
   list.innerHTML = todayTrades.map(t => {
-    const p     = getPnl(t);
+    const p     = confirmedNetPnl(t);
     const pCls  = p >= 0 ? 'pos' : 'neg';
     const pStr  = (p < 0 ? '-$' : '$') + Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const otherStrat = (typeof getStrategyForTrade === 'function') ? getStrategyForTrade(t.id) : null;
@@ -397,7 +427,7 @@ function openStrategyEditModal(strategyId) {
   // Build the trades list
   const list = document.getElementById('se-trades-list');
   list.innerHTML = candidates.map(t => {
-    const p     = getPnl(t);
+    const p     = confirmedNetPnl(t);
     const pCls  = p >= 0 ? 'pos' : 'neg';
     const pStr  = (p < 0 ? '-$' : '$') + Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const checked = memberIds.has(t.id) ? 'checked' : '';
@@ -999,12 +1029,12 @@ function showForm(id) {
       const d = (t.date || todayStr()) + 'T09:30';
       if (t.side === 'long') {
         currentLegs = [
-          { id: uid(), action: 'buy',  date: d, price: t.entryPrice, quantity: t.quantity, commission: t.commission || 0, fees: t.fees || 0 },
+          { id: uid(), action: 'buy',  date: d, price: t.entryPrice, quantity: t.quantity, commission: t.commission, fees: t.fees },
           { id: uid(), action: 'sell', date: d, price: t.exitPrice,  quantity: t.quantity, commission: 0, fees: 0 },
         ];
       } else {
         currentLegs = [
-          { id: uid(), action: 'sell', date: d, price: t.entryPrice, quantity: t.quantity, commission: t.commission || 0, fees: t.fees || 0 },
+          { id: uid(), action: 'sell', date: d, price: t.entryPrice, quantity: t.quantity, commission: t.commission, fees: t.fees },
           { id: uid(), action: 'buy',  date: d, price: t.exitPrice,  quantity: t.quantity, commission: 0, fees: 0 },
         ];
       }

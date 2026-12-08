@@ -57,7 +57,7 @@ function renderTradeDetail() {
   const status = journalTradeStatus(s);
   const duration = typeof rptGetDurationMins === 'function' ? rptGetDurationMins(t) : null;
   const net = s.netRealizedPnl;
-  const displayAmount = net ?? (['legacy','summary'].includes(s.source) ? s.realizedPnl : null);
+  const displayAmount = net ?? registeredUnknownPnl(s);
   const strategy = c?.strategy === 'その他' ? c.strategyOther : c?.strategy;
   const facts = [['平均Entry',s.averageEntryPrice,'price'],['最終Exit',s.lastExitPrice,'price'],['総Entry数量',s.totalEntryQuantity],
     ['残数量',s.remainingQuantity],['SL',c?.stopLossPrice,'price'],['TP',c?.takeProfitPrice,'price']].filter(([,value])=>value != null);
@@ -67,9 +67,9 @@ function renderTradeDetail() {
     <div class="detail-content">
     <section class="journal-detail-card journal-detail-heading">
       <div class="journal-trade-name"><div><strong class="journal-detail-symbol">${v(t.symbol)}</strong> <span class="badge b-${String(c?.direction || t.side).toLowerCase() === 'short' ? 'short' : 'long'}">${v(c?.direction || t.side)}</span></div>${journalStatusHtml(s)}</div>
-      <div class="journal-detail-pnl-row"><div><small>${net == null && displayAmount != null ? '実現損益' : 'Net P&L'}</small><strong class="ti-pnl ${displayAmount < 0 ? 'neg' : 'pos'}">${!s.isValid ? '—' : displayAmount == null ? '未確定' : journalNumber(displayAmount,'pnl')}</strong></div>
+      <div class="journal-detail-pnl-row"><div><small>${net == null && displayAmount != null ? UNKNOWN_BASIS_PNL_LABEL : 'Net P&L'}</small><strong class="ti-pnl ${displayAmount < 0 ? 'neg' : 'pos'}">${!s.isValid ? '—' : displayAmount == null ? '未確定' : journalNumber(displayAmount,'pnl')}</strong></div>
         <div data-detail-expanded><small>保有時間</small><strong>${journalDuration(duration)}</strong><small>${tradeModeLabel(t)}</small></div></div>
-      <div class="journal-stat-twins" data-detail-expanded><div><small>Gross P&L</small><strong>${tradePnlDisplay(s,s.grossRealizedPnl,n=>journalNumber(n,'pnl'))}</strong></div><div><small>Fees</small><strong>${journalNumber(s.totalFees,'fee')}</strong></div></div>
+      <div class="journal-stat-twins" data-detail-expanded><div><small>Gross P&L</small><strong>${journalTradeFinancialValue(s,'grossRealizedPnl')}</strong></div><div><small>Total Fees</small><strong>${journalTradeFinancialValue(s,'totalFees')}</strong></div></div>
       <p>Entry ${v(journalDateTime(getTradeEntryDatetime(t)))}<br>Exit ${s.status === 'Open' ? '保有中' : v(journalDateTime(s.lastExitDatetime))}</p>
     </section>
     <nav class="journal-detail-tabs" role="tablist" aria-label="Trade詳細">
@@ -171,7 +171,7 @@ function editTradeEntry(mode='entry'){
   document.getElementById('form-title').textContent=mode==='append'?'更新を追加':'Entry / Trade編集';
   if(mode==='append')document.getElementById('update-import-text').focus();
 }
-const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格','number'],['quantity','数量','number'],['realizedPnl','実現損益（Gross）','text'],['fee','手数料','text'],['reason','理由','text'],['memo','メモ','text']];
+const EVENT_EDIT_FIELDS=[['datetime','日時','datetime-local'],['price','価格','number'],['quantity','数量','number'],['realizedPnl','Gross P&L','text'],['fee','手数料','text'],['reason','理由','text'],['memo','メモ','text']];
 function openEventEditor(target){
   if(eventEditBusy||eventEditDraft||hasTradeEditorNavigation())return;
   const trade=load().find(t=>t.id===activeTradeDetailId),summary=target==='summary';
@@ -184,7 +184,8 @@ function eventEditorFields(type) {
   if (type === 'Exit Review') return EVENT_EDIT_FIELDS.filter(([key])=>['reason','memo'].includes(key));
   return EVENT_EDIT_FIELDS.filter(([key]) =>
     (type !== 'Final Summary' || !['quantity', 'fee'].includes(key)) &&
-    (!['Entry', 'Add Entry'].includes(type) || key !== 'realizedPnl'));
+    (!['Entry', 'Add Entry'].includes(type) || key !== 'realizedPnl'))
+    .map(row => type==='Final Summary' && row[0]==='realizedPnl' ? [row[0],UNKNOWN_BASIS_PNL_LABEL,row[2]] : row);
 }
 function renderEventEditor(){
   const d=eventEditDraft,summary=d.target==='summary',v=x=>escHtml(String(x??''));
@@ -318,7 +319,7 @@ function readEventEditPatch(){
     // datetime-local can omit zero seconds from an otherwise unchanged timestamp.
     if(key==='datetime'&&value&&tradeEventTimeKey(value)===tradeEventTimeKey(event.datetime))continue;
     if (['fee', 'realizedPnl'].includes(key)) {
-      const amount = readTradeMoney(value, key === 'fee' ? '手数料' : '実現損益');
+      const amount = readTradeMoney(value, key === 'fee' ? '手数料' : (summary ? UNKNOWN_BASIS_PNL_LABEL : 'Gross P&L'));
       if (amount !== null || event[key] !== undefined) event[key] = amount;
     } else event[key]=['price','quantity'].includes(key)?value===''?null:Number(value):value;
   }
@@ -368,10 +369,10 @@ function previewEventEdit(){
       :d.target==='summary'?trade.finalSummary:trade.events?.find(event=>event.id===d.target);
     const revised=patch.event??patch.summary;
     const rows=eventEditorFields(d.type).filter(([key])=>original && revised && !Object.is(original[key],revised[key])).map(([key,label])=>
-      [label,original[key],revised[key],({price:'price',realizedPnl:'pnl',fee:'fee',quantity:'quantity',datetime:'date'})[key]]);
+      [d.type==='Final Summary' && key==='realizedPnl' ? UNKNOWN_BASIS_PNL_LABEL : label,original[key],revised[key],({price:'price',realizedPnl:'pnl',fee:'fee',quantity:'quantity',datetime:'date'})[key]]);
     if (d.target !== 'review') for (const [label,key,kind] of [
       ['平均Entry','averageEntryPrice','price'],['総Entry数量','totalEntryQuantity','quantity'],['決済済み数量','closedQuantity','quantity'],
-      ['残数量','remainingQuantity','quantity'],['Gross P&L','grossRealizedPnl','pnl'],['累積Fees','totalFees','fee'],['Net P&L','netRealizedPnl','pnl'],['ステータス','status']
+      ['残数量','remainingQuantity','quantity'],['Gross P&L','grossRealizedPnl','pnl'],['Total Fees','totalFees','fee'],['Net P&L','netRealizedPnl','pnl'],['ステータス','status']
     ]) rows.push([label,before[key],s[key],kind]);
     const show=(value,kind)=>kind==='date'?journalDateTime(value):kind?journalNumber(value,kind):String(value??'—');
     const cells=([label,oldValue,newValue,kind])=>`<tr class="${Object.is(oldValue,newValue)?'':'journal-changed'}"><th scope="row">${escHtml(label)}</th>

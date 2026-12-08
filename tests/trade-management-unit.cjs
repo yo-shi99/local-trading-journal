@@ -1,8 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const c=vm.createContext({structuredClone,document:{getElementById:()=>({addEventListener(){}})}});for(const f of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','analysis-import','update-import-parser','exit-update','trade-mutations'])vm.runInContext(fs.readFileSync(__dirname+'/../js/'+f+'.js','utf8'),c);
 const run=(expr,data={})=>{Object.assign(c,data);return JSON.parse(JSON.stringify(vm.runInContext(expr,c)));};let count=0;function test(n,f){f();count++;console.log('PASS',n);}
-const base={id:'t',symbol:'BTC',date:'2026-10-26',cryptoJournal:{version:1,direction:'Short',entryAt:'2026-10-26T10:00',entryPrice:80000,positionSize:.01,exitAt:'2026-10-27T12:00',realizedPnl:0,result:'Win'}};
-const event=(type='Final Exit',p=-1.349)=>({id:'exit',type,datetime:'2026-10-27T12:00',price:79000,quantity:.01,realizedPnl:p,reason:'reason',memo:'memo',rawText:'original'});
+const base={id:'t',symbol:'BTC',date:'2026-10-26',cryptoJournal:{version:1,direction:'Short',entryAt:'2026-10-26T10:00',entryPrice:80000,positionSize:.01,exitAt:'2026-10-27T12:00',realizedPnl:0,entryFee:0,result:'Win'}};
+const event=(type='Final Exit',p=-1.349)=>({id:'exit',type,datetime:'2026-10-27T12:00',price:79000,quantity:.01,realizedPnl:p,fee:0,reason:'reason',memo:'memo',rawText:'original'});
 for(const mode of ['events','summary','legacy'])for(const pnl of [-1.349,10,0])test(`${mode} result derives from PnL ${pnl} despite conflicting labels`,()=>{let t=structuredClone(base);t.cryptoJournal.realizedPnl=pnl;t.cryptoJournal.result=pnl<0?'Win':'Loss';t.exitUpdate={result:pnl<0?'Win':'Loss',review:'old',reason:'',memo:''};if(mode==='events')t.events=[event('Final Exit',pnl)];if(mode==='summary'){t.historyMode='summary';t.finalSummary={datetime:'2026-10-27T12:00',price:null,realizedPnl:pnl,result:pnl<0?'Win':'Loss',rawText:'summary'};}const expected=pnl>0?'Win':pnl<0?'Loss':'BE';assert.equal(run('getResolvedTradeState(t).result',{t}),expected);assert.equal(run('tradeOutcome(t)',{t}),expected);});
 test('Open/Invalid never have a final outcome',()=>{for(const t of [{...base,cryptoJournal:{...base.cryptoJournal,exitAt:''}},{...base,events:[event('Final Exit',-1)],cryptoJournal:{...base.cryptoJournal,positionSize:.001}}])assert.equal(run('getResolvedTradeState(t).result',{t}),'');});
 test('same event ID and count survive edit with negative realized PnL',()=>{const t={...base,events:[event()]};const n=run('tradeMutationCandidate(t,"exit",{event:e})',{t,e:{...event(),id:'replacement',realizedPnl:-2}});assert.equal(n.events.length,1);assert.equal(n.events[0].id,'exit');assert.equal(run('getResolvedTradeState(t).result',{t:n}),'Loss');assert.deepEqual(n.cryptoJournal,t.cryptoJournal);assert.equal(t.events[0].realizedPnl,-1.349);});
@@ -32,15 +32,15 @@ test('cross-week event PnL is -2 then +1, with final Loss attributed only to clo
   assertCohort(run('getPeriodTradeStats([t],"2026-10-26","2026-11-01")',{t}),-2,0,0);
   assertCohort(run('getPeriodTradeStats([t],"2026-11-02","2026-11-08")',{t}),1,1,1);
 });
-test('Summary books its complete final total once, ignores existing partial realization dates',()=>{
+test('Summary exposes only a separate registered value on final day',()=>{
   const t={...splitCloseTrade(),historyMode:'summary',finalSummary:{datetime:'2026-10-28T12:00',price:null,realizedPnl:-1,result:'Win',rawText:'raw'}};
-  assertCohort(run('getPeriodTradeStats([t],"2026-10-26","2026-10-27")',{t}),0,0,0);
-  assertCohort(run('getPeriodTradeStats([t],"2026-10-28","2026-10-28")',{t}),-1,1,1);
+  assertCohort(run('getPeriodTradeStats([t],"2026-10-26","2026-10-27")',{t}),null,0,0);
+  assertCohort(run('getPeriodTradeStats([t],"2026-10-28","2026-10-28")',{t}),null,1,0);
 });
-test('Legacy books all realized PnL at Exit, never at Entry',()=>{
+test('Legacy exposes only a separate registered value on final day',()=>{
   const t={...base,cryptoJournal:{...base.cryptoJournal,realizedPnl:-1,result:'Win'}};
-  assertCohort(run('getPeriodTradeStats([t],"2026-10-26","2026-10-26")',{t}),0,0,0);
-  assertCohort(run('getPeriodTradeStats([t],"2026-10-27","2026-10-27")',{t}),-1,1,1);
+  assertCohort(run('getPeriodTradeStats([t],"2026-10-26","2026-10-26")',{t}),null,0,0);
+  assertCohort(run('getPeriodTradeStats([t],"2026-10-27","2026-10-27")',{t}),null,1,0);
 });
 test('realistic Short baseline + SL/Add/Final -1.349 overrides all stored Win labels without migration',()=>{
   const t={...base,result:'Win',cryptoJournal:{...base.cryptoJournal,entryPrice:80210,result:'Win'},exitUpdate:{reason:'',memo:'',review:'',result:'Win'},events:[

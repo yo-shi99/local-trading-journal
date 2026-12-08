@@ -84,8 +84,8 @@ function renderTrades() {
   let trades = applyGlobalFilter(load());
 
   trades.sort((a, b) => {
-    let va = sortField === 'pnl' ? getPnl(a) : sortField === 'date' ? getTradeEntryDatetime(a) : (a[sortField] ?? '');
-    let vb = sortField === 'pnl' ? getPnl(b) : sortField === 'date' ? getTradeEntryDatetime(b) : (b[sortField] ?? '');
+    let va = sortField === 'pnl' ? (confirmedNetPnl(a) ?? -Infinity) : sortField === 'date' ? getTradeEntryDatetime(a) : (a[sortField] ?? '');
+    let vb = sortField === 'pnl' ? (confirmedNetPnl(b) ?? -Infinity) : sortField === 'date' ? getTradeEntryDatetime(b) : (b[sortField] ?? '');
     if (va < vb) return sortDir === 'asc' ? -1 : 1;
     if (va > vb) return sortDir === 'asc' ?  1 : -1;
     return 0;
@@ -157,7 +157,7 @@ function renderTrades() {
     const open = resolved.status === 'Open';
     const [startDate,exitDate] = journalTradeDates(getTradeEntryDatetime(t),resolved.lastExitDatetime);
     const net = resolved.netRealizedPnl;
-    const amount = net ?? (['legacy','summary'].includes(resolved.source) ? resolved.realizedPnl : null);
+    const amount = net ?? registeredUnknownPnl(resolved);
     const metrics = [['Avg Entry',resolved.averageEntryPrice,'price'],['Final Exit',open ? null : resolved.lastExitPrice,'price'],
       [open ? '残数量' : '総数量',open ? resolved.remainingQuantity : resolved.totalEntryQuantity,'quantity']];
     const facts = metrics.map(([label,n,kind]) => `<div><dt>${label}</dt><dd>${journalNumber(n,kind)}</dd></div>`).join('');
@@ -165,11 +165,11 @@ function renderTrades() {
     return `<tr class="journal-trade-row status-${status.key}"><td class="journal-card-cell">
       <div class="journal-trade-name"><div><button type="button" data-journal-trade="${escHtml(t.id)}"><strong>${escHtml(t.symbol)}</strong></button> ${sideLabel}</div>${journalStatusHtml(resolved)}</div>
       <div class="journal-card-mid"><div>${escHtml(startDate)}<br>〜 ${escHtml(open ? '保有中' : exitDate)}</div>
-      <div class="journal-card-net ${amount == null ? 'neu' : amount >= 0 ? 'pos' : 'neg'}"><small>${net == null && amount != null ? '実現損益' : 'Net P&L'}</small><strong>${!resolved.isValid ? '—' : amount == null ? '未確定' : journalNumber(amount,'pnl')}</strong></div></div>
+      <div class="journal-card-net ${amount == null ? 'neu' : amount >= 0 ? 'pos' : 'neg'}"><small>${net == null && amount != null ? UNKNOWN_BASIS_PNL_LABEL : 'Net P&L'}</small><strong>${!resolved.isValid ? '—' : amount == null ? '未確定' : journalNumber(amount,'pnl')}</strong></div></div>
       <div class="journal-card-supplement"><dl class="journal-card-values">${facts}</dl>
       <details><summary><span>${count}約定 · ${t.screenshots?.length ?? 0}画像</span>補足詳細</summary>
-      <dl class="journal-card-values"><div><dt>Gross P&L</dt><dd>${tradePnlDisplay(resolved,resolved.grossRealizedPnl,n=>journalNumber(n,'pnl'))}</dd></div>
-      <div><dt>Fees</dt><dd>${journalNumber(resolved.totalFees,'fee')}</dd></div><div><dt>残数量</dt><dd>${journalNumber(resolved.remainingQuantity)}</dd></div></dl>
+      <dl class="journal-card-values"><div><dt>Gross P&L</dt><dd>${journalTradeFinancialValue(resolved,'grossRealizedPnl')}</dd></div>
+      <div><dt>Total Fees</dt><dd>${journalTradeFinancialValue(resolved,'totalFees')}</dd></div><div><dt>残数量</dt><dd>${journalNumber(resolved.remainingQuantity)}</dd></div></dl>
       <p>${tradeModeLabel(t)} · ${resolved.status} ${typeLbl} ${stratPill} ${escHtml(t.cryptoJournal?.strategy==='その他' ? t.cryptoJournal.strategyOther : t.cryptoJournal?.strategy ?? '')} ${pnlPct !== null ? fmtPnlPct(pnlPct) : ''}</p>
       ${mistakePills}${rulePills}${tagPills}${t.notes ? '<p>' + escHtml(t.notes) + '</p>' : ''}
       <div><button class="icon-btn" data-card-edit title="Edit">編集</button> <button class="icon-btn del" data-card-delete title="Delete">削除</button></div></details></div></td></tr>`;

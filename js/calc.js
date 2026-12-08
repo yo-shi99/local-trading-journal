@@ -114,37 +114,30 @@ function _getPnlLegacy(t) {
 }
 
 function computeStats(trades) {
-  const invalid = trades.filter(t => hasResolvedTradeState(t) && !getResolvedTradeState(t).isValid).length;
-  trades = trades.filter(t => !hasResolvedTradeState(t) || getResolvedTradeState(t).isValid);
-  let totalPnl = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
-  const byDate = {}, incompleteDates = new Set();
-  let positivePnlCount = 0, negativePnlCount = 0;
-  for (const t of trades) {
-    const p = getPnl(t);
-    totalPnl += p;
-    if (tradeOutcome(t) === 'Win') wins++;
-    if (tradeOutcome(t) === 'Loss') losses++;
-    const resolved = getResolvedTradeState(t);
-    for (const date of getIncompleteTradePnlDates(t, resolved)) incompleteDates.add(date);
-    const settled = resolved.status === 'Closed' && !hasIncompleteTradePnl(resolved);
-    if (settled && p > 0) { positivePnlCount++; grossWin += p; }
-    if (settled && p < 0) { negativePnlCount++; grossLoss += Math.abs(p); }
-    // Use sell dates for best/worst day calculation
-    const realizations = getRealizationsByDate(t);
-    for (const [date, dp] of Object.entries(realizations)) {
-      byDate[date] = (byDate[date] || 0) + dp;
-    }
+  const states = trades.map(trade=>({trade,state:getResolvedTradeState(trade)}));
+  const valid = states.filter(({state})=>state.isValid);
+  const closed = valid.filter(({state})=>state.status==='Closed');
+  const confirmed = closed.filter(({state})=>state.netRealizedPnl !== null);
+  const results = confirmed.map(({state})=>state.netRealizedPnl);
+  const positive = results.filter(value=>value>0), negative = results.filter(value=>value<0);
+  const wins=positive.length, losses=negative.length;
+  const grossWin=eventStateSum(positive), grossLoss=-eventStateSum(negative);
+  const avgWinValue=wins?grossWin/wins:null, avgLossValue=losses?grossLoss/losses:null;
+  const days = {};
+  for(const {trade,state} of valid) for(const [day,value] of Object.entries(getNetPnlByDate(trade,state))) {
+    (days[day] ||= []).push(value);
   }
-  const days     = Object.entries(byDate).filter(([date]) => !incompleteDates.has(date)).map(([, pnl]) => pnl);
-  const bestDay  = days.length ? Math.max(...days) : null;
-  const worstDay = days.length ? Math.min(...days) : null;
-  const classified = trades.filter(t => ['Win', 'Loss', 'BE'].includes(tradeOutcome(t))).length;
-  const winRate = classified ? ((wins / classified) * 100).toFixed(1) : '0.0';
-  const avgWin   = positivePnlCount ? (trades.some(t => isCryptoTrade(t) || hasResolvedTradeState(t)) ? grossWin / positivePnlCount : Math.round(grossWin / positivePnlCount)).toLocaleString('en-US', { maximumFractionDigits: 8 })   : null;
-  const avgLoss  = negativePnlCount ? (trades.some(t => isCryptoTrade(t) || hasResolvedTradeState(t)) ? grossLoss / negativePnlCount : Math.round(grossLoss / negativePnlCount)).toLocaleString('en-US', { maximumFractionDigits: 8 }) : null;
-  const pf       = grossLoss > 0 ? (grossWin / grossLoss).toFixed(2)
-                 : grossWin  > 0 ? '∞' : '—';
-  return { totalPnl, wins, losses, grossWin, grossLoss, winRate, avgWin, avgLoss, pf, bestDay, worstDay, total: trades.length, invalid, classifiedCount: classified, positivePnlCount, negativePnlCount, avgWinValue: positivePnlCount ? grossWin / positivePnlCount : null, avgLossValue: negativePnlCount ? grossLoss / negativePnlCount : null };
+  const daily = Object.values(days).map(eventStateSum);
+  const totalPnl = eventStateSum(valid.map(({state})=>state.netRealizedPnl).filter(Number.isFinite));
+  return {totalPnl,wins,losses,grossWin,grossLoss,
+    winRate: confirmed.length ? (100*wins/confirmed.length).toFixed(1) : null,
+    avgWin:avgWinValue?.toLocaleString('en-US',{maximumFractionDigits:8})??null,
+    avgLoss:avgLossValue?.toLocaleString('en-US',{maximumFractionDigits:8})??null,
+    pf: grossLoss>0?(grossWin/grossLoss).toFixed(2):grossWin>0?'∞':'—',
+    bestDay:daily.length?Math.max(...daily):null,worstDay:daily.length?Math.min(...daily):null,
+    total:valid.length,invalid:states.length-valid.length,classifiedCount:confirmed.length,
+    unconfirmedClosed:closed.length-confirmed.length,
+    positivePnlCount:wins,negativePnlCount:losses,avgWinValue,avgLossValue};
 }
 
 // Dollar risk for a trade. Uses the stop-loss rows when they are defined,
@@ -230,10 +223,11 @@ function getRiskByDate(t) {
 // P&L as a percentage of the risk behind the closed portion of the trade.
 // null while nothing is closed yet.
 function getPnlPct(t) {
-  if (hasResolvedTradeState(t) && hasIncompleteTradePnl(getResolvedTradeState(t))) return null;
+  const net = confirmedNetPnl(t);
+  if (net === null) return null;
   const closedRisk = Object.values(getRiskByDate(t)).reduce((s, r) => s + r, 0);
   if (!closedRisk) return null;
-  return (getPnl(t) / closedRisk) * 100;
+  return (net / closedRisk) * 100;
 }
 
 function getTradeSummary(t) {

@@ -1,5 +1,6 @@
+const FORMER_GROSS_PNL_LABELS = ['実現損益', '実現損益（Gross）', 'Realized P&L', 'Realized PnL', 'Realised P&L', 'Realised PnL', 'P&L', 'PnL'];
 // The signed fee rule applies to every required fill fee, including the legacy Entry baseline.
-const TRADE_IMPORT_FEE_RULE = '手数料は有限の正数・0・負数を入力できます。負数はメイカーリベートです。符号を維持し、Net P&LはGross P&Lから符号付きの累積手数料を引きます。';
+const TRADE_IMPORT_FEE_RULE = '手数料は有限の正数・0・負数を入力できます。負数はメイカーリベートです。符号を維持し、Net P&LはGross P&Lから符号付きのTotal Feesを引きます。';
 
 // Ordered rows: [canonical label, parser key, required = false, section break = false].
 const IMPORT_TYPE_FIELD = ['更新種別', 'type', true];
@@ -8,7 +9,7 @@ const IMPORT_EXIT_FIELDS = [
   ['決済日時', 'datetime', true],
   ['決済価格', 'price', true],
   ['決済数量', 'quantity', true],
-  ['実現損益', 'realizedPnl', true],
+  ['Gross P&L', 'realizedPnl', true],
   IMPORT_FEE_FIELD,
 ];
 const IMPORT_PARTIAL_FIELDS = [...IMPORT_EXIT_FIELDS, ['理由', 'reason'], ['メモ', 'memo']];
@@ -43,7 +44,7 @@ const TRADE_IMPORT_FORMAT_SPEC = {
   ],
   'Final Summary': [
     IMPORT_TYPE_FIELD, ['決済日時', 'datetime', true], ['Exit価格', 'price'],
-    ['実現損益', 'realizedPnl', true], ['結果', 'result', true], ['Exit理由', 'reason'], ['メモ', 'memo'], ['振り返り', 'review'],
+    ['登録損益（Gross・Net不明）', 'realizedPnl', true], ['結果', 'result', true], ['Exit理由', 'reason'], ['メモ', 'memo'], ['振り返り', 'review'],
   ],
 };
 

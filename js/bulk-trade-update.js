@@ -3,6 +3,10 @@ const BULK_UPDATE_FIELDS = new Map([
   ['Fee', 'fee'], ['Gross P&L', 'realizedPnl'],
 ]);
 
+function bulkUpdateFieldLabel(label) {
+  return FORMER_GROSS_PNL_LABELS.some(alias => alias.toLowerCase() === label.toLowerCase()) ? 'Gross P&L' : label;
+}
+
 function parseBulkUpdateValue(field, value, expected) {
   if (value === 'null' && expected) return null;
   if (field === 'Datetime') {
@@ -49,8 +53,9 @@ function parseBulkTradeUpdate(text) {
         trade = null;
       } else if (event) {
         const match = /^(Expected )?([^:]+): (.+)$/.exec(line);
-        if (!match || !BULK_UPDATE_FIELDS.has(match[2])) throw new Error('未知のフィールドまたは不正な区切りです。');
-        const [, prefix, field, value] = match;
+        if (!match || !BULK_UPDATE_FIELDS.has(bulkUpdateFieldLabel(match[2]))) throw new Error('未知のフィールドまたは不正な区切りです。');
+        const [, prefix, label, value] = match;
+        const field = bulkUpdateFieldLabel(label);
         const change = event.fields.get(field) || {};
         const key = prefix ? 'expected' : 'value';
         if (Object.hasOwn(change, key)) throw new Error(field + ' の指定が重複しています。');

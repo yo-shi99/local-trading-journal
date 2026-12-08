@@ -32,8 +32,9 @@ function parseLegacyTradeHistory(text) {
       } else if (trade) {
         const match = /^([^:]+): (.+)$/.exec(line);
         if (!match) throw new Error('不正な区切りです。');
-        const [, key, value] = match;
-        const oldFields = { 'Expected Exit Datetime': 'Datetime', 'Expected Legacy P&L': 'Gross P&L' };
+        const [, label, value] = match;
+        const key = event ? bulkUpdateFieldLabel(label) : label === 'Expected Legacy P&L' ? 'Expected 登録損益（Gross・Net不明）' : label;
+        const oldFields = { 'Expected Exit Datetime': 'Datetime', 'Expected 登録損益（Gross・Net不明）': 'Gross P&L' };
         const entryField = /^(Expected )?Entry (Datetime|Price|Quantity|Fee)$/.exec(key);
         const group = event?.fields || (entryField ? trade.entry : trade.expected);
         const field = event ? key : entryField?.[2] ?? (Object.hasOwn(oldFields, key) ? oldFields[key] : null);
@@ -59,7 +60,7 @@ function buildLegacyRestoredTrade(trade, patch, receipt) {
     throw new Error('決済日時を持つ旧形式Closed Tradeのみ復元できます。');
   }
   if (journal.exitAt !== patch.expected.get('Expected Exit Datetime')) throw new Error('旧決済日時がExpectedと一致しません。');
-  if ((journal.realizedPnl ?? null) !== patch.expected.get('Expected Legacy P&L')) throw new Error('旧登録損益がExpectedと一致しません。');
+  if ((journal.realizedPnl ?? null) !== patch.expected.get('Expected 登録損益（Gross・Net不明）')) throw new Error('旧登録損益がExpectedと一致しません。');
   const entry = bulkLegacyEntryTarget(trade);
   const changes = {};
   for (const [label, field] of BULK_UPDATE_FIELDS) {

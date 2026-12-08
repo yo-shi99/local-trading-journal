@@ -93,7 +93,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     });
 
     await test('invalid preview disabled, save double-click and duplicate text after reload', async page => {
-      await analyse(page, samples[0].replace('実現損益: 10', '実現損益: null'));
+      await analyse(page, samples[0].replace('Gross P&L: 10', 'Gross P&L: null'));
       assert.equal(await page.locator('#bulk-trade-save').isDisabled(), true);
       assert.equal(await page.evaluate(async () => (await dbGetAll('trades')).length), 0);
       await analyse(page, samples[0]);

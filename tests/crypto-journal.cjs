@@ -65,7 +65,7 @@ const fs = require('node:fs/promises');
       assert.equal(records[1].cryptoJournal.result, 'Loss');
       assert.equal(records[1].cryptoJournal.realizedPnl, -4.25);
       assert.equal(records[0].cryptoJournal.orderFlow.footprint, '上部でBuy Absorption');
-      assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), 8.25);
+      assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), 0);
       assert.deepEqual(await page.evaluate(() => load().map(t => getOpenQty(t))), [0, 0]);
       await page.locator('#nav-trades').click();
       await page.locator('#trades-body summary').first().click();
@@ -152,7 +152,11 @@ const fs = require('node:fs/promises');
         renderCalendar();
         const calendar = document.querySelector('[onclick="openDay(\'2026-10-22\')"] .day-open-count').textContent;
         const report = document.createElement('div');
-        renderReportTickerSymbols(trades, report);
+        const confirmed = trades.map((trade, i) => ({...trade,
+          cryptoJournal:{...trade.cryptoJournal,entryFee:0},
+          events:[{id:'confirmed-'+i,type:'Final Exit',datetime:'2026-10-23T10:00',price:100,
+            quantity:trade.cryptoJournal.positionSize,fee:0,realizedPnl:1,reason:'',memo:''}]}));
+        renderReportTickerSymbols(confirmed, report);
         const reportTradeCount = report.querySelector('.report-table tbody td:nth-child(4)').textContent;
         const reportRows = report.querySelector('.report-table').tBodies[0].rows.length;
         document.getElementById('gf-side').value = 'short';
@@ -250,18 +254,18 @@ const fs = require('node:fs/promises');
       assert.deepEqual(Object.keys(await page.evaluate(() => getRiskByDate(load()[0]))), ['2026-11-02']);
       await page.reload(); await page.waitForFunction(() => load().length === 1);
       await page.evaluate(() => { curMonth = new Date(2026, 9, 1); renderCalendar(); });
-      assert.equal(await page.locator('#monthly-pnl').evaluate(el => el.firstChild.textContent.trim()), '$0.00');
+      assert.match(await page.locator('#monthly-pnl').innerText(),/Net P&L 未確定/);
       await page.evaluate(() => openDay('2026-10-31'));
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '$0.00');
+      assert.match(await page.locator('#day-summary .ds-value').first().innerText(),/未確定/);
       await page.evaluate(() => { closeModal(); openWeek('2026-10-25', '2026-10-31'); });
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '$0.00');
+      assert.match(await page.locator('#day-summary .ds-value').first().innerText(),/未確定/);
       await page.evaluate(() => { closeModal(); curMonth = new Date(2026, 10, 1); renderCalendar(); });
-      assert.equal(await page.locator('#monthly-pnl').evaluate(el => el.firstChild.textContent.trim()), '$12.50');
+      assert.match(await page.locator('#monthly-pnl').innerText(),/Net P&L 未確定/);
       await page.locator('#nav-cal').click();      await page.locator('.day-cell[onclick="openDay(\'2026-11-02\')"]').click();
       assert.ok((await page.locator('#trade-list').innerText()).includes('BTC'));
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '+$12.50');
+      assert.match(await page.locator('#day-summary').innerText(),/登録損益（Gross・Net不明）[\s\S]*\+\$12.50/i);
       await page.evaluate(() => { closeModal(); openWeek('2026-11-01', '2026-11-07'); });
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '+$12.50');
+      assert.match(await page.locator('#day-summary').innerText(),/登録損益（Gross・Net不明）[\s\S]*\+\$12.50/i);
     });
 
     await test('pending amounts stay saved but are excluded from daily realized PnL', async page => {
@@ -274,7 +278,7 @@ const fs = require('node:fs/promises');
       assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), 0);
       assert.equal(await page.evaluate(() => getOpenQty(load()[0])), 0.015);
       await page.evaluate(() => openDay('2026-10-22'));
-      assert.equal((await page.locator('#day-summary .ds-value').first().innerText()).trim(), '$0.00');
+      assert.match(await page.locator('#day-summary .ds-value').first().innerText(),/未確定/);
     });
 
     await test('BE with a small negative PnL survives editing, backup and restore', async page => {
@@ -288,10 +292,10 @@ const fs = require('node:fs/promises');
       const original = await page.evaluate(() => load()[0]);
       assert.equal(original.cryptoJournal.result, 'BE');
       assert.equal(original.cryptoJournal.realizedPnl, -0.45);
-      assert.equal(await page.evaluate(() => computeStats(load()).losses), 1);
-      assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), -0.45);
+      assert.equal(await page.evaluate(() => computeStats(load()).losses), 0);
+      assert.equal(await page.evaluate(() => computeStats(load()).totalPnl), 0);
       await page.evaluate(() => { curMonth = new Date(2026, 9, 1); renderCalendar(); });
-      assert.equal(await page.locator('.day-cell[onclick="openDay(\'2026-10-22\')"] .day-pnl').evaluate(el => el.firstChild.textContent.trim()), '-$0.45');
+      assert.equal(await page.locator('.day-cell[onclick="openDay(\'2026-10-22\')"] .day-pnl').evaluate(el => el.firstChild.textContent.trim()), '未確定');
       const dl = page.waitForEvent('download'); await page.evaluate(() => backupData());
       const backup = await fs.readFile(await (await dl).path());
       await page.evaluate(id => deleteTrade(id), original.id);

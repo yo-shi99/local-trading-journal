@@ -16,3 +16,4 @@ jobs:
       - run: node tests/bulk-trade-import-unit.cjs
       - run: node tests/bulk-trade-update-unit.cjs
       - run: node tests/legacy-trade-history-unit.cjs
+      - run: node tests/pnl-accounting-unit.cjs

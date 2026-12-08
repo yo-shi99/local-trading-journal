@@ -42,7 +42,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 End Trade
@@ -67,7 +67,7 @@ Event: sl
 決済日時: 2026-12-03 09:30:02
 決済価格: 95
 決済数量: 1
-実現損益: -5
+Gross P&L: -5
 手数料: 0
 End Event
 Event: ad
@@ -82,7 +82,7 @@ Event: tp
 決済日時: 2026-12-03 10:00:03
 決済価格: 120
 決済数量: 0.5
-実現損益: 2.5
+Gross P&L: 2.5
 手数料: 0
 End Event
 Event: ex
@@ -90,7 +90,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 125
 決済数量: 1.5
-実現損益: 15
+Gross P&L: 15
 手数料: 0
 End Event
 End Trade
@@ -115,7 +115,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 End Trade
@@ -168,7 +168,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 End Trade
@@ -194,7 +194,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 End Trade
@@ -219,7 +219,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 画像ファイル名: ["1000005550.png"]
 End Event
@@ -279,7 +279,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 End Trade
@@ -304,7 +304,7 @@ Event: ex
 決済日時: 2026-12-03 12:00:05
 Exit価格: 105
 決済数量: 2
-実現損益: 10
+Gross P&L: 10
 手数料: 0
 End Event
 Event: review

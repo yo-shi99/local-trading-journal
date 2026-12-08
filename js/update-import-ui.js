@@ -151,7 +151,7 @@ function renderImportPreview(preview) {
   } else {
     const e = preview.summary ? { type: 'Final Summary', ...preview.summary } : preview.event;
     lines.push(`更新種別: ${fmt(e.type)}`, `日時: ${journalDateTime(e.datetime)}`, `価格: ${journalNumber(e.price,'price')} ${preview.units.price || ''}`,
-      `数量: ${preview.summary ? '履歴未記録・推測しません' : fmt(e.quantity)}`, `実現損益: ${journalNumber(e.realizedPnl,'pnl')}`, `結果: ${preview.after?.result || (preview.after?.status==='Invalid'?'Invalid':'未確定')}`);
+      `数量: ${preview.summary ? '履歴未記録・推測しません' : fmt(e.quantity)}`, `${preview.summary ? UNKNOWN_BASIS_PNL_LABEL : 'Gross P&L'}: ${journalNumber(e.realizedPnl,'pnl')}`, `${preview.summary ? '参考結果' : '結果'}: ${preview.summary || Number.isFinite(preview.after?.netRealizedPnl) ? preview.after?.result || '未確定' : (preview.after?.status==='Invalid'?'Invalid':'未確定')}`);
     if (!preview.summary) {
       const f = getEventFinancials(e);
       lines.push(`手数料: ${journalNumber(f.fee,'fee')}`);
@@ -164,7 +164,10 @@ function renderImportPreview(preview) {
       else lines.push(`${labels[key]}: ${value}`);
     }
     if (preview.after) lines.push('\n反映後:', `残数量 ${fmt(preview.before.remainingQuantity)} → ${fmt(preview.after.remainingQuantity)}`,
-      `累計実現損益 ${journalNumber(preview.before.realizedPnl,'pnl')} → ${tradePnlDisplay(preview.after, preview.after.realizedPnl,n=>journalNumber(n,'pnl'))}`,`Gross ${tradePnlDisplay(preview.after, preview.after.grossRealizedPnl,n=>journalNumber(n,'pnl'))} / Fees ${journalNumber(preview.after.totalFees,'fee')} / Net ${journalNumber(preview.after.netRealizedPnl,'pnl')}${preview.after.feeCoverage==='partial'?'（一部未登録・主成績はGross）':''}`, `平均建値 ${journalNumber(preview.before.averageEntryPrice,'price')} → ${journalNumber(preview.after.averageEntryPrice,'price')}`, `累積Gross ${journalNumber(preview.before.grossRealizedPnl,'pnl')} → ${journalNumber(preview.after.grossRealizedPnl,'pnl')}`, `累積Fees ${journalNumber(preview.before.totalFees,'fee')} → ${journalNumber(preview.after.totalFees,'fee')}`, `累積Net ${journalNumber(preview.before.netRealizedPnl,'pnl')} → ${journalNumber(preview.after.netRealizedPnl,'pnl')}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
+      `Gross P&L ${tradePnlDisplay(preview.before,preview.before.grossRealizedPnl,n=>journalNumber(n,'pnl'))} → ${tradePnlDisplay(preview.after,preview.after.grossRealizedPnl,n=>journalNumber(n,'pnl'))}`,
+      `Total Fees ${journalNumber(preview.before.totalFees,'fee')} → ${journalNumber(preview.after.totalFees,'fee')}`,
+      `Net P&L ${journalNumber(preview.before.netRealizedPnl,'pnl')} → ${journalNumber(preview.after.netRealizedPnl,'pnl')}`,
+      `平均建値 ${journalNumber(preview.before.averageEntryPrice,'price')} → ${journalNumber(preview.after.averageEntryPrice,'price')}`, `総Entry数量 ${fmt(preview.after.totalEntryQuantity)}`, `状態 ${preview.after.status}`);
     if (preview.unknown.length) lines.push('\n未認識項目（原文に保持）:', ...preview.unknown.map(item => `${item.label}: ${item.value}`));
     if (preview.warnings.length) lines.push('\n注意:', ...preview.warnings);
   }

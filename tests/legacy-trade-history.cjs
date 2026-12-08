@@ -38,7 +38,7 @@ const text=long+'\n'+short;
       await page.waitForFunction(()=>!document.getElementById('bulk-update-text').disabled);
     }
     const status=page.locator('#bulk-update-status'),save=page.locator('#bulk-update-save');
-    await preview(text.replace('Expected Legacy P&L: 5','Expected Legacy P&L: 6'));
+    await preview(text.replace('Expected 登録損益（Gross・Net不明）: 5','Expected 登録損益（Gross・Net不明）: 6'));
     assert.match(await status.innerText(),/旧登録損益/);
     assert.equal(await save.isDisabled(),true);
     await preview();
