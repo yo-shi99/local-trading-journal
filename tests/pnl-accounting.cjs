@@ -39,8 +39,47 @@ const fs=require('node:fs');
   assert.match(await p.locator('#day-summary').innerText(),/登録損益（Gross・Net不明）[\s\S]*\+\$45\.00/i);
   await p.evaluate(()=>{closeModal();switchView('reports');});
   assert.match(await p.locator('#reports-content').innerText(),/約定日集計[\s\S]*\+\$1\.90（部分集計）/);
+  await p.evaluate(()=>{
+    const {newBulkCryptoTrade: create}=window;
+    window.reviewStrategyRows=['known','pending','zero','no-risk'].map((id,index)=>{
+      const t=create({fields:{symbol:'BTCUSDT',direction:'Long',entryAt:'2026-12-01T09:00:00',entryPrice:100,positionSize:1,entryFee:0},rawText:''});
+      Object.assign(t,{id,date:'2026-12-01',events:[{id:id+'-exit',type:'Final Exit',datetime:'2026-12-01T10:00:00',
+        price:102,quantity:1,fee:index===1?null:0,realizedPnl:index===2?0:2,reason:'',memo:''}]});
+      if(index!==3) t.cryptoJournal.stopLossPrice=index===1?1:90;
+      return t;
+    });
+    const originalLoad=load;
+    load=()=>reviewStrategyRows;
+    try {
+      activeDate='2026-12-01';
+      openDailyCreateStrategyModal();
+      window.reviewCreatePnl=Array.from(document.querySelectorAll('.se-trade-pnl'),row=>row.textContent);
+      closeStrategyEditModal();
+      const originalStrategies=loadOptionStrategies;
+      loadOptionStrategies=()=>[{id:'test',strategyType:'Custom',tradeIds:['known','pending','zero','no-risk']}];
+      try {
+        openStrategyEditModal('test');
+        window.reviewEditPnl=Array.from(document.querySelectorAll('.se-trade-pnl'),row=>row.textContent);
+        closeStrategyEditModal();
+      } finally {loadOptionStrategies=originalStrategies;}
+    } finally {load=originalLoad;}
+  });
+  const strategyDisplays=await p.evaluate(()=>{
+    const [known,pending,zero,noRisk]=reviewStrategyRows;
+    const strategy={id:'test',strategyType:'Custom'};
+    const textFor=trades=>new DOMParser().parseFromString(strategyGroupHtml(strategy,trades),'text/html').querySelector('.strategy-pnl').textContent;
+    return {create:reviewCreatePnl,edit:reviewEditPnl,pending:textFor([pending]),
+      mixed:textFor([known,pending]),riskMissing:textFor([known,noRisk]),zero:textFor([zero])};
+  });
+  assert.deepEqual(strategyDisplays.create,['+$2.00','未確定','$0.00','+$2.00']);
+  assert.deepEqual(strategyDisplays.edit,strategyDisplays.create);
+  assert.match(strategyDisplays.pending,/未確定 · 確定 0 \/ 未確定 1件$/);
+  assert.match(strategyDisplays.mixed,/\+\$2\.00（部分集計） · 確定 1 \/ 未確定 1件 .*20(?:\.0+)?%/);
+  assert.match(strategyDisplays.zero,/\$0\.00 · 確定 1 \/ 未確定 0件/);
+  assert.doesNotMatch(strategyDisplays.riskMissing,/%/);
   assert.deepEqual(errors,[]);
   console.log('PASS mobile totals, reasons, trade cohorts, execution-date calendar, reports and CSV agree');
-  console.log('1 tests passed');
+  console.log('PASS strategy create, edit and group separate zero, missing and partial amounts; risk uses matching trades');
+  console.log('2 tests passed');
  }finally{await b.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

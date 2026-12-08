@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const ctx=vm.createContext({structuredClone});
-for(const name of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','update-import-parser','bulk-trade-update','legacy-trade-history']){
+const ctx=vm.createContext({structuredClone,document:{addEventListener(){}}});
+for(const name of ['crypto-journal','trade-events','trade-state','calc','trade-import-format','update-import-parser','bulk-trade-update','legacy-trade-history','reports']){
   vm.runInContext(fs.readFileSync('js/'+name+'.js','utf8'),ctx);
 }
 const day1='2026-11-30', day2='2026-12-01';
@@ -22,6 +22,7 @@ test('confirmed Closed and Open use booked signed fees exactly once; performance
   assert.ok(Math.abs(all.totalFees-.4)<1e-12);
   assert.ok(Math.abs(all.netRealizedPnl-1.6)<1e-12);
   const stats=run('computeStats(trades)',[complete,open]);
+  assert.equal(run('buildRptGroupStats(trades).avgPnl',[complete,open]),1.9);
   assert.equal(stats.classifiedCount,1);assert.equal(stats.wins,1);assert.equal(stats.avgWinValue,1.9);
   assert.deepEqual(run('getNetPnlByDate(trades[0])',[complete]),{[day1]:.1,[day2]:1.8});
 });
@@ -55,5 +56,37 @@ test('canonical Gross, old aliases and Final Summary classification are enforced
   assert.ok(run('parseUpdateImportText(trades[0]).errors',[summarize+'Gross P&L: 2']).length);
   assert.equal(run('parseBulkTradeUpdate(trades[0]).get("t").get("e").fields.get("Gross P&L").value',[
     'Bulk Trade Update: 1\nTrade ID: t\nEvent ID: e\nExpected Realized P&L: 1\n実現損益: 2\nEnd Event\nEnd Trade']),2);
+});
+test('execution buckets distinguish missing, partial and real zero without double-counting a Trade',()=>{
+  const zero={...complete,events:[event('Entry',day1,0,null),event('Final Exit',day2,0,0)]};
+  const bucket=trades=>run("getExecutionFinancials(trades, date => date.endsWith('-01'))",trades);
+  assert.equal(bucket([zero,missing]).netRealizedPnl,0);
+  assert.deepEqual(bucket([zero,missing]).coverage.net,{known:1,missing:1,partial:0});
+  assert.equal(bucket([missing]).netRealizedPnl,null);
+  assert.deepEqual(bucket([]).coverage.net,{known:0,missing:0,partial:0});
+  const html=run("renderExecutionNetBuckets(trades,['November','December'],date=>Number(date.slice(5,7))-11,'月別')",[zero,missing]);
+  assert.match(html,/December.*\$0\.00（部分集計） · 確定 1 \/ 未確定 1件/);
+  assert.match(run("renderExecutionNetBuckets(trades,['Tuesday'],date=>date===day2?0:-1,'曜日別')",[missing]),/Tuesday.*未確定 · 確定 0 \/ 未確定 1件/);
+});
+test('Reports and top-level statistics agree on PF for wins, losses, BE, and empty cohorts',()=>{
+  for(const [gross,pf,rate] of [[2,'∞',100],[-2,'0.00',0],[0,'—',0]]){
+    const trade={...complete,events:[event('Entry',day1,0,null),event('Final Exit',day2,0,gross)]};
+    const stats=run('rptBuildPerfStats(trades)',[trade]);
+    assert.equal(stats.profitFactor,pf);
+    assert.equal(stats.profitFactor,run('computeStats(trades).pf',[trade]));
+    assert.equal(stats.winRate,rate);
+    assert.equal(stats.totalPnl,gross);
+    assert.equal(stats.tradeExpectancy,gross);
+  }
+  for(const rows of [[],[missing,legacy,open]]){
+    const stats=run('rptBuildPerfStats(trades)',rows);
+    for(const key of ['totalPnl','winRate','tradeExpectancy','avgDailyPnl','dailyWinRate']) assert.equal(stats[key],null,key);
+    assert.equal(stats.profitFactor,'—');
+    const html=run("(() => {const el={};renderReportPerfSummary(trades,el);return el.innerHTML;})()",rows);
+    assert.match(html,/確定済みのClosed Trade 0件/);
+    assert.match(html,/Win %<\/div><div class="perf-stat-value">—/);
+    assert.doesNotMatch(html,/—%/);
+    assert.match(run('rptCrossCell(undefined)',rows),/—/);
+  }
 });
 console.log(count+' tests passed');

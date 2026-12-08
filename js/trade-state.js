@@ -346,7 +346,10 @@ function getNetPendingDates(trade, state = getResolvedTradeState(trade)) {
 }
 
 function getPeriodFinancials(trades, start, end) {
-  const inRange = date => Boolean(date && date >= start && date <= end);
+  return getExecutionFinancials(trades, date => Boolean(date && date >= start && date <= end));
+}
+
+function getExecutionFinancials(trades, inRange) {
   const sums = { gross: [], fees: [], net: [], registered: [] };
   const coverage = Object.fromEntries(['gross','fees','net'].map(key => [key,{ known:0, missing:0, partial:0 }]));
   const pending = [];

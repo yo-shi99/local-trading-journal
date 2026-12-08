@@ -141,7 +141,7 @@ function fmtRptPnl(value) {
 }
 
 function buildRptGroupStats(trades) {
-  const s = computeStats(trades);
+  const s = computeStats(trades.filter(confirmedClosedTrade));
   return { total: s.classifiedCount, wins: s.wins, losses: s.losses, pnl: s.classifiedCount ? s.totalPnl : null,
     winRate: s.winRate===null?null:Number(s.winRate), avgWin: s.avgWinValue, avgLoss: s.avgLossValue,
     avgPnl: s.classifiedCount ? s.totalPnl / s.classifiedCount : null, grossWin: s.grossWin, grossLoss: s.grossLoss,
@@ -193,7 +193,7 @@ function renderRptTable(firstHeader, labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">—</span>') + '</td>';
+    html += '<td>' + (s.total ? perfFmtPercent(s.winRate) : '<span class="neu">—</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.total ? fmtRptPnl(s.avgPnl) : '\u2014') + '</td>';
@@ -257,13 +257,11 @@ var RPT_DAY_FULL  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday'
 var RPT_DAY_ORDER = [1,2,3,4,5,0,6]; // Mon-Fri, then Sun, Sat
 
 function renderExecutionNetBuckets(trades, labels, identify, heading) {
-  const amounts = labels.map(()=>[]);
-  for (const trade of trades) for (const [day, value] of Object.entries(getNetPnlByDate(trade))) {
-    amounts[identify(day)]?.push(value);
-  }
   return `<details class="pnl-coverage"><summary>約定日基準のNet P&L（${heading}）</summary>
-    <dl class="trade-state-grid">${labels.map((label,index)=>`<div><dt>${label}</dt><dd>${amounts[index].length ?
-      journalNumber(eventStateSum(amounts[index]),'pnl') : '—'}</dd></div>`).join('')}</dl></details>
+    <dl class="trade-state-grid">${labels.map((label, index) => {
+      const { netRealizedPnl, coverage } = getExecutionFinancials(trades, date => identify(date) === index);
+      return `<div><dt>${label}</dt><dd>${periodPnlLabel(netRealizedPnl, coverage.net)}</dd></div>`;
+    }).join('')}</dl></details>
     <p>以下は最終決済日で分類したNet確定Closedの取引全体の比較です。</p>`;
 }
 
@@ -406,8 +404,8 @@ function rptGetRealizedR(t) {
     return s + ((parseFloat(sl.price) || 0) - avgEntry) * (parseFloat(sl.qty) || 0) * mult;
   }, 0);
   if (!tradeRisk) return null;
-  var realizedPnl = getPnl(t);
-  return realizedPnl / Math.abs(tradeRisk);
+  const net = confirmedNetPnl(t);
+  return net === null ? null : net / Math.abs(tradeRisk);
 }
 
 function renderRptRiskSummaryTable(labels, statsArr) {
@@ -421,7 +419,7 @@ function renderRptRiskSummaryTable(labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">—</span>') + '</td>';
+    html += '<td>' + (s.total ? perfFmtPercent(s.winRate) : '<span class="neu">—</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.avgWin  !== null ? '<span class="pos">+' + fmtRptAmt(s.avgWin)  + '</span>' : '\u2014') + '</td>';
@@ -651,7 +649,7 @@ function rptBuildColData(trades) {
 }
 
 function rptCrossCell(d) {
-  if (!d || d.count === 0) return '<span class="rpt-cross-zero">0</span>';
+  if (!d || d.count === 0) return '<span class="rpt-cross-zero">' + (activeRiskCrossView === 'trades' ? '0' : '—') + '</span>';
   if (activeRiskCrossView === 'trades')  return '<span class="rpt-cross-cnt">' + d.count + '</span>';
   if (activeRiskCrossView === 'winrate') {
     var wr = d.wins / d.count * 100;
@@ -783,7 +781,7 @@ function renderTickerSummaryTable(firstHeader, labels, statsArr) {
     var s = statsArr[i];
     html += '<tr>';
     html += '<td>' + labels[i] + '</td>';
-    html += '<td>' + (s.total ? journalNumber(s.winRate,'percent') + '%' : '<span class="neu">—</span>') + '</td>';
+    html += '<td>' + (s.total ? perfFmtPercent(s.winRate) : '<span class="neu">—</span>') + '</td>';
     html += '<td>' + fmtRptPnl(s.pnl) + '</td>';
     html += '<td>' + s.total + '</td>';
     html += '<td>' + (s.avgWin  !== null ? '<span class="pos">+' + fmtRptAmt(s.avgWin)  + '</span>' : '\u2014') + '</td>';
@@ -991,18 +989,18 @@ function renderDTESummaryTable(bucketLabels, groups) {
   for (var i = 0; i < bucketLabels.length; i++) {
     var g = groups[i];
     if (!g.length) continue;
-    var pnl = 0, wins = 0, grossWin = 0, grossLoss = 0, vol = 0;
+    var pnl = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0, vol = 0;
     for (var t = 0; t < g.length; t++) {
       var p = confirmedNetPnl(g[t]);
       if (p === null) continue;
       pnl += p;
       vol += rptGetTradeVolume(g[t]);
       if (p > 0) { wins++; grossWin  += p; }
-      if (p < 0) { grossLoss += Math.abs(p); }
+      if (p < 0) { losses++; grossLoss += Math.abs(p); }
     }
     var total   = g.length;
     var winRate = total ? (wins / total * 100).toFixed(1) : 0;
-    var lossPct = total ? ((total - wins) / total * 100).toFixed(1) : 0;
+    var lossPct = total ? losses / total * 100 : 0;
 
     var winBar = '<div class="dte-win-bar">'
       + '<div class="dte-win-seg dte-win-loss" style="width:' + lossPct + '%"></div>'
@@ -1046,11 +1044,6 @@ function renderReportOptionsDTE(trades, el) {
   }
 
   var labels   = RPT_DTE_BUCKETS.map(function(b) { return b.label; });
-  var counts   = byBucket.map(function(g) { return g.length; });
-  var pnls     = byBucket.map(function(g) {
-    return g.reduce(function(s, t) { return s + (confirmedNetPnl(t) ?? 0); }, 0);
-  });
-
   var statsArr  = byBucket.map(function(g) { return buildRptGroupStats(g); });
   var cards     = pickRptHighlights(statsArr, 'DTE', labels);
   var rowGroups = RPT_DTE_BUCKETS.map(function(b, i) { return { label: b.label, trades: byBucket[i] }; });
@@ -1141,7 +1134,7 @@ function rptFmtDurationMins(mins) {
 
 function rptBuildPerfStats(trades) {
   trades = trades.filter(confirmedClosedTrade);
-  var totalPnl = 0, wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
+  const { totalPnl, wins, losses, grossWin, grossLoss, winRate, pf } = computeStats(trades);
   var longWins = 0, longTotal = 0, shortWins = 0, shortTotal = 0;
   var totalDurMins = 0, durCount = 0;
   var totalVol = 0;
@@ -1151,9 +1144,6 @@ function rptBuildPerfStats(trades) {
   for (var i = 0; i < trades.length; i++) {
     var t = trades[i];
     const p = confirmedNetPnl(t);
-    totalPnl += p;
-    if (p > 0) { wins++; grossWin  += p; }
-    if (p < 0) { losses++; grossLoss += Math.abs(p); }
 
     var side = rptGetTradeSide(t);
     if (side === 'long')  { longTotal++;  if (p > 0) longWins++;  }
@@ -1209,34 +1199,34 @@ function rptBuildPerfStats(trades) {
 
   return {
     total:           total,
-    totalPnl:        totalPnl,
+    totalPnl:        total ? totalPnl : null,
     wins:            wins,
     losses:          losses,
     grossWin:        grossWin,
     grossLoss:       grossLoss,
-    winRate:         total ? parseFloat((wins / total * 100).toFixed(1)) : 0,
+    winRate:         winRate === null ? null : Number(winRate),
     loggedDays:      loggedDays,
     winDays:         winDays,
     lossDays:        lossDays,
     tieDays:         tieDays,
-    avgDailyPnl:     loggedDays ? Math.round(totalPnl / loggedDays * 100) / 100 : 0,
-    avgDailyVol:     loggedDays ? Math.round(totalVol / loggedDays * 10) / 10 : 0,
-    dailyWinRate:    loggedDays ? parseFloat((winDays / loggedDays * 100).toFixed(1)) : 0,
+    avgDailyPnl:     loggedDays ? eventStateSum(Object.values(dailyNet)) / loggedDays : null,
+    avgDailyVol:     loggedDays ? totalVol / loggedDays : null,
+    dailyWinRate:    loggedDays ? winDays / loggedDays * 100 : null,
     avgDailyWinLoss: (avgWinDay !== null && avgLossDay && avgLossDay > 0)
                        ? Math.round(avgWinDay / avgLossDay * 100) / 100 : null,
     avgTradeWinLoss: (avgWinTrade !== null && avgLossTrade && avgLossTrade > 0)
                        ? Math.round(avgWinTrade / avgLossTrade * 100) / 100 : null,
-    profitFactor:    grossLoss > 0 ? Math.round(grossWin / grossLoss * 100) / 100 : null,
+    profitFactor:    pf,
     avgHoldMins:     durCount ? totalDurMins / durCount : null,
     avgSessionMins:  sessionCount ? totalSessionMins / sessionCount : null,
     maxDailyDrawdown: lossDays ? -(Math.max.apply(null, dateKeys.map(function(k) {
-      var dp = dailyNet[k] ?? 0;
+      var dp = dailyNet[k];
       return dp < 0 ? Math.abs(dp) : 0;
     }))) : null,
     avgDailyDrawdown: lossDays ? -(sumLossDay / lossDays) : null,
     avgPlannedR:     allPlannedR.length  ? Math.round(allPlannedR.reduce(function(s,r){return s+r;},0) / allPlannedR.length * 100) / 100 : null,
     avgRealizedR:    allRealizedR.length ? Math.round(allRealizedR.reduce(function(s,r){return s+r;},0) / allRealizedR.length * 100) / 100 : null,
-    tradeExpectancy: total ? Math.round(totalPnl / total * 100) / 100 : 0,
+    tradeExpectancy: total ? totalPnl / total : null,
     longsWinRate:    longTotal  ? parseFloat((longWins  / longTotal  * 100).toFixed(1)) : null,
     shortsWinRate:   shortTotal ? parseFloat((shortWins / shortTotal * 100).toFixed(1)) : null,
     bestTrade:       bestTrade,
@@ -1267,27 +1257,34 @@ function perfFmtR(v) {
   return cls ? '<span class="' + cls + '">' + str + '</span>' : str;
 }
 
+function perfFmtPercent(value) {
+  return value === null ? '—' : journalNumber(value, 'percent') + '%';
+}
+
+function perfPopulationLabel(total) {
+  return `<p>対象はNet P&amp;L確定済みのClosed Trade ${total}件。日次指標もこの母集団の約定日に基づきます。</p>`;
+}
+
 function renderReportPerfSummary(trades, el) {
-  if (!trades.length) { el.innerHTML = '<div class="report-empty">No trades to display.</div>'; return; }
   var s = rptBuildPerfStats(trades);
-  var html = '<div class="perf-stats-grid">';
+  var html = perfPopulationLabel(s.total) + '<div class="perf-stats-grid">';
   // Row 1
   html += perfStatCell('Net P&amp;L',          perfFmtPnl(s.totalPnl));
   html += perfStatCell('Trade Expectancy',      perfFmtPnl(s.tradeExpectancy));
   html += perfStatCell('Avg Net Trade P&amp;L', perfFmtPnl(s.tradeExpectancy));
-  html += perfStatCell('Avg Daily Volume',      s.avgDailyVol.toLocaleString('en-US', {maximumFractionDigits:1}));
+  html += perfStatCell('Avg Daily Volume',      s.avgDailyVol?.toLocaleString('en-US', {maximumFractionDigits:1}) ?? '—');
   // Row 2
-  html += perfStatCell('Win %',                 journalNumber(s.winRate,'percent') + '%');
+  html += perfStatCell('Win %',                 perfFmtPercent(s.winRate));
   html += perfStatCell('Avg Daily Win/Loss',    s.avgDailyWinLoss !== null ? s.avgDailyWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Avg Daily Net P&amp;L', perfFmtPnl(s.avgDailyPnl));
   html += perfStatCell('Logged Days',           s.loggedDays.toString());
   // Row 3
-  html += perfStatCell('Avg Daily Win %',       journalNumber(s.dailyWinRate,'percent') + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
+  html += perfStatCell('Avg Daily Win %',       perfFmtPercent(s.dailyWinRate), '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
   html += perfStatCell('Avg Trade Win/Loss',    s.avgTradeWinLoss !== null ? s.avgTradeWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Avg. Planned R-Multiple', perfFmtR(s.avgPlannedR));
   html += perfStatCell('Max Daily Net Drawdown',  s.maxDailyDrawdown !== null ? perfFmtPnl(s.maxDailyDrawdown) : '\u2014');
   // Row 4
-  html += perfStatCell('Profit Factor',         s.profitFactor !== null ? s.profitFactor.toFixed(2) : '\u2014');
+  html += perfStatCell('Profit Factor',         s.profitFactor);
   html += perfStatCell('Avg Hold Time',         rptFmtDurationMins(s.avgHoldMins));
   html += perfStatCell('Avg. Realized R-Multiple', perfFmtR(s.avgRealizedR));
   html += perfStatCell('Avg Daily Net Drawdown',   s.avgDailyDrawdown !== null ? perfFmtPnl(s.avgDailyDrawdown) : '\u2014');
@@ -1296,10 +1293,9 @@ function renderReportPerfSummary(trades, el) {
 }
 
 function renderReportPerfDays(trades, el) {
-  if (!trades.length) { el.innerHTML = '<div class="report-empty">No trades to display.</div>'; return; }
   var s = rptBuildPerfStats(trades);
-  var html = '<div class="perf-stats-grid">';
-  html += perfStatCell('Avg Daily Win %',          journalNumber(s.dailyWinRate,'percent') + '%', '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
+  var html = perfPopulationLabel(s.total) + '<div class="perf-stats-grid">';
+  html += perfStatCell('Avg Daily Win %',          perfFmtPercent(s.dailyWinRate), '(' + s.winDays + '/' + s.tieDays + '/' + s.lossDays + ')');
   html += perfStatCell('Avg Daily Win/Loss',        s.avgDailyWinLoss !== null ? s.avgDailyWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Largest Profitable Day',    s.bestDay && s.bestDay.pnl > 0 ? perfFmtPnl(s.bestDay.pnl) : '\u2014');
   html += perfStatCell('Avg Daily Net P&amp;L',     perfFmtPnl(s.avgDailyPnl));
@@ -1310,10 +1306,9 @@ function renderReportPerfDays(trades, el) {
 }
 
 function renderReportPerfTrades(trades, el) {
-  if (!trades.length) { el.innerHTML = '<div class="report-empty">No trades to display.</div>'; return; }
   var s = rptBuildPerfStats(trades);
-  var html = '<div class="perf-stats-grid">';
-  html += perfStatCell('Win %',                    journalNumber(s.winRate,'percent') + '%');
+  var html = perfPopulationLabel(s.total) + '<div class="perf-stats-grid">';
+  html += perfStatCell('Win %',                    perfFmtPercent(s.winRate));
   html += perfStatCell('Avg Trade Win/Loss',        s.avgTradeWinLoss !== null ? s.avgTradeWinLoss.toFixed(2) : '\u2014');
   html += perfStatCell('Largest Profitable Trade',  s.bestTrade && s.bestTrade.pnl > 0 ? perfFmtPnl(s.bestTrade.pnl) : '\u2014');
   html += perfStatCell('Longest Trade Duration',    rptFmtDurationMins(s.longestDurMins));

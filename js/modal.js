@@ -262,10 +262,13 @@ function refreshDayModal() { refreshPeriodModal(activeDate, activeDate); }
 
 // Render a strategy wrapper around its sibling trades for the daily dialog.
 function strategyGroupHtml(strategy, trades) {
-  const pnl = eventStateSum(trades.map(confirmedNetPnl).filter(Number.isFinite));
-  const pCls = pnl >= 0 ? 'pos' : 'neg';
-  const pStr = (pnl < 0 ? '-$' : '$') + Math.abs(pnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const risk = trades.reduce((s, t) => s + Object.values(getRiskByDate(t)).reduce((r, v) => r + v, 0), 0);
+  const confirmed = trades.map(trade => ({ trade, net: confirmedNetPnl(trade) }))
+    .filter(({ net }) => Number.isFinite(net));
+  const pnl = confirmed.length ? eventStateSum(confirmed.map(({ net }) => net)) : null;
+  const pCls = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : 'neu';
+  const pStr = periodPnlLabel(pnl, { known: confirmed.length, missing: trades.length - confirmed.length, partial: 0 });
+  const risks = confirmed.map(({ trade }) => eventStateSum(Object.values(getRiskByDate(trade))));
+  const risk = risks.every(value => Number.isFinite(value) && value > 0) ? eventStateSum(risks) : null;
   const pctStr = risk > 0 ? ` (${fmtPnlPct((pnl / risk) * 100)})` : '';
   const sym  = trades[0]?.symbol || '';
   const labelHtml = strategy.label ? `<span class="strategy-label">${escHtml(strategy.label)}</span>` : '';
@@ -355,8 +358,8 @@ function openDailyCreateStrategyModal() {
   const list = document.getElementById('se-trades-list');
   list.innerHTML = todayTrades.map(t => {
     const p     = confirmedNetPnl(t);
-    const pCls  = p >= 0 ? 'pos' : 'neg';
-    const pStr  = (p < 0 ? '-$' : '$') + Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pCls  = p > 0 ? 'pos' : p < 0 ? 'neg' : 'neu';
+    const pStr  = Number.isFinite(p) ? journalNumber(p, 'pnl') : '未確定';
     const otherStrat = (typeof getStrategyForTrade === 'function') ? getStrategyForTrade(t.id) : null;
     const otherNote  = otherStrat
       ? `<div class="se-trade-note">Already in: ${escHtml(otherStrat.strategyType)}${otherStrat.label ? ' — ' + escHtml(otherStrat.label) : ''}</div>` : '';
@@ -428,8 +431,8 @@ function openStrategyEditModal(strategyId) {
   const list = document.getElementById('se-trades-list');
   list.innerHTML = candidates.map(t => {
     const p     = confirmedNetPnl(t);
-    const pCls  = p >= 0 ? 'pos' : 'neg';
-    const pStr  = (p < 0 ? '-$' : '$') + Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const pCls  = p > 0 ? 'pos' : p < 0 ? 'neg' : 'neu';
+    const pStr  = Number.isFinite(p) ? journalNumber(p, 'pnl') : '未確定';
     const checked = memberIds.has(t.id) ? 'checked' : '';
     const otherStrat = (typeof getStrategyForTrade === 'function') ? getStrategyForTrade(t.id) : null;
     const otherNote = (otherStrat && otherStrat.id !== strategyId)
@@ -982,7 +985,7 @@ function tradeItemSummaryHtml(t) {
     s.initialTarget != null ? row('Initial Target', `<span${clr(s.initialTarget)}>${fmtMoney(s.initialTarget)}</span>`) : '',
     s.tradeRisk     != null ? row('Trade Risk',     `<span${clr(s.tradeRisk)}>${fmtMoney(s.tradeRisk)}</span>`)         : '',
     s.plannedR      != null ? row('Planned R',      `<span style="color:var(--accent)">${s.plannedR.toFixed(2)}R</span>`) : '',
-    s.realizedR     != null ? row('Realized R',     `<span${clr(s.realizedR)}>${s.realizedR.toFixed(2)}R</span>`)       : '',
+    confirmedNetPnl(t) !== null && s.realizedR != null ? row('Realized R',     `<span${clr(s.realizedR)}>${s.realizedR.toFixed(2)}R</span>`)       : '',
   ].join('');
 
   return `<div class="ti-sum-timing">${timingHtml}</div>` +
