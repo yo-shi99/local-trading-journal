@@ -45,7 +45,7 @@ function tradeStateAndEventsHtml(trade, compact = false) {
   const history = Array.isArray(trade.events) ? trade.events.filter(event=>event && typeof event==='object').map(event=>({event,baseline:false})) : [];
   if (!history.some(({event})=>event.type==='Entry')) {
     const baseline = s.baseline ?? getLegacyEntryBaseline(trade);
-    if (baseline) history.unshift({baseline:true,event:{...baseline,type:'Entry',fee:trade.cryptoJournal?.entryFee,
+    if (baseline) history.unshift({baseline:true,event:{...baseline,type:'Entry',fee:isCryptoTrade(trade) ? trade.cryptoJournal.entryFee : trade.legacyEntryFee,
       reason:trade.cryptoJournal?.entryReason,memo:trade.cryptoJournal?.review,rawText:trade.cryptoJournal?.analysisText}});
   }
   const alignedTimeline = s.baselineUsed || !history.some(row=>row.baseline) ? s.positionTimeline : undefined;

@@ -1,6 +1,6 @@
 const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.21.1';
+const APP_VERSION = '1.22.0';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -362,6 +362,7 @@ function parseJournalBackup(raw) {
       }
       if (name === 'trades') validateScreenshots(record.screenshots);
       if (name === 'trades') validateTradeEvents(record.events);
+      if (name === 'trades' && !validOptionalTradeFee(record.legacyEntryFee)) throw new Error('旧Entryの手数料が不正です。');
       if (name === 'trades') validateTradeSummary(record);
       if (name === 'trades') validateExitUpdate(record.exitUpdate);
       if (name === 'trades' && record.cryptoJournal !== undefined) validateCryptoJournal(record.cryptoJournal);
