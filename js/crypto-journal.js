@@ -151,10 +151,10 @@ function initCryptoFields() {
     ${cryptoInput('crypto-tp', '利確価格（TP・任意）', 'number', 'min="0"')}
     </details>
     <p class="crypto-hint">価格と損益は同じ決済通貨で入力してください（例：USDT）。レバレッジ・契約枚数の換算は行いません。</p>
-    ${cryptoInput('crypto-pnl', '実現損益（手数料等を含む確定額・未決済は空欄）', 'text', 'inputmode="decimal"')}
+    ${cryptoInput('crypto-pnl', '登録損益（Gross・Net不明）', 'text', 'inputmode="decimal"')}
     ${cryptoChoices('crypto-result', ['Win', 'Loss', 'BE'], '保存ラベル（参考・Closedの結果は損益から自動判定）')}
     <button type="button" id="crypto-result-auto">損益から結果を再判定</button>
-    <p class="crypto-hint">保存ラベルは参考値です。Closedの表示・集計は最終実現損益からWin / Loss / BEを自動判定します。Openでは結果を確定しません。</p>
+    <p class="crypto-hint">保存ラベルは参考値です。成績はNet P&L確定済みのClosed Tradeを対象とします。</p>
     <details class="crypto-details"><summary>エントリー根拠・Price Structure</summary>
       ${cryptoText('crypto-reason', 'エントリー根拠')}
       ${ENTRY_ANALYSIS_FIELDS.filter(([key])=>['invalidation','priceStructure','keyLevelZone'].includes(key)).map(([key,label])=>cryptoText('crypto-analysis-'+key,label)).join('')}
@@ -269,7 +269,7 @@ function showManualCryptoErrors(message) {
     ['方向','input[name=crypto-direction]'], ['エントリー日時','#crypto-entry-at'],
     ['エントリー価格','#crypto-entry-price'], ['ポジションサイズ','#crypto-size'],
     ['手数料','#crypto-entry-fee'], ['SL','#crypto-sl'], ['TP','#crypto-tp'],
-    ['実現損益','#crypto-pnl'], ['その他の戦略','#crypto-strategy-other'],
+    ['登録損益（Gross・Net不明）','#crypto-pnl'], ['その他の戦略','#crypto-strategy-other'],
   ];
   const status = document.getElementById('journal-manual-status');
   status.textContent = message;
@@ -358,7 +358,7 @@ function cryptoTradeDetails(t) {
   const text = (label, value) => value ? `<div class="journal-analysis-copy"><strong>${label}</strong><p>${escHtml(String(value))}</p></div>` : '';
   const entryInfo = hasResolvedTradeState(t) ? `<div class="crypto-summary"><strong>初期Entry · ${escHtml(c.direction)}</strong><span>Entry ${escHtml(journalDateTime(entry?.datetime || c.entryAt))} / ${journalNumber(entry?.price ?? c.entryPrice,'price')}</span><span>初期SL ${journalNumber(c.stopLossPrice,'price')} / 初期TP ${journalNumber(c.takeProfitPrice,'price')} / 初期数量 ${journalNumber(entry?.quantity ?? c.positionSize)}</span><span>戦略 ${escHtml(c.strategy === 'その他' ? c.strategyOther : c.strategy)}</span></div>` : cryptoTradeSummary(t);
   return `<section class="crypto-trade-details"><h3>Entry情報・Entry時分析</h3>${entryInfo}
-    ${hasResolvedTradeState(t) ? '' : `<p>実現損益: ${c.realizedPnl == null ? '未入力' : journalNumber(c.realizedPnl,'pnl')}（手入力・${cryptoRealizationDate(t) ? '決済日集計' : '決済日時または金額未登録のため集計対象外'}）</p>`}
+    ${hasResolvedTradeState(t) ? '' : `<p>登録損益（Gross・Net不明）: ${c.realizedPnl == null ? '未入力' : journalNumber(c.realizedPnl,'pnl')}（手入力・通常の損益集計から分離）</p>`}
     ${c.analysisText ? `<details class="crypto-details"><summary>ChatGPT解析テキスト（原文）</summary><pre class="analysis-original">${escHtml(c.analysisText)}</pre></details>` : ''}
     ${text('エントリー根拠', c.entryReason)}${text('振り返り（従来欄・Entry時メモ）', c.review)}
     <details class="crypto-details"><summary>Entry分析 / オーダーフロー・デリバティブ情報</summary>
@@ -394,7 +394,7 @@ function readCryptoJournalDraft(old, symbol) {
     entryAt: entryDatetimeDraft(old), exitAt: document.getElementById('crypto-exit-at').value,
     resultMode: cryptoResultManual ? 'manual' : 'auto', entryPrice: numeric('crypto-entry-price', 'エントリー価格'),
     stopLossPrice: numeric('crypto-sl', 'SL'), takeProfitPrice: numeric('crypto-tp', 'TP'), positionSize: numeric('crypto-size', 'ポジションサイズ'),
-    realizedPnl: money('crypto-pnl', '実現損益'), result: selectedCryptoChoice('crypto-result'), strategy: selectedCryptoChoice('crypto-strategy'),
+    realizedPnl: money('crypto-pnl', '登録損益（Gross・Net不明）'), result: selectedCryptoChoice('crypto-result'), strategy: selectedCryptoChoice('crypto-strategy'),
     strategyOther: document.getElementById('crypto-strategy-other').value.trim(),
     analysisText: document.getElementById('crypto-analysis-text').value,
     entryReason: document.getElementById('crypto-reason').value, review: document.getElementById('crypto-review').value,

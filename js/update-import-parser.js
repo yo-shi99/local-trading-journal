@@ -7,7 +7,7 @@ for (const [key, names] of Object.entries({
   datetime: ['約定日時', 'Entry日時', 'Exit日時'],
   price: ['約定価格', 'エントリー価格', 'Entry価格', 'TP価格', 'SL価格'],
   quantity: ['Entry数量', 'ポジションサイズ', 'Qty', 'Size'],
-  realizedPnl: ['Realized P&L', 'Realized PnL', 'P&L', 'PnL'],
+  realizedPnl: FORMER_GROSS_PNL_LABELS,
   fee: ['Fee', 'Fees', 'Commission'],
   reason: ['Entry理由', '利確理由', '損切り理由'],
   memo: ['コメント'],
@@ -61,6 +61,18 @@ function parseUpdateImportText(rawText, { editing = false, indentedContinuation 
   for (const block of blocks) {
     const { key, label } = block, value = block.value.trim();
     if (!key || (key==='fee'&&!feeAllowed)) { unknown.push({ label, value }); continue; }
+    if (key === 'realizedPnl') {
+      const name = updateImportKey(label);
+      if (type === 'Add Entry' && name === updateImportKey('Gross P&L')) {
+        errors.push('Gross P&Lは決済Eventで指定してください。');
+        continue;
+      }
+      if (summaryInput && name === updateImportKey('Gross P&L') ||
+          !summaryInput && name === updateImportKey('登録損益（Gross・Net不明）')) {
+        errors.push(summaryInput ? 'Final Summaryには登録損益（Gross・Net不明）を指定してください。' : '決済EventにはGross P&Lを指定してください。');
+        continue;
+      }
+    }
     if (seen.has(key)) { errors.push(`${label}: 同じ項目が複数あります。1つにしてください。`); continue; }
     seen.add(key);
     let parsed = value;
@@ -88,7 +100,7 @@ function parseUpdateImportText(rawText, { editing = false, indentedContinuation 
       errors.push(`${executionKeys.includes(key) ? key + '（' + label + '）' : label}が不足、または無効です。`);
     }
   }
-  if (summaryInput && !Number.isFinite(fields.realizedPnl)) errors.push('Final Summaryでは実現損益の確定値が必須です（0は有効）。');
+  if (summaryInput && !Number.isFinite(fields.realizedPnl)) errors.push('Final Summaryでは登録損益の値が必須です（0は有効）。');
   if (summaryInput && fields.quantity !== undefined) warnings.push('Final Summaryの数量は原文にだけ保持し、残数量や決済数量の履歴を推測しません。');
   const event = { type: fields.type, datetime: fields.datetime, price: fields.price, quantity: fields.quantity,
     realizedPnl: type === 'Add Entry' ? null : fields.realizedPnl ?? null, reason: fields.reason || '',
@@ -103,7 +115,7 @@ function parseUpdateImportText(rawText, { editing = false, indentedContinuation 
     if (['Final Exit', 'Final Summary'].includes(fields.type)) exitUpdate.analysis = analysis;
     else warnings.push('Exit分析は原文に保持します。分析の反映はFinal Exitのみです。');
   }
-  if (type !== 'Add Entry' && event.realizedPnl === null) warnings.push('実現損益は未記録（null）で保存します。');
+  if (type !== 'Add Entry' && event.realizedPnl === null) warnings.push('Gross P&Lは未記録（null）で保存します。');
   if (fields.result && !summaryInput) warnings.push('旧形式の結果は原文に保持します。');
   const summary = summaryInput ? { datetime: fields.datetime, price: fields.price ?? null, realizedPnl: fields.realizedPnl, result: fields.result, rawText } : null;
   return { event, summary, exitUpdate, fields, units, errors, warnings, unknown };

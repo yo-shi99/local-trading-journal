@@ -55,7 +55,7 @@ function tradeMutationCandidate(trade, targetId, patch, remove = false) {
       if (patch.event?.type !== current.type) throw new Error('編集中eventと更新種別が一致しません。');
       protectRegisteredTradeAmount(current, patch.event, 'fee', '手数料');
       if (['Partial TP', 'Partial SL', 'Final Exit'].includes(current.type)) {
-        protectRegisteredTradeAmount(current, patch.event, 'realizedPnl', '実現損益');
+        protectRegisteredTradeAmount(current, patch.event, 'realizedPnl', 'Gross P&L');
       }
       next.events[index] = { ...current, ...patch.event, id: current.id };
     }
@@ -130,8 +130,8 @@ function getPeriodTradeStats(trades, start, end) {
   const entries = trades.filter(t=>within(getTradeEntryDatetime(t).split('T')[0]));
   const closed = trades.filter(t=>{ const s=getResolvedTradeState(t); return s.isValid && s.status==='Closed' && within(s.lastExitDatetime?.split('T')[0]); });
   const stats = computeStats(closed);
-  const pnl = eventStateSum(trades.flatMap(t=>Object.entries(getRealizationsByDate(t)).filter(([d])=>within(d)).map(([,p])=>p)));
-  return { ...stats, ...getPeriodFinancials(trades,start,end), realizedPnl:pnl, closedTrades:closed.length, be:closed.filter(t=>tradeOutcome(t)==='BE').length, entries, closed };
+  const financials = getPeriodFinancials(trades,start,end);
+  return { ...stats, ...financials, realizedPnl:financials.netRealizedPnl, closedTrades:closed.length, be:stats.classifiedCount-stats.wins-stats.losses, entries, closed };
 }
 
 // Manual Entry/legacy form saves use the same optimistic safety as history edits.

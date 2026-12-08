@@ -41,7 +41,7 @@ test('fee overflow is Invalid, not Infinity',()=>{const t={...base,events:[close
 test('correct Entry seconds precede Exit seconds; genuinely earlier Exit remains Invalid',()=>{for(const time of ['2026-11-09T21:05:18','2026-11-09T21:40']){const t={...base,cryptoJournal:{...base.cryptoJournal,entryAt:time},events:[close('Final Exit',.045,1,0,'2026-11-09T21:38:52','e')]};assert.equal(run('getResolvedTradeState(t).status',{t}),time.endsWith('18')?'Closed':'Invalid');}});
 test('different explicit fee currency is rejected instead of guessing conversion',()=>{assert.ok(run('parseUpdateImportText(raw).errors',{raw:text('Final Exit','0.01 BTC')}).some(x=>x.includes('手数料')));assert.deepEqual(run('parseUpdateImportText(raw).errors',{raw:text('Final Exit','0.1 usdt')}),[]);});
 test('fee rate overflow for tiny gross remains null, never Infinity',()=>assert.equal(run('getEventFinancials(e).feeRate',{e:close('Final Exit',1,1e-320,1,'2026-11-11T01:00','e')}),null));
-test('Summary/Legacy and mixed periods never relabel unknown old PnL as Gross or Net',()=>{const t={...base,cryptoJournal:{...base.cryptoJournal,exitAt:'2026-11-11T02:00',realizedPnl:2}};assert.equal(run('getResolvedTradeState(t).grossRealizedPnl',{t}),null);const s=run('getPeriodFinancials([t,u],\"2026-11-11\",\"2026-11-11\")',{t,u:sample});assert.equal(s.grossRealizedPnl,null);assert.equal(s.netRealizedPnl,null);near(s.totalFees,1.481739);});
+test('Summary/Legacy and mixed periods never relabel unknown old PnL as Gross or Net',()=>{const t={...base,cryptoJournal:{...base.cryptoJournal,exitAt:'2026-11-11T02:00',realizedPnl:2}};assert.equal(run('getResolvedTradeState(t).grossRealizedPnl',{t}),null);const s=run('getPeriodFinancials([t,u],\"2026-11-11\",\"2026-11-11\")',{t,u:sample});near(s.grossRealizedPnl,10.2441);near(s.netRealizedPnl,8.762361);assert.equal(s.registeredPnl,2);assert.equal(s.coverage.net.missing,1);near(s.totalFees,1.481739);});
 test('New Entry fee parsing rejects invalid input and preserves zero or blank',()=>{
   const prefix='更新種別: New Entry\n手数料: ';
   for(const [value,expected] of [['0',0],['1.25 USDT',1.25],['-1 USDC',-1],['',null]]){
@@ -123,7 +123,7 @@ test('mixed positive, zero and rebate fees cancel without losing complete covera
   const s=run('getResolvedTradeState(t)',{t});
   assert.deepEqual([s.totalFees,s.feeCoverage,s.grossRealizedPnl,s.netRealizedPnl,s.accountingBasis],[0,'complete',.125,.125,'net']);
 });
-test('periods attribute cross-boundary costs and exits and leave mixed coverage Net unconfirmed',()=>{
+test('periods attribute cross-boundary costs and exits and keep mixed coverage Net separate',()=>{
   const t={...base,cryptoJournal:{...base.cryptoJournal,entryFee:2},events:[
     close('Add Entry',.005,null,1,'2026-11-12T01:00','add'),
     close('Final Exit',.05,10,3,'2026-11-15T01:00','exit'),
@@ -139,10 +139,10 @@ test('periods attribute cross-boundary costs and exits and leave mixed coverage 
   }
   const mixedEntry=run('getPeriodTradeStats([t,u],"2026-11-11","2026-11-12")',{t,u});
   assert.equal(mixedEntry.totalFees,3);assert.equal(mixedEntry.grossRealizedPnl,0);
-  assert.equal(mixedEntry.netRealizedPnl,null);assert.equal(mixedEntry.realizedPnl,-3);
+  assert.equal(mixedEntry.netRealizedPnl,-3);assert.equal(mixedEntry.realizedPnl,-3);
   const mixedExit=run('getPeriodTradeStats([t,u],"2026-11-15","2026-11-15")',{t,u});
   assert.equal(mixedExit.totalFees,3);assert.equal(mixedExit.grossRealizedPnl,15);
-  assert.equal(mixedExit.netRealizedPnl,null);assert.equal(mixedExit.realizedPnl,12);
+  assert.equal(mixedExit.netRealizedPnl,7);assert.equal(mixedExit.realizedPnl,7);
 });
 test('all required import amounts reject missing, blank and null together',()=>{
   for(const type of ['New Entry','Add Entry','Partial TP','Partial SL','Final Exit']){
@@ -150,9 +150,9 @@ test('all required import amounts reject missing, blank and null together',()=>{
     const raw=run('tradeImportTemplate(type)',{type});
     const labels=type==='New Entry'?['銘柄','方向','エントリー日時','エントリー価格','ポジションサイズ','手数料']
       : type==='Add Entry'?['日時','価格','数量','手数料']
-      : ['決済日時',type==='Final Exit'?'Exit価格':'決済価格','決済数量','手数料','実現損益'];
+      : ['決済日時',type==='Final Exit'?'Exit価格':'決済価格','決済数量','手数料','Gross P&L'];
     for(const mode of ['blank','missing','null']){
-      const candidate=mode==='blank'?raw:mode==='missing'?raw.split('\n')[0]:raw.replace(/^手数料:$/m,'手数料: null').replace(/^実現損益:$/m,'実現損益: null');
+      const candidate=mode==='blank'?raw:mode==='missing'?raw.split('\n')[0]:raw.replace(/^手数料:$/m,'手数料: null').replace(/^Gross P&L:$/m,'Gross P&L: null');
       const p=run(parser,{raw:candidate});
       for(const label of labels)assert.ok(p.errors.some(error=>error.includes(label)),type+' '+mode+' '+label);
     }
@@ -195,7 +195,7 @@ test('editing older events preserves absent amounts and rejects deletion of regi
   assert.equal(edited.events[1].reason,'corrected');
   assert.equal(Object.hasOwn(edited.events[1],'realizedPnl'),false);
   assert.equal(Object.hasOwn(edited.events[1],'fee'),false);
-  assert.throws(()=>run('tradeMutationCandidate(t,"exit",{event:{type:"Final Exit",realizedPnl:null}})',{t:sample}),/登録済みの実現損益/);
+  assert.throws(()=>run('tradeMutationCandidate(t,"exit",{event:{type:"Final Exit",realizedPnl:null}})',{t:sample}),/登録済みのGross P&L/);
   assert.throws(()=>run('tradeMutationCandidate(t,"exit",{event:{type:"Final Exit",fee:null}})',{t:sample}),/登録済みの手数料/);
 });
 console.log(count+' tests passed');

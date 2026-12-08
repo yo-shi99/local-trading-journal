@@ -54,7 +54,7 @@ test('Expected conflicts, replay, invalid quantities, wrong history and missing 
   const original=fixture();
   const {next}=build(original);
   assert.throws(()=>build(next),/復元済み/);
-  assert.throws(()=>build(original,source.replace('Expected Legacy P&L: 5','Expected Legacy P&L: 0')),/旧登録損益/);
+  assert.throws(()=>build(original,source.replace('Expected 登録損益（Gross・Net不明）: 5','Expected 登録損益（Gross・Net不明）: 0')),/旧登録損益/);
   assert.throws(()=>build(original,source.replace('Expected Exit Datetime: 2026-12-05T11:00:00','Expected Exit Datetime: 2026-12-05T11:00:01')),/旧決済日時/);
   assert.throws(()=>build(original,source.replace('Expected Entry Fee: null','Expected Entry Fee: 0')),/Entry Fee/);
   assert.throws(()=>build(original,source.replace('Quantity: 1\nFee: 0.15','Quantity: 0.5\nFee: 0.15')),/決済数量/);

@@ -52,7 +52,7 @@ test('invalid values, currency, missing fee and realized P&L do not pass', () =>
   for (const text of [
     samples[0].replace('手数料: 0', '手数料:'),
     samples[0].replace('手数料: 0', '手数料: -1 BTC'),
-    samples[0].replace('実現損益: 10', '実現損益: null'),
+    samples[0].replace('Gross P&L: 10', 'Gross P&L: null'),
     samples[0].replace('エントリー価格: 100', 'エントリー価格: Infinity'),
   ]) assert.ok(previewBulkTradeImport(text).errors.length);
 });
@@ -104,7 +104,7 @@ test('exact filename, missing photos and multi-trade/category sharing', () => {
 });
 test('same trade same-category references share one attachment', () => {
   const text = samples[1].replace('手数料: -0.02 USDT', '手数料: -0.02 USDT\\n画像ファイル名: ["share.png","share.png"]')
-    .replace('実現損益: -5\\n手数料: 0', '実現損益: -5\\n手数料: 0\\n画像ファイル名: ["share.png"]');
+    .replace('Gross P&L: -5\\n手数料: 0', 'Gross P&L: -5\\n手数料: 0\\n画像ファイル名: ["share.png"]');
   const { drafts } = previewBulkTradeImport(text);
   const plan = getBulkTradeImagePlan(drafts, [{ name: 'share.png', image: { name: 'share.png' } }]);
   const [trade] = bulkTradeImageRecords(plan, drafts);

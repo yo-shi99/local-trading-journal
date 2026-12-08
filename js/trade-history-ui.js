@@ -16,12 +16,12 @@ function journalExecutionCard(event, position, trade, baseline = false) {
     <div class="journal-fill-heading"><strong>${entry ? 'New Entry' : escHtml(event.type)}</strong><time>${escHtml(journalDateTime(event.datetime))}</time></div>
     <p class="journal-fill-price"><b>${journalNumber(event.price,'price')}</b> × ${journalNumber(event.quantity)}</p>
     ${isExit ? `<p class="journal-fill-gross">Gross P&L <strong>${journalNumber(financials.grossRealizedPnl,'pnl')}</strong></p>` : ''}
-    <dl class="journal-fill-facts">${field('Fees / 手数料',journalNumber(event.fee,'fee'))}${field('約定後残数量',journalNumber(position?.remainingQuantity))}</dl>
+    <dl class="journal-fill-facts">${field('手数料',journalNumber(event.fee,'fee'))}${field('約定後残数量',journalNumber(position?.remainingQuantity))}</dl>
     <div class="journal-fill-footer">
       ${count && editing ? `<button type="button" data-event-images="${escHtml(key)}">画像 ${count}枚</button>` : `<span>画像 ${count}枚</span>`}
       <details><summary>補足詳細</summary>
         <dl>${field('約定後平均建値',journalNumber(position?.averageEntryPrice,'price'))}
-          ${isExit ? field('Event Net P&L',journalNumber(financials.netRealizedPnl,'pnl')) + field('手数料率',financials.feeRate==null ? '—' : journalNumber(financials.feeRate,'ratio')+'%') : ''}
+          ${isExit ? field('Net P&L',journalNumber(financials.netRealizedPnl,'pnl')) + field('手数料率',financials.feeRate==null ? '—' : journalNumber(financials.feeRate,'ratio')+'%') : ''}
           ${field('理由',event.reason)}${field('メモ',event.memo)}</dl>
         ${event.rawText !== undefined ? `<pre class="analysis-original">${escHtml(event.rawText)}</pre>` : ''}
         <details class="journal-fill-exact"><summary>保存精度</summary><dl>${exact.filter(([,value])=>Number.isFinite(value)).map(([label,value])=>field(label,String(value))).join('')}</dl></details>
@@ -33,12 +33,12 @@ function journalExecutionCard(event, position, trade, baseline = false) {
 function tradeStateAndEventsHtml(trade, compact = false) {
   const s = getResolvedTradeState(trade,true);
   const money = value => journalNumber(value,'pnl');
-  const metrics = [['結果',s.result || (s.status==='Closed' && hasIncompleteTradePnl(s) ? '判定保留' : '')],
+  const metrics = [['結果',s.status==='Closed' && s.netRealizedPnl===null ? '判定保留' : s.result],
     ['平均建値',journalNumber(s.averageEntryPrice,'price')],['総Entry数量',journalNumber(s.totalEntryQuantity)],
     ['決済済み数量',journalNumber(s.closedQuantity)],['残数量',journalNumber(s.remainingQuantity)],
-    ['累計実現損益',tradePnlDisplay(s,s.realizedPnl,money)],['Gross P&L',tradePnlDisplay(s,s.grossRealizedPnl,money)],
-    ['Total Fees',journalNumber(s.totalFees,'fee')],['Net P&L',hasIncompleteTradePnl(s)?'未確定':money(s.netRealizedPnl)],
-    ['手数料登録',s.feeCoverage==='partial'?'一部未登録・Net未確定':s.feeCoverage==='complete'?'全約定登録済':'未登録／対象外'],
+    ['Gross P&L',tradePnlDisplay(s,s.grossRealizedPnl,money)],
+    ['Total Fees',journalTradeFinancialValue(s,'totalFees')],['Net P&L',hasIncompleteTradePnl(s)?'未確定':money(s.netRealizedPnl)],
+    [UNKNOWN_BASIS_PNL_LABEL,money(registeredUnknownPnl(s))],['手数料登録',s.feeCoverage==='partial'?'一部未登録・Net未確定':s.feeCoverage==='complete'?'全約定登録済':'未登録／対象外'],
     ['最終Exit日時',journalDateTime(s.lastExitDatetime)],['最終Exit価格',journalNumber(s.lastExitPrice,'price')],
     ['Add Entry回数',s.addEntryCount],['Partial TP回数',s.partialTpCount],['Partial SL回数',s.partialSlCount]];
   const value = v => escHtml(String(v ?? '—'));
@@ -87,7 +87,8 @@ function exitUpdateDetailsHtml(trade) {
 function resolvedTradeSummaryHtml(trade) {
   const s = getResolvedTradeState(trade), v = n => n === null || n === undefined ? '—' : escHtml(String(n));
   return `<div class="crypto-summary resolved-trade-summary"><strong>${v(s.status)} · ${s.source === 'summary' ? 'Summary（途中イベント未記録）' : s.source === 'legacy' ? 'Legacy' : 'Full History'}</strong>
-    <span>${v(s.result)} / 実現損益 ${v(tradePnlDisplay(s, s.realizedPnl, n=>journalNumber(n,'pnl')))}${s.accountingBasis==='net'?'（Net）':''}</span>${s.totalFees!==null?`<span>Gross ${v(tradePnlDisplay(s, s.grossRealizedPnl, n=>journalNumber(n,'pnl')))} / Fees ${journalNumber(s.totalFees,'fee')} / Net ${journalNumber(s.netRealizedPnl,'pnl')}${s.feeCoverage==='partial'?'（手数料の一部が未登録）':''}</span>`:''}
+    <span>Gross P&L ${v(journalTradeFinancialValue(s,'grossRealizedPnl'))} / Total Fees ${journalTradeFinancialValue(s,'totalFees')} / Net P&L ${journalNumber(s.netRealizedPnl,'pnl')}</span>
+    ${registeredUnknownPnl(s)!==null?`<span>${UNKNOWN_BASIS_PNL_LABEL} ${journalNumber(registeredUnknownPnl(s),'pnl')}</span>`:''}
     <span>平均Entry ${journalNumber(s.averageEntryPrice,'price')} / 総Entry数量 ${journalNumber(s.totalEntryQuantity)} / 残数量 ${journalNumber(s.remainingQuantity)}</span>
     <span>最終Exit ${v(journalDateTime(s.lastExitDatetime))} / ${journalNumber(s.lastExitPrice,'price')}</span></div>`;
 }

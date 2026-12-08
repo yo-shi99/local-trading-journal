@@ -56,7 +56,7 @@ for (const pnl of ['', 'null', '0', '-3.1737', '+7.05']) test('Pnl ' + (pnl || '
   const p = preview(base, text('Partial SL', '.005', pnl)); assert.equal(p.errors.length, ['', 'null'].includes(pnl) ? 1 : 0);
   assert.equal(p.event.realizedPnl, pnl === '' || pnl === 'null' ? null : Number(pnl));
 });
-test('missing PnL is null and rejected for new events', () => { const p = parse(text().replace(/実現損益:.*\n/, '')); assert.equal(p.event.realizedPnl, null); assert.ok(p.errors.some(error => error.includes('実現損益'))); });
+test('missing PnL is null and rejected for new events', () => { const p = parse(text().replace(/実現損益:.*\n/, '')); assert.equal(p.event.realizedPnl, null); assert.ok(p.errors.some(error => error.includes('Gross P&L'))); });
 for (const type of ['Entry', 'Partial TP / Final Exit', 'たぶん利確']) test('ambiguous type rejected: ' + type, () => assert.ok(parse(text(type)).errors.length));
 for (const [label, key] of [['日時', 'datetime'], ['価格', 'price'], ['数量', 'quantity']]) test('missing ' + key, () => {
   const raw = text().split('\n').filter(line => !line.startsWith(label + ':')).join('\n'), p = parse(raw);

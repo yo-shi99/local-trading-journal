@@ -89,6 +89,11 @@ function parseAnalysisText(text, { registration = false, indentedContinuation = 
     const match = cleaned.match(/^([^:：]{1,80})[:：]\s*(.*)$/);
     if (match) {
       const label = match[1].replace(/[*`]/g, '').trim();
+      if (normalizeAnalysisKey(label) === normalizeAnalysisKey('Gross P&L')) {
+        errors.push('Gross P&Lは決済Eventで指定してください。');
+        current = null;
+        continue;
+      }
       const key = entryImportKey(label);
       if (key === 'type') { current = null; continue; }
       current = key ? { key, label, value: match[2].replace(/^\*\*\s*/, '') } : null;

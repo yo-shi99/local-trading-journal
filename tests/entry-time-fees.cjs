@@ -104,7 +104,7 @@ await test('new amounts required with one error list and no writes, legacy incom
  await p.evaluate(()=>editTradeEntry('append'));
  await analyse(p,'更新種別: Final Exit');
  const updateErrors=await p.locator('#update-import-status').innerText();
- for(const label of ['日時','価格','数量','実現損益','手数料'])assert.ok(updateErrors.includes(label));
+ for(const label of ['日時','価格','数量','Gross P&L','手数料'])assert.ok(updateErrors.includes(label));
  assert.equal(await p.locator('#update-import-confirm').isEnabled(),false);
  assert.equal(await p.evaluate(async()=>JSON.stringify(await dbGet('trades',load()[0].id))),before);
  await p.evaluate(()=>cancelForm());await p.waitForFunction(()=>!tradeEditorHistoryClosing);
@@ -126,7 +126,7 @@ await test('new amounts required with one error list and no writes, legacy incom
  assert.equal(await p.evaluate(()=>Object.hasOwn(load()[0].events[1],'fee')),false);
  await p.evaluate(()=>{closeTradeDetail();});await p.waitForFunction(()=>!detailHistoryClosing);
  await p.evaluate(()=>{curMonth=new Date(2026,10,1);renderCalendar();openDay('2026-11-13');});
- assert.match(await p.locator('#day-summary').innerText(),/損益未確定/);
+ assert.match(await p.locator('#day-summary').innerText(),/Net P&L未確定/i);
  assert.match(await p.locator('[onclick="openDay(\'2026-11-13\')"] .day-pnl').innerText(),/未確定/);
 });
 await test('fee save abort rolls back amount and prior fee without corrupting cached trade',async p=>{await real(p);const before=await p.evaluate(()=>JSON.stringify(load()[0]));await p.evaluate(()=>openEventEditor(load()[0].events[1].id));await p.locator('[data-event-mode=manual]').click(); await p.locator('#event-edit-fee').fill('2');await p.locator('#event-edit-preview-button').click();await p.evaluate(()=>{window.origFeePut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v){if(this.name==='trades'){this.transaction.abort();throw new Error('test abort');}return origFeePut.call(this,v);};});await p.locator('#event-edit-save').click();await p.waitForFunction(()=>!eventEditBusy);assert.equal(await p.evaluate(()=>JSON.stringify(load()[0])),before);await p.evaluate(()=>IDBObjectStore.prototype.put=origFeePut);assert.equal(await p.evaluate(async()=>JSON.stringify(await dbGet('trades',load()[0].id))),before);});
@@ -145,21 +145,21 @@ await test('legacy partial -> explicit zero switches every financial surface ato
   const text=await p.locator('#trade-detail-overlay').innerText();assert.ok(text.includes(complete?'全約定登録済':'一部未登録・Net未確定'));
   const t=await p.evaluate(()=>load()[0]);assert.equal(Object.hasOwn(t.events[1],'fee'),complete);if(complete)assert.equal(t.events[1].fee,0);
   assert.deepEqual(t.events.map(e=>e.id),original.ids);assert.deepEqual(t.events.map(e=>e.realizedPnl),original.pnl);assert.deepEqual(t.cryptoJournal,original.entry);
-  const live=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#stats-bar .stat-card')].map(el=>[el.querySelector('.stat-label').textContent,el.querySelector('.stat-value').textContent])));assert.equal(live.Wins,complete?'0':'1');assert.equal(live.Losses,complete?'1':'0');assert.ok(live['Realized P&L'].includes(complete?'-$0.20':'$0.30'));
-  if(checkedBefore){const liveList=await p.locator('#trades-body').innerText();assert.ok(liveList.includes(complete?'LOSS':'WIN'));assert.ok((await p.locator('[onclick="openDay(\'2026-11-11\')"] .day-pnl').innerText()).includes(complete?'-$0.40':'$0.10'));}
+  const live=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#stats-bar .stat-card')].map(el=>[el.querySelector('.stat-label').textContent,el.querySelector('.stat-value').textContent])));assert.equal(live.Wins,'0');assert.equal(live.Losses,complete?'1':'0');assert.ok(live['Net P&L'].includes(complete?'-$0.20':'未確定'));
+  if(checkedBefore){const liveList=await p.locator('#trades-body').innerText();assert.ok(liveList.includes(complete?'LOSS':'判定保留'));assert.ok((await p.locator('[onclick="openDay(\'2026-11-11\')"] .day-pnl').innerText()).includes(complete?'-$0.40':'未確定'));}
   checkedBefore=true;
   await p.goBack();await p.waitForFunction(()=>!activeTradeDetailId);
   await p.evaluate(()=>{curMonth=new Date(2026,10,1);renderCalendar();renderStats();switchView('trades');});
   await p.locator('#trades-body summary').first().click();
-  const list=await p.locator('#trades-body').innerText();assert.ok(list.includes(complete?'LOSS':'WIN'));assert.ok(list.includes(complete?'-$0.20':'$0.30'));
-  const stats=await p.evaluate(()=>computeStats(load()));near(stats.totalPnl,complete?-.2:.3);assert.equal(stats.wins,complete?0:1);assert.equal(stats.losses,complete?1:0);assert.equal(stats.pf,complete?'0.00':'∞');
+  const list=await p.locator('#trades-body').innerText();assert.ok(list.includes(complete?'LOSS':'判定保留'));assert.ok(list.includes(complete?'-$0.20':'$0.30'));
+  const stats=await p.evaluate(()=>computeStats(load()));near(stats.totalPnl,complete?-.2:0);assert.equal(stats.wins,0);assert.equal(stats.losses,complete?1:0);assert.equal(stats.pf,complete?'0.00':'—');
   const actualStats=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#stats-bar .stat-card')].map(el=>[el.querySelector('.stat-label').textContent,el.querySelector('.stat-value').textContent])));
-  assert.equal(actualStats.Wins,complete?'0':'1');assert.equal(actualStats.Losses,complete?'1':'0');assert.ok(actualStats['Realized P&L'].includes(complete?'-$0.20':'$0.30'));assert.equal((await p.locator('.stat-primary strong').innerText()),complete?'-$0.20':'未確定');
-  for(const [date,expected]of [['2026-11-11',complete?'-$0.40':'$0.10'],['2026-11-16','$0.20']])assert.ok((await p.locator(`[onclick="openDay('${date}')"] .day-pnl`).innerText()).includes(expected));
+  assert.equal(actualStats.Wins,'0');assert.equal(actualStats.Losses,complete?'1':'0');assert.ok(actualStats['Net P&L'].includes(complete?'-$0.20':'未確定'));assert.equal((await p.locator('.stat-primary strong').innerText()),complete?'-$0.20':'未確定');
+  for(const [date,expected]of [['2026-11-11',complete?'-$0.40':'未確定'],['2026-11-16',complete?'$0.20':'未確定']])assert.ok((await p.locator(`[onclick="openDay('${date}')"] .day-pnl`).innerText()).includes(expected));
   for(const weekly of [false,true])for(const closing of [false,true]){
     await p.evaluate(({weekly,closing})=>weekly?openWeek(closing?'2026-11-16':'2026-11-09',closing?'2026-11-22':'2026-11-15'):openDay(closing?'2026-11-16':'2026-11-11'),{weekly,closing});
     const values=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#day-summary .ds-card')].map(el=>[el.querySelector('.ds-label').textContent,el.querySelector('.ds-value').textContent])));
-    assert.equal(values['Realized P&L'],closing?'+$0.20':complete?'-$0.40':'+$0.10');assert.equal(values['Closed Trades'],closing?'1':'0');assert.equal(values.Wins,closing&&!complete?'1':'0');assert.equal(values.Losses,closing&&complete?'1':'0');assert.equal(values['Net P&L'],complete?(closing?'+$0.20':'-$0.40'):'未確定');
+    assert.equal(values['Closed Trades'],closing?'1':'0');assert.equal(values.Wins,'0');assert.equal(values.Losses,closing&&complete?'1':'0');assert.ok(values['Net P&L'].startsWith(complete?(closing?'+$0.20':'-$0.40'):'未確定'));
   }
   await p.evaluate(()=>{closeModal();openTradeDetail(load()[0].id);});
  }
