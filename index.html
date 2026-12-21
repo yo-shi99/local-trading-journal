@@ -1145,7 +1145,8 @@
   <p id="market-resume"></p>
   <dl class="market-details">
     <div><dt>取得開始予定</dt><dd id="market-plan">—</dd></div>
-    <div><dt>最終正常同期</dt><dd id="market-last">—</dd></div>
+    <div><dt>通常同期の最終試行</dt><dd id="market-attempt">—</dd></div>
+    <div><dt>通常同期の最終成功</dt><dd id="market-last">—</dd></div>
     <div><dt>市場データ本体</dt><dd id="market-size">—</dd></div>
     <div><dt>使用量 / クォータ</dt><dd id="market-quota">—</dd></div>
     <div><dt>永続保存</dt><dd id="market-persisted">—</dd></div>
@@ -1157,6 +1158,8 @@
   </div>
   <details class="market-card">
     <summary>期間を指定して取得</summary>
+    <p id="market-range-info"></p>
+    <button type="button" id="market-range-resume" hidden>期間指定取得を再開</button>
     <form id="market-range-form">
       <label>開始（日本時間）<input type="datetime-local" name="from" required></label>
       <label>終了（日本時間・終了時刻を含まない）<input type="datetime-local" name="to" required></label>

@@ -1,6 +1,8 @@
 // Portable format: 8-byte magic, little-endian uint32 JSON manifest length,
 // UTF-8 manifest, then day frames ordered as listed in the manifest.
 const MARKET_MAGIC = 'LTJMD001';
+const MARKET_BACKUP_VERSION = 2;
+const MARKET_RETRY_BYTES = 13;
 const MARKET_MANIFEST_LIMIT = 4 * 1024 * 1024;
 
 function marketFrameLength(series) {
@@ -8,7 +10,8 @@ function marketFrameLength(series) {
 }
 
 function marketEncodeDay(series, day) {
-  const bytes = new Uint8Array(marketFrameLength(series));
+  const retries = marketRetryRuns(day);
+  const bytes = new Uint8Array(marketFrameLength(series) + retries.length * MARKET_RETRY_BYTES);
   bytes.set(day.status);
   const data = new DataView(bytes.buffer);
   let offset = day.status.length;
@@ -18,6 +21,13 @@ function marketEncodeDay(series, day) {
       else data.setFloat64(offset, value, true);
       offset += column.BYTES_PER_ELEMENT;
     }
+  }
+  for (const [from, to, count, next] of retries) {
+    data.setUint16(offset, from, true);
+    data.setUint16(offset + 2, to, true);
+    data.setUint8(offset + 4, count);
+    data.setFloat64(offset + 5, next ?? 0, true);
+    offset += MARKET_RETRY_BYTES;
   }
   return bytes;
 }
@@ -49,6 +59,19 @@ function marketDecodeDay(series, day, bytes, now) {
       throw new Error('バックアップの欠損区間に数値があります');
     }
   }
+  const retries = [];
+  while (offset < bytes.byteLength) {
+    const from = data.getUint16(offset, true), to = data.getUint16(offset + 2, true);
+    const count = data.getUint8(offset + 4), next = data.getFloat64(offset + 5, true);
+    if (from < (retries.at(-1)?.[1] ?? 0) || from >= to || to > block.status.length ||
+        count > MARKET_MAX_RETRIES || (count === MARKET_MAX_RETRIES ? next !== 0 : !marketSafeTime(next) || next <= 0) ||
+        !block.status.subarray(from, to).every(marketIsGap)) {
+      throw new Error('バックアップの欠損再取得状態が不正です');
+    }
+    retries.push([from, to, count, next || null]);
+    offset += MARKET_RETRY_BYTES;
+  }
+  if (retries.length) block.retries = retries;
   return block;
 }
 
@@ -76,9 +99,9 @@ async function marketDownloadBackup() {
   const oi = seriesStatus.find(([id]) => id === 'binance-oi')[1];
   const earliest = inventory.reduce((time, row) => row.first === null ? time : Math.min(time, row.first), Infinity);
   const latest = inventory.reduce((time, row) => row.last === null ? time : Math.max(time, row.last), -Infinity);
-  const manifest = { version: MARKET_SCHEMA, utc: true, series: marketBackupSeries(),
+  const manifest = { version: MARKET_BACKUP_VERSION, utc: true, series: marketBackupSeries(),
     period: [Number.isFinite(earliest) ? earliest : null, Number.isFinite(latest) ? latest : null],
-    days: inventory.map(({ series, day }) => [series, day]), requested, oiExpired: oi?.expiredRanges || [] };
+    days: inventory.map(({ series, day, retries }) => [series, day, retries?.length || 0]), requested, oiExpired: oi?.expiredRanges || [] };
   const fileName = `ltj-market-${new Date().toISOString().slice(0, 10)}.ltjmd`;
   // OPFS allows incremental writes and a file-backed download. The fallback
   // collects compressed-size binary parts (no large JSON or array of rows).
@@ -134,7 +157,7 @@ async function marketBackupManifest(file, now) {
   const size = new DataView(header).getUint32(8, true);
   if (size > MARKET_MANIFEST_LIMIT || 12 + size > file.size) throw new Error('バックアップの目録サイズが不正です');
   const manifest = JSON.parse(decoder.decode(await file.slice(12, 12 + size).arrayBuffer()));
-  if (manifest?.version !== MARKET_SCHEMA || manifest.utc !== true ||
+  if (![1, MARKET_BACKUP_VERSION].includes(manifest?.version) || manifest.utc !== true ||
       JSON.stringify(manifest.series) !== JSON.stringify(marketBackupSeries()) ||
       !Array.isArray(manifest.days) || !Array.isArray(manifest.oiExpired) ||
       !Array.isArray(manifest.period) || manifest.period.length !== 2 ||
@@ -164,13 +187,14 @@ async function marketBackupManifest(file, now) {
   const seen = new Set();
   let offset = 12 + size;
   for (const key of manifest.days) {
-    const [id, day] = Array.isArray(key) ? key : [];
-    if (key?.length !== 2 || !Object.hasOwn(MARKET_SERIES, id) || !marketSafeTime(day) ||
+    const [id, day, runs = 0] = Array.isArray(key) ? key : [];
+    if (key?.length !== (manifest.version === 1 ? 2 : 3) || !Object.hasOwn(MARKET_SERIES, id) ||
+        !Number.isInteger(runs) || runs < 0 || runs > MARKET_DAY / MARKET_SERIES[id].step || !marketSafeTime(day) ||
         day % MARKET_DAY || day > marketFloor(now, MARKET_DAY) || seen.has(`${id}/${day}`)) {
       throw new Error('バックアップに不正または重複した日付・系列があります');
     }
     seen.add(`${id}/${day}`);
-    offset += marketFrameLength(MARKET_SERIES[id]);
+    offset += marketFrameLength(MARKET_SERIES[id]) + runs * MARKET_RETRY_BYTES;
   }
   if (offset !== file.size) throw new Error('バックアップのファイルサイズが一致しません');
   return { manifest, start: 12 + size };
@@ -184,9 +208,9 @@ async function marketRestoreBackup(file) {
   for (const validateOnly of [true, false]) {
     let offset = start;
     let earliest = Infinity, latest = -Infinity;
-    for (const [i, [id, day]] of manifest.days.entries()) {
+    for (const [i, [id, day, runs = 0]] of manifest.days.entries()) {
       const series = MARKET_SERIES[id];
-      const length = marketFrameLength(series);
+      const length = marketFrameLength(series) + runs * MARKET_RETRY_BYTES;
       const incoming = marketDecodeDay(series, day, await file.slice(offset, offset + length).arrayBuffer(), now);
       offset += length;
       if (i % 30 === 0) {
@@ -201,13 +225,25 @@ async function marketRestoreBackup(file) {
           latest = Math.max(latest, summary.last);
         }
       } else await marketWriteDay(series, day, current => {
+        const localRuns = marketRetryRuns(current);
+        const incomingRuns = marketRetryRuns(incoming);
+        const slots = Array(current.status.length);
         for (let slot = 0; slot < current.status.length; slot++) {
           const next = incoming.status[slot];
-          if (marketHasValue(current.status[slot]) || next === MARKET_STATUS.pending ||
-              (!marketHasValue(next) && current.status[slot] !== MARKET_STATUS.pending)) continue;
-          current.status[slot] = next;
-          current.columns.forEach((column, index) => { column[slot] = incoming.columns[index][slot]; });
+          if (!marketHasValue(current.status[slot]) && next !== MARKET_STATUS.pending &&
+              (marketHasValue(next) || current.status[slot] === MARKET_STATUS.pending)) {
+            current.status[slot] = next;
+            current.columns.forEach((column, index) => { column[slot] = incoming.columns[index][slot]; });
+          }
+          if (marketIsGap(current.status[slot])) {
+            const local = marketRetryAtSlot(localRuns, slot);
+            const imported = marketRetryAtSlot(incomingRuns, slot);
+            const preferred = !local || (imported && (imported[2] > local[2] ||
+              (imported[2] === local[2] && imported[3] > local[3]))) ? imported : local;
+            if (preferred) slots[slot] = preferred.slice(2);
+          }
         }
+        current.retries = marketCompactRetries(slots);
       });
     }
     const actual = [earliest, latest].map(value => Number.isFinite(value) ? value : null);

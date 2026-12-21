@@ -49,9 +49,11 @@ test('strict half-open normalization, duplicate collision, bad OHLC and GRVT zer
     const invalid=marketParse(spot,[[...sample.slice(0,6),day+50000,...sample.slice(7)]],day,day+60000);
     const oi=marketParse(MARKET_SERIES['binance-oi'],[{symbol:'BTCUSDT',timestamp:day,
         sumOpenInterest:'123.00000001',sumOpenInterestValue:'789.1'}],day,day+300000);
-    return [zero,bad,b.size,b.get(day).values[6],invalid.get(day).status,oi.get(day).values[0]];
+    const mixed = marketParse(spot,[sample,['bad-timestamp']],day,day+120000);
+    return [zero,bad,b.size,b.get(day).values[6],invalid.get(day).status,oi.get(day).values[0],
+      mixed.get(day).status,mixed.get(day+60000).status];
   })()`);
-  assert.deepEqual(json(results), [2, 5, 1, 1, 5, 123.00000001]);
+  assert.deepEqual(json(results), [2, 5, 1, 1, 5, 123.00000001, 1, 5]);
 });
 test('binary round trip and rejected non-finite values', () => {
   assert.equal(run(`(() => {

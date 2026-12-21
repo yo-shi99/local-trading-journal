@@ -39,33 +39,50 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
           status:MARKET_STATUS.valid, values:series.fields.map(field => field==='trades'?1:100),
         }]));
       };
-      await marketSync({range:{from:start,to:start+300000}});
-      const partial = await marketSetting('sync');
+      const target = {from:start,to:start+300000};
+      const baseline={start,lastSuccess:100,lastAttempt:Date.now()-60_000};
+      await marketSetting('sync',baseline);
+      await marketSync({range:target});
+      const partial = await marketSetting('range-sync');
       const failure = await marketSetting('grvt-trade');
       const blocked = await marketSetting('grvt-mark');
-      const before = calls.length;
+      const before=calls.length;
+      await marketSync({reason:'resume'});
+      const after=calls.length;
+      const untouched=JSON.stringify(await marketSetting('sync'))===JSON.stringify(baseline);
       await marketSync();
-      const after = calls.length;
+      const normalAfterFailure=(await marketSetting('binance-spot')).requested.some(([from,to])=>from===start&&to>target.to) &&
+        !!(await marketSetting('range-sync')).range;
       window.marketFailure = false;
+      const beforeRangeResume=calls.length;
       for (const id of ['grvt-trade','grvt-mark']) {
         await marketSetting(id, {...await marketSetting(id), retryAt:0});
       }
+      await marketSync({resumeRange:true});
+      const finished = await marketSetting('range-sync');
+      const reused=calls.slice(beforeRangeResume).join(',')==='grvt-trade,grvt-mark';
       await marketSync();
-      const ready = await marketSetting('sync');
-      const callCount = calls.length;
-      const initialCount = 5;
-      const priorAttempt = ready.lastAttempt;
+      const ready=await marketSetting('sync');
+      const admitted=await marketSetting('grvt-trade');
+      let outcomes=[];
+      for(const outcome of ['success','partial','network']){
+        const lastAttempt=Date.now()-5*60*MARKET_MINUTE;
+        await marketSetting('sync',{...ready,lastAttempt,lastSuccess:outcome==='success'?Date.now():100});
+        await marketSetting('grvt-trade',{...admitted,code:outcome});
+        let count=calls.length;
+        await marketSync({reason:'resume'});
+        outcomes.push(calls.length===count&&(await marketSetting('sync')).lastAttempt===lastAttempt);
+      }
+      await marketSetting('sync', {...ready,lastAttempt:Date.now()-MARKET_RESUME_DELAY-1000});
       await marketSync({reason:'resume'});
-      const beforeSixHours = (await marketSetting('sync')).lastAttempt;
-      await marketSetting('sync', {...ready, start, lastSuccess:Date.now()-MARKET_RESUME_DELAY-1000, lastAttempt:0});
-      await marketSync({reason:'resume'});
-      return {partial:!!partial.range, failure:failure.code, blocked:blocked.code, noRetry:before===after,
-        ready:!!ready.lastSuccess, oiFirst:calls[0], readExisting:callCount===initialCount+1,
-        waited:priorAttempt===beforeSixHours, resumed:(await marketSetting('sync')).lastAttempt>0};
+      return {partial:!!partial.range,failure:failure.code,blocked:blocked.code,noRetry:before===after,
+        untouched,normalAfterFailure,finished:finished.range===null,oiFirst:calls[0],reused,outcomes,
+        normalCovered:admitted.requested.some(([from,to])=>from===start&&to>target.to),
+        resumed:(await marketSetting('sync')).lastAttempt>ready.lastAttempt};
     });
-    assert.deepEqual(sync,{partial:true,failure:'rate-limit',blocked:'rate-limit',noRetry:true,ready:true,
-      oiFirst:'binance-oi',readExisting:true,waited:true,resumed:true});
-    console.log('PASS OI priority, partial failure, host backoff, completed-row reuse and six-hour resume');
+    assert.deepEqual(sync,{partial:true,failure:'rate-limit',blocked:'rate-limit',noRetry:true,untouched:true,normalAfterFailure:true,
+      finished:true,oiFirst:'binance-oi',reused:true,outcomes:[true,true,true],normalCovered:true,resumed:true});
+    console.log('PASS distinct normal and manual range clocks, host backoff, data reuse and six-hour resume');
 
     const recovery = await page.evaluate(async () => {
       const original = fetch;
@@ -140,20 +157,77 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       const now=marketFloor(Date.now(),300000);
       for (const id of MARKET_SYNC_ORDER) await marketSetting(id,{...await marketSetting(id),retryAt:0});
       marketFetch=async () => { marketPause(); return new Map(); };
-      await marketSync({range:{from:now-600000,to:now}});
-      return {rejected,valueAfter,quota,paused:(await marketSetting('sync')).paused,
-        queued:!!(await marketSetting('sync')).range};
+      await marketSync({range:{from:day+series.step,to:day+3*series.step}});
+      const paused = await marketSetting('range-sync');
+      const loaded=load;
+      load=()=>[];
+      await marketSetting('sync',{start:now-10*MARKET_MINUTE,lastAttempt:1});
+      const previous = (await marketSetting('sync')).lastAttempt;
+      marketFetch=async () => new Map();
+      await marketSync();
+      load=loaded;
+      return {rejected,valueAfter,quota,paused:paused.paused,queued:!!paused.range,
+        independent:(await marketSetting('sync')).lastAttempt>previous &&
+          !!(await marketSetting('range-sync')).range};
     });
-    assert.deepEqual(safety,{rejected:true,valueAfter:123.4567890123,quota:'quota',paused:true,queued:true});
+    assert.deepEqual(safety,{rejected:true,valueAfter:123.4567890123,quota:'quota',paused:true,queued:true,independent:true});
     console.log('PASS cross-tab exclusion, abort recovery, atomic writes and quota isolation');
+
+    const retry = await page.evaluate(async () => {
+      const series=MARKET_SERIES['grvt-trade'], step=series.step, day=marketFloor(Date.now()-40*MARKET_DAY,MARKET_DAY);
+      const base=day+MARKET_DAY;
+      const window=(from,to,at,rows=new Map(),manual=false)=>marketApplyWindow(series,day,day+from*step,day+to*step,rows,3,at,manual);
+      const get=()=>marketRead('days',[series.id,day]);
+      const plan=async (at,force=false)=>marketWindows(series,await get(),day,day+3*step,{now:at,force}).length;
+      await window(0,1,base);
+      await window(1,2,base,new Map([[day+step,{status:1,values:[100,100,100,100,1,100,1]}]]));
+      await window(2,3,base+10*MARKET_MINUTE);
+      const early=await plan(base+MARKET_DAY-1);
+      const first=await plan(base+MARKET_DAY);
+      await window(0,1,base+MARKET_DAY);
+      const one=(await get()).retries;
+      const beforeFailure=JSON.stringify(one);
+      const fetchBefore=marketFetch;
+      let failureUnchanged=false;
+      try {
+        marketFetch=async()=>{ throw new MarketDataError('network','synthetic outage'); };
+        await marketSyncSeries(series,day,day+3*step,{now:base+4*MARKET_DAY,force:false},new AbortController().signal);
+      } catch(error) {
+        failureUnchanged=error.code==='network'&&JSON.stringify((await get()).retries)===beforeFailure;
+      } finally { marketFetch=fetchBefore; }
+      const zero={status:MARKET_STATUS.zero,values:[100,100,100,100,0,0,0]};
+      await window(2,3,base+MARKET_DAY+10*MARKET_MINUTE,new Map([[day+2*step,zero]]));
+      let at=base+MARKET_DAY;
+      const gates=[];
+      for(const wait of [2,4,8,16]){
+        at+=wait*MARKET_DAY;
+        gates.push(await plan(at-1),await plan(at));
+        await window(0,1,at);
+      }
+      const last=(await get()).retries;
+      const auto=await plan(at+400*MARKET_DAY);
+      const manual=await plan(at,true);
+      await window(0,1,at,new Map([[day,zero]]),true);
+      const final=await get();
+      const oi=MARKET_SERIES['binance-oi'];
+      const expired=marketWindows(oi,null,day,day+MARKET_DAY,{now:Date.now(),force:true}).length;
+      return {early,first,gates,failureUnchanged,one:one.map(run=>run[2]),last:last[0].slice(2),auto,manual,
+        final:final.retries,zero:final.status[0],expired};
+    });
+    assert.deepEqual(retry,{early:0,first:1,gates:[0,1,0,1,0,1,0,1],failureUnchanged:true,one:[1,0],last:[5,null],auto:0,manual:1,final:[],zero:2,expired:0});
+    console.log('PASS independent gap retries, all five delays, exhaustion, resolution, zero trades and expired OI');
 
     const backup = await page.evaluate(async () => {
       const id='binance-oi', series=MARKET_SERIES[id], day=marketFloor(Date.now()-4*MARKET_DAY,MARKET_DAY);
       const block=marketDayRecord(series,day);
       block.status[0]=1; block.status[1]=MARKET_STATUS.missing;
       block.columns[0][0]=101.2000000001; block.columns[1][0]=12345;
-      const header=marketBackupHeader({version:1,utc:true,series:marketBackupSeries(),period:[day,day],
-        days:[[id,day]],requested:MARKET_SYNC_ORDER.map(key=>[key,[]]),oiExpired:[]});
+      const legacyHeader=marketBackupHeader({version:1,utc:true,series:marketBackupSeries(),
+        period:[day,day],days:[[id,day]],requested:MARKET_SYNC_ORDER.map(key=>[key,[]]),oiExpired:[]});
+      await marketRestoreBackup(new Blob([legacyHeader,marketEncodeDay(series,block)]));
+      block.retries=[[1,2,3,day+8*MARKET_DAY]];
+      const header=marketBackupHeader({version:2,utc:true,series:marketBackupSeries(),period:[day,day],
+        days:[[id,day,1]],requested:MARKET_SYNC_ORDER.map(key=>[key,[]]),oiExpired:[]});
       const data=marketEncodeDay(series,block);
       const num=async()=> (await marketRead('days',[id,day])).columns[0][0];
       await marketRestoreBackup(new Blob([header,data]));
@@ -161,12 +235,13 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       block.columns[0][0]=9;
       await marketRestoreBackup(new Blob([header,marketEncodeDay(series,block)]));
       const preserved=await num();
+      const retries=(await marketRead('days',[id,day])).retries[0].slice(0,3);
       let rejected=false;
       try { await marketRestoreBackup(new Blob([header,data.slice(1)])); } catch {rejected=true;}
       const db=await _openTjDb();
-      return {before,preserved,rejected,db:db.version,backup:TJ_BACKUP_VERSION,hasStore:db.objectStoreNames.contains('days')};
+      return {before,preserved,retries,rejected,db:db.version,backup:TJ_BACKUP_VERSION,hasStore:db.objectStoreNames.contains('days')};
     });
-    assert.deepEqual(backup,{before:101.2000000001,preserved:101.2000000001,rejected:true,db:5,backup:10,hasStore:false});
+    assert.deepEqual(backup,{before:101.2000000001,preserved:101.2000000001,retries:[1,2,3],rejected:true,db:5,backup:10,hasStore:false});
     await page.evaluate(() => openMarketData());
     const download = page.waitForEvent('download');
     await page.getByRole('button',{name:'市場データをバックアップ'}).click();
@@ -175,6 +250,20 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     const downloaded = await fs.readFile(await exportFile.path());
     assert.equal(downloaded.subarray(0,8).toString(),'LTJMD001');
     console.log('PASS actual portable backup download, validation, restore merge and old DB versions');
+
+    const reopened=await context.newPage();
+    await reopened.goto(base);
+    await reopened.waitForFunction(()=>marketTracking&&!marketSyncController);
+    await reopened.evaluate(()=>openMarketData());
+    const panel=reopened.locator('#market-series section').filter({hasText:'Binance 先物OI'});
+    await panel.locator('summary').click();
+    assert.match(await panel.innerText(),/自動再取得 3\/5回 · 次回可能/);
+    assert.equal(await reopened.evaluate(()=>{
+      const dialog=document.getElementById('market-dialog');
+      return dialog.scrollWidth<=dialog.clientWidth+1;
+    }),true);
+    await reopened.close();
+    console.log('PASS retry state and mobile gap details survive reopening');
 
     if (process.env.MARKET_BENCHMARK) {
       const measurement=await page.evaluate(async()=>{
@@ -212,6 +301,6 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
       console.log('BENCHMARK',JSON.stringify(measurement));
     }
     assert.deepEqual(errors,[]);
-    console.log('5 tests passed');
+    console.log('7 tests passed');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

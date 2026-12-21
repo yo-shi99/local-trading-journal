@@ -50,19 +50,43 @@ function marketSummary(series, rows, status, plan, now) {
     if (!rejections.has(reason)) rejections.set(reason, []);
     rejections.get(reason).push([from, to]);
   }
-  const expired = status.expiredRanges || [];
+  const wanted = [...(status.requested || []), ...plan.map(([from, to]) =>
+    [Math.ceil(from / series.step) * series.step, marketFloor(to, series.step)])];
+  const expired = series.id === 'binance-oi' ? marketMergeRanges([
+    ...(status.expiredRanges || []),
+    ...wanted.map(([from, to]) => [from, Math.min(to, marketOiRetentionStart(now))]),
+  ]) : [];
   const valid = expired.length ? marketUncovered(attempted, rows.flatMap(row => row.spans)) : [];
   const unavailable = expired.length ? marketUncovered(expired, valid) : [];
   if (unavailable.length) rejections.set(MARKET_STATUS.expired, [
     ...(rejections.get(MARKET_STATUS.expired) || []), ...unavailable,
   ]);
-  const wanted = [...(status.requested || []), ...plan.map(([from, to]) =>
-    [Math.ceil(from / series.step) * series.step, marketFloor(to, series.step)])];
   const pending = marketUncovered(wanted, [...attempted, ...expired]);
   if (pending.length) rejections.set(MARKET_STATUS.pending, pending);
-  const spans = [...rejections.entries()].flatMap(([reason, ranges]) =>
+  const retryRanges = rows.flatMap(row => (row.retries || []).map(([from, to, count, next]) =>
+    [row.day + from * series.step, row.day + to * series.step, count, next]));
+  let retryIndex = 0;
+  const spans = [];
+  const sorted = [...rejections.entries()].flatMap(([reason, ranges]) =>
     (reason === MARKET_STATUS.expired ? marketMergeRanges(ranges) : marketUncovered(ranges, expired))
       .map(([from, to]) => ({ from, to, reason }))).sort((a, b) => a.from - b.from);
+  for (const span of sorted) {
+    if (!marketIsGap(span.reason)) { spans.push(span); continue; }
+    let cursor = span.from;
+    while (retryIndex < retryRanges.length && retryRanges[retryIndex][1] <= cursor) retryIndex++;
+    while (cursor < span.to) {
+      const run = retryRanges[retryIndex];
+      if (!run || run[0] >= span.to) { spans.push({ ...span, from: cursor }); break; }
+      if (run[0] > cursor) {
+        spans.push({ ...span, from: cursor, to: run[0] });
+        cursor = run[0];
+      }
+      const end = Math.min(span.to, run[1]);
+      spans.push({ ...span, from: cursor, to: end, count: run[2], next: run[3] });
+      cursor = end;
+      if (cursor === run[1]) retryIndex++;
+    }
+  }
   const oldestActionable = spans.find(span => span.reason !== MARKET_STATUS.expired &&
     span.to > marketOiRetentionStart(now));
   const oiDays = oldestActionable ? Math.max(0, Math.floor((now - Math.max(oldestActionable.from,
@@ -87,12 +111,12 @@ async function marketRender(loadOffset = false) {
   const generation = ++marketViewRun;
   const controls = id => document.getElementById('market-' + id);
   const busy = Boolean(marketSyncController) || marketUtilityBusy;
-  for (const id of ['now', 'range', 'backup', 'restore', 'offset-save']) controls(id).disabled = busy;
+  for (const id of ['now', 'range', 'range-resume', 'backup', 'restore', 'offset-save']) controls(id).disabled = busy;
   controls('pause').disabled = !marketSyncController || marketSyncController.signal.aborted;
   controls('status').textContent = marketProgress || marketSyncResult || (busy ? '準備中…' : '待機中');
   try {
-    const [rows, sync, offset, storage, persisted, ...statuses] = await Promise.all([
-      marketIndex(), marketSetting('sync'), marketSetting('offset'), navigator.storage?.estimate?.().catch(() => null),
+    const [rows, sync, rangeSync, offset, storage, persisted, ...statuses] = await Promise.all([
+      marketIndex(), marketSetting('sync'), marketSetting('range-sync'), marketSetting('offset'), navigator.storage?.estimate?.().catch(() => null),
       navigator.storage?.persisted?.().catch(() => null), ...MARKET_SYNC_ORDER.map(id => marketSetting(id)),
     ]);
     if (!dialog.open || generation !== marketViewRun) return;
@@ -102,6 +126,11 @@ async function marketRender(loadOffset = false) {
     const now = Date.now();
     const plan = planned === null ? [] : [[planned, now]];
     controls('plan').textContent = planned === null ? 'BTCトレードの登録待ち' : marketDateLabel(planned);
+    controls('attempt').textContent = marketDateLabel(sync?.lastAttempt);
+    const pendingRange = rangeSync?.range || sync?.range;
+    controls('range-resume').hidden = !pendingRange;
+    controls('range-info').textContent = pendingRange
+      ? `再開待ちの期間 ${marketDateLabel(pendingRange.from)} ～ ${marketDateLabel(pendingRange.to)}` : '';
     controls('last').textContent = marketDateLabel(sync?.lastSuccess);
     controls('resume').textContent = sync?.paused ? '同期を中断しています。「今すぐ同期」で再開できます。' : '';
     controls('size').textContent = marketSizeLabel(rows.reduce((sum, row) => sum + row.bytes, 0));
@@ -116,7 +145,7 @@ async function marketRender(loadOffset = false) {
       const retry = status.retryAt > now ? ` · 再試行可能 ${marketDateLabel(status.retryAt)}` : '';
       card.innerHTML = `<h3>${series.label} · ${series.step / MARKET_MINUTE}分</h3>
         <p>${report.count.toLocaleString('ja-JP')}件 · ${marketDateLabel(report.first)} ～ ${marketDateLabel(report.last)}</p>
-        <p>最終成功 ${marketDateLabel(status.lastSuccess)} · ${MARKET_SYNC_LABELS[status.code] || '未実行'}${retry}</p>
+        <p>通常同期の最終成功 ${marketDateLabel(status.lastSuccess)} · ${MARKET_SYNC_LABELS[status.code] || '未実行'}${retry}</p>
         ${status.message ? `<p>${escHtml(status.message)}</p>` : ''}
         ${id === 'binance-oi' && warning ? `<p class="market-warning">${warning}：取得可能期間内に${report.oiDays}日前の未取得・欠損があります。</p>` : ''}`;
       if (report.spans.length) {
@@ -132,9 +161,14 @@ async function marketRender(loadOffset = false) {
           more.type = 'button';
           more.textContent = '次の100区間';
           const append = () => {
-            for (const { from, to, reason } of report.spans.slice(visible, visible + 100)) {
+            for (const { from, to, reason, count, next } of report.spans.slice(visible, visible + 100)) {
               const li = document.createElement('li');
               li.textContent = `${marketDateLabel(from)} ～ ${marketDateLabel(to)}（終了を含まない） · ${MARKET_GAP_LABELS[reason]}`;
+              if (marketIsGap(reason)) {
+                li.textContent += count === undefined ? ' · 再取得履歴なし'
+                  : ` · 自動再取得 ${count}/5回 · ${next === null ? '自動再取得終了（期間指定で再取得可）'
+                    : '次回可能 ' + marketDateLabel(next)}`;
+              }
               list.append(li);
             }
             visible += 100;
@@ -195,6 +229,7 @@ function marketManualRange(event) {
 function initMarketControls() {
   const byId = id => document.getElementById('market-' + id);
   byId('now').onclick = () => void marketSync();
+  byId('range-resume').onclick = () => void marketSync({ resumeRange: true });
   byId('pause').onclick = () => { marketPause(); byId('pause').disabled = true; };
   byId('range-form').onsubmit = marketManualRange;
   byId('offset-form').onsubmit = event => {

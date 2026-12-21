@@ -80,8 +80,8 @@ function marketDayIndex(block, series) {
       else spans.push([time, time + series.step, status]);
     }
   }
-  return { series: block.series, day: block.day, count, first, last, spans, attempted, retryAt: block.retryAt || 0,
-    bytes: block.status.byteLength + block.columns.reduce((bytes, column) => bytes + column.byteLength, 0) };
+  return { series: block.series, day: block.day, count, first, last, spans, attempted, retries: marketRetryRuns(block),
+    bytes: marketRetryRuns(block).length * 13 + block.status.byteLength + block.columns.reduce((bytes, column) => bytes + column.byteLength, 0) };
 }
 
 function marketWriteDay(series, day, update) {
@@ -98,27 +98,28 @@ function marketWriteDay(series, day, update) {
   });
 }
 
-function marketApplyWindow(series, day, start, end, observations, defaultStatus, checkedAt = Date.now()) {
+function marketApplyWindow(series, day, start, end, observations, defaultStatus, checkedAt = Date.now(), manual = false) {
   return marketWriteDay(series, day, block => {
-    let gaps = false;
+    const runs = marketRetryRuns(block);
+    const slots = Array(block.status.length);
+    for (const [from, to, count, next] of runs) slots.fill([count, next], from, to);
     for (let time = start; time < end; time += series.step) {
       const i = (time - day) / series.step;
       const observation = observations.get(time);
       const status = observation?.status ?? defaultStatus;
       if (marketHasValue(status)) {
-        // An authoritative re-fetch can revise a finalized row. Gaps cannot.
         block.status[i] = status;
         observation.values.forEach((value, column) => { block.columns[column][i] = value; });
+        slots[i] = undefined;
       } else if (!marketHasValue(block.status[i])) {
         block.status[i] = status;
-        gaps ||= status !== MARKET_STATUS.expired;
+        const previous = slots[i] && [i, i + 1, ...slots[i]];
+        slots[i] = marketIsGap(status) ? marketRetryAfter(previous, checkedAt, manual) : undefined;
       }
     }
-    if (gaps) {
-      block.gapAttempts = Math.min((block.gapAttempts || 0) + 1, 5);
-      block.retryAt = checkedAt + MARKET_DAY * 2 ** (block.gapAttempts - 1);
-    }
-    return gaps;
+    block.retries = marketCompactRetries(slots);
+    delete block.gapAttempts;
+    delete block.retryAt;
   });
 }
 

@@ -134,10 +134,12 @@ function marketParse(series, payload, start, end) {
     throw new MarketDataError('api', 'API応答の形式または件数が不正、あるいは指定区間の結果が未完了です');
   }
   const observations = new Map();
+  let unlocated = false;
   for (const row of rows) {
     const record = marketValues(series, row);
     if (!record || !Number.isSafeInteger(record.time) || record.time % series.step) {
-      throw new MarketDataError('api', 'API応答に時刻を特定できない行があります');
+      unlocated = true;
+      continue;
     }
     if (record.time < start || record.time >= end) continue;
     const values = record.fields.map(marketNumber);
@@ -148,6 +150,11 @@ function marketParse(series, payload, start, end) {
     if (previous && (previous.status !== status || values.some((value, index) => value !== previous.values[index]))) {
       observations.set(record.time, { status: MARKET_STATUS.invalid, values: [] });
     } else observations.set(record.time, { status, values });
+  }
+  // Keep identifiable rows. An unidentifiable row could belong to any
+  // otherwise absent slot in this successful response.
+  if (unlocated) for (let time = start; time < end; time += series.step) {
+    if (!observations.has(time)) observations.set(time, { status: MARKET_STATUS.invalid, values: [] });
   }
   return observations;
 }
@@ -186,4 +193,49 @@ function marketMergeRanges(ranges) {
     else merged.push([from, to]);
   }
   return merged;
+}
+
+// Sparse runs within a UTC day: [first slot, exclusive last slot, retries, next UTC ms].
+// A null next time means the five automatic retries are exhausted.
+const MARKET_MAX_RETRIES = 5;
+
+function marketRetryRuns(block) {
+  return block?.retries || [];
+}
+
+function marketRetryAtSlot(runs, slot) {
+  let left = 0, right = runs.length;
+  while (left < right) {
+    const middle = (left + right) >>> 1;
+    const run = runs[middle];
+    if (slot < run[0]) right = middle;
+    else if (slot >= run[1]) left = middle + 1;
+    else return run;
+  }
+  return undefined;
+}
+
+function marketRetryAfter(previous, now, manual) {
+  if (previous && manual) return [previous[2], previous[3]];
+  const count = previous ? Math.min(previous[2] + 1, MARKET_MAX_RETRIES) : 0;
+  return [count, count === MARKET_MAX_RETRIES ? null : now + MARKET_DAY * 2 ** count];
+}
+
+function marketIsGap(status) {
+  return status === MARKET_STATUS.missing || status === MARKET_STATUS.invalid;
+}
+
+function marketRetryEligible(run, now) {
+  return !run || (run[3] !== null && now >= run[3]);
+}
+
+function marketCompactRetries(slots) {
+  const runs = [];
+  slots.forEach((value, slot) => {
+    if (!value) return;
+    const last = runs.at(-1);
+    if (last && last[1] === slot && last[2] === value[0] && last[3] === value[1]) last[1]++;
+    else runs.push([slot, slot + 1, ...value]);
+  });
+  return runs;
 }
