@@ -111,7 +111,6 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
   if (marketSyncController || marketUtilityBusy) return;
   const controller = new AbortController();
   marketSyncController = controller;
-  marketSyncResult = '';
   marketChanged();
   let handledStart = null;
   try {
@@ -134,6 +133,8 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
           marketSyncResult = manualRange ? '再開する期間指定取得はありません' : 'BTCトレードの登録待ち';
           return;
         }
+        marketSyncResult = '';
+        marketChanged();
         const oldNormal = manualRange ? await marketSetting('sync') : settings;
         if (oldNormal?.range) {
           if (!manualRange && !(await marketSetting('range-sync'))) {
