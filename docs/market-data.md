@@ -36,3 +36,7 @@
 - [GRVT Candlestick](https://api-docs.grvt.io/market_data_api/#candlestick_1) · [公式Python SDK](https://github.com/gravity-technologies/grvt-pysdk)
 - [Binance現物Kline](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#klinecandlestick-data)
 - [Binance USD-M Kline](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data) · [OI統計](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Open-Interest-Statistics) · [公式Futuresコネクター](https://github.com/binance/binance-futures-connector-python)
+
+## 未取得監視・通知
+
+v1.25.0から、非公開GitHubリポジトリを使うBinance先物OIの外部監視を設定できます。[未取得監視の設定ガイド](market-monitor.md)を参照してください。
