@@ -5,8 +5,8 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const next = path.resolve(__dirname,'..');
 let old;
-const baseline = process.env.JOURNAL_PWA_BASELINE || '2ebcc62de18d5d51a8f6a7bd4d9eabf6a5f2bf93';
-const sourceVersion = process.env.JOURNAL_PWA_SOURCE_VERSION || '1.23.0';
+const baseline = process.env.JOURNAL_PWA_BASELINE || '15492f5812f9f9095289fa009c77d2668b9a10bf';
+const sourceVersion = process.env.JOURNAL_PWA_SOURCE_VERSION || '1.24.0';
 let oldCache, newCache;
 const readCache = async root => (await fs.readFile(path.join(root,'sw.js'),'utf8')).match(/const CACHE_VERSION = '([^']+)'/)[1];
 const prefix='/local-trading-journal/';
@@ -44,6 +44,18 @@ const server=http.createServer(async(req,res)=>{
      screenshots:[{id:'photo',name:'photo.webp',type:'image/webp',size:1,width:1,height:1,category:'Entry',blob:new Blob(['x'],{type:'image/webp'})}]};
    await dbPut('trades',t);return await screenshotsForBackup(await dbSnapshot());
   });
+  const marketBefore=await page.evaluate(async()=>{
+   if(typeof marketWriteDay!=='function')return null;
+   const series=MARKET_SERIES['binance-oi'];
+   const day=marketFloor(Date.now()-2*MARKET_DAY,MARKET_DAY);
+   await marketWriteDay(series,day,block=>{
+     block.status.set([MARKET_STATUS.valid,MARKET_STATUS.missing]);
+     block.columns[0][0]=123.456789;
+     block.columns[1][0]=31415;
+     block.retries=[[1,2,2,day+2*MARKET_DAY]];
+   });
+   return {day,block:await marketRead('days',[series.id,day])};
+  });
   root=next;await page.evaluate(async()=>await (await navigator.serviceWorker.ready).update());
   await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration()).waiting));
   assert.equal(await page.locator('#app-version').innerText(),'v'+sourceVersion);
@@ -56,7 +68,7 @@ const server=http.createServer(async(req,res)=>{
     const cacheName=n.find(x=>x.endsWith(newCache));
     if(!cacheName)return false;
     const result=await (await caches.open(cacheName)).match('/local-trading-journal/');
-    return Boolean((await result?.text())?.includes('id="app-version">v1.24.0'));
+    return Boolean((await result?.text())?.includes('id="app-version">v1.24.1'));
   },{oldCache,newCache});
   for (let i=0;i<80 && !([...versionsSeen.values()].includes('redundant') && [...versionsSeen.values()].includes('activated'));i++) {
     await new Promise(resolve=>setTimeout(resolve,100));
@@ -66,17 +78,18 @@ const server=http.createServer(async(req,res)=>{
   const offline=await c.newPage();const response=await offline.goto(origin+prefix);
   console.log('response',response.status(),response.fromServiceWorker(),(await response.text()).match(/id="app-version">[^<]+/)[0]);
   assert.ok(response.fromServiceWorker());
-  assert.equal(await offline.evaluate(()=>APP_VERSION),'1.24.0');
+  assert.equal(await offline.evaluate(()=>APP_VERSION),'1.24.1');
   for (const file of ['index.html','js/app.js','js/bulk-trade-import-ui.js','js/screenshots.js','js/bulk-trade-update.js','js/bulk-trade-update-ui.js','js/legacy-trade-history.js','js/market-data.js','js/market-sync.js']) {
     const fromWorker = await offline.evaluate(async file=>(await fetch(file)).text(),file);
     assert.equal(fromWorker,await fs.readFile(path.join(next,file),'utf8'),file);
   }
   await offline.waitForFunction(()=>navigator.serviceWorker.controller && load().length===1);
   await offline.waitForFunction(()=>load().length===1);
-  assert.equal(await offline.locator('#app-version').innerText(),'v1.24.0');
+  assert.equal(await offline.locator('#app-version').innerText(),'v1.24.1');
   assert.deepEqual(await offline.evaluate(async()=>await screenshotsForBackup(await dbSnapshot())),before);
   assert.equal(await offline.evaluate(()=>typeof cursorMatch),'function');
-  console.log('PASS v'+sourceVersion+' → v1.24.0 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event and image');
+  if(marketBefore) assert.deepEqual(await offline.evaluate(day=>marketRead('days',['binance-oi',day]),marketBefore.day),marketBefore.block);
+  console.log('PASS v'+sourceVersion+' → v1.24.1 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event, image and market data');
   console.log('1 tests passed');
  }finally{await b.close();server.close();await fs.rm(old,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});

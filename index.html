@@ -20,7 +20,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.24.0</div>
+    <div class="logo-version" id="app-version">v1.24.1</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -1179,6 +1179,24 @@
     <button type="button" id="market-restore">市場データを復元・統合</button>
     <input type="file" id="market-file" accept=".ltjmd" hidden>
   </div>
+</dialog>
+<dialog id="market-restore-dialog" aria-labelledby="market-restore-title" lang="ja">
+  <header><h2 id="market-restore-title">市場データの復元・統合</h2></header>
+  <p id="market-restore-filename"></p>
+  <p id="market-restore-status" role="status" aria-live="polite"></p>
+  <dl id="market-restore-details" class="market-details" hidden>
+    <div><dt>読み込んだデータ</dt><dd id="market-restore-read"></dd></div>
+    <div><dt>保存済み（今回）</dt><dd id="market-restore-saved"></dd></div>
+    <div><dt>新規追加</dt><dd id="market-restore-added"></dd></div>
+    <div><dt>重複スキップ</dt><dd id="market-restore-skipped"></dd></div>
+    <div><dt>欠損から正常に更新</dt><dd id="market-restore-repaired"></dd></div>
+    <div><dt>欠損管理情報の更新</dt><dd id="market-restore-metadata"></dd></div>
+    <div><dt>復元エラー</dt><dd id="market-restore-errors"></dd></div>
+    <div><dt>保存に失敗したデータ</dt><dd id="market-restore-failed"></dd></div>
+    <div><dt>未処理</dt><dd id="market-restore-remaining"></dd></div>
+  </dl>
+  <p id="market-restore-reason"></p>
+  <form method="dialog"><button id="market-restore-close" disabled>閉じる</button></form>
 </dialog>
 <script src="js/market-data.js"></script>
 <script src="js/market-storage.js"></script>

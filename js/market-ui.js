@@ -213,6 +213,83 @@ async function marketUtility(task, success) {
   }
 }
 
+// Reserve the utility slot before opening the native picker. Its visibility
+// events can arrive before either change or cancel.
+let marketRestorePicking = false;
+
+function marketBeginRestoreSelection(fileInput) {
+  if (marketUtilityBusy || marketSyncController) return;
+  marketRestorePicking = true;
+  marketUtilityBusy = true;
+  marketProgress = '復元するファイルを選択中…';
+  marketChanged();
+  try { fileInput.click(); }
+  catch (error) {
+    marketCancelRestoreSelection();
+    marketSyncResult = error.message || 'ファイル選択画面を開けませんでした';
+    marketChanged();
+  }
+}
+
+function marketCancelRestoreSelection() {
+  if (!marketRestorePicking) return;
+  marketRestorePicking = false;
+  marketUtilityBusy = false;
+  marketProgress = '';
+  marketChanged();
+}
+
+async function marketRestoreSelected(file) {
+  const reserved = marketRestorePicking;
+  marketRestorePicking = false;
+  const dialog = document.getElementById('market-restore-dialog');
+  const field = id => document.getElementById('market-restore-' + id);
+  if (dialog.open && field('close').disabled) return;
+  const report = marketRestoreReport();
+  const status = field('status');
+  let error = null;
+  const busy = !reserved && (marketUtilityBusy || marketSyncController);
+  if (!busy) marketUtilityBusy = true;
+  field('filename').textContent = file.name;
+  field('details').hidden = true;
+  field('reason').textContent = '';
+  field('close').disabled = true;
+  status.textContent = 'ファイルを検証中…';
+  if (!dialog.open) dialog.showModal();
+  try {
+    if (busy) throw new Error('同期または市場データの処理が進行中です。完了後に同じファイルを選び直してください。');
+    await marketExclusive(() => marketRestoreBackup(file, report, message => { status.textContent = message; }), () => {
+      throw new Error('別タブで市場データを処理中です。完了後に同じファイルを選び直してください。');
+    });
+  } catch (failure) {
+    error = failure;
+  } finally {
+    if (!busy) {
+      marketProgress = '';
+      marketUtilityBusy = false;
+    }
+    const saved = report.added + report.repaired + report.metadata;
+    const unprocessed = report.validated ? report.read - saved - report.skipped - report.failed : null;
+    const counts = { read: report.validated ? report.read : null, saved,
+      added: report.added, skipped: report.skipped, repaired: report.repaired, metadata: report.metadata,
+      errors: error ? 1 : 0, failed: report.failed, remaining: unprocessed };
+    for (const [id, value] of Object.entries(counts)) {
+      field(id).textContent = value === null ? '未確定' : value.toLocaleString('ja-JP') + '件';
+    }
+    status.textContent = error ? (saved ? '復元は一部保存して停止しました' : '復元に失敗しました') : '復元が完了しました';
+    if (error) {
+      const reason = error.name === 'QuotaExceededError' ? 'ブラウザの保存容量が不足しています。' : error.message;
+      const retry = report.validated ? '原因を解消した後、同じファイルを再実行できます。保存済み分は保持されます。'
+        : '排他や容量の問題を解消するか、有効なバックアップを選び直してください。';
+      field('reason').textContent = `${reason} ${retry}`;
+    }
+    field('details').hidden = false;
+    field('close').disabled = false;
+    field('close').focus();
+    marketChanged();
+  }
+}
+
 function marketManualRange(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -248,12 +325,18 @@ function initMarketControls() {
     marketChanged();
   };
   byId('backup').onclick = () => void marketUtility(marketDownloadBackup, '市場データのバックアップを書き出しました');
-  byId('restore').onclick = () => byId('file').click();
-  byId('file').onchange = event => {
-    const file = event.target.files[0];
-    event.target.value = '';
-    if (file) void marketUtility(() => marketRestoreBackup(file), '市場データを統合しました');
+  const fileInput = byId('file');
+  byId('restore').onclick = () => marketBeginRestoreSelection(fileInput);
+  fileInput.addEventListener('cancel', marketCancelRestoreSelection);
+  fileInput.onchange = () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (file) void marketRestoreSelected(file);
+    else marketCancelRestoreSelection();
   };
+  byId('restore-dialog').addEventListener('cancel', event => {
+    if (byId('restore-close').disabled) event.preventDefault();
+  });
 }
 
 initMarketControls();

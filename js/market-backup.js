@@ -200,7 +200,17 @@ async function marketBackupManifest(file, now) {
   return { manifest, start: 12 + size };
 }
 
-async function marketRestoreBackup(file) {
+function marketRestoreReport() {
+  return { read: 0, added: 0, skipped: 0, repaired: 0, metadata: 0, failed: 0, validated: false };
+}
+
+async function marketRestoreBackup(file, report = marketRestoreReport(), progress = () => {}) {
+  const announce = message => {
+    marketProgress = message;
+    progress(message);
+    marketChanged();
+  };
+  announce('ファイルを検証中…');
   const now = Date.now();
   const { manifest, start } = await marketBackupManifest(file, now);
   // Validate every frame before touching the destination. Re-read one frame
@@ -214,41 +224,64 @@ async function marketRestoreBackup(file) {
       const incoming = marketDecodeDay(series, day, await file.slice(offset, offset + length).arrayBuffer(), now);
       offset += length;
       if (i % 30 === 0) {
+        announce(`${validateOnly ? 'ファイルを検証中' : '復元中'} · ${i}/${manifest.days.length}区画`);
         if (!validateOnly) await marketCheckSpace();
-        marketProgress = `${validateOnly ? 'バックアップ検証' : '復元'} · ${i}/${manifest.days.length}区画`;
-        marketChanged();
       }
       if (validateOnly) {
         const summary = marketDayIndex(incoming, series);
+        report.read += summary.attempted.reduce((count, [from,to]) => count + (to - from) / series.step, 0);
         if (summary.first !== null) {
           earliest = Math.min(earliest, summary.first);
           latest = Math.max(latest, summary.last);
         }
-      } else await marketWriteDay(series, day, current => {
-        const localRuns = marketRetryRuns(current);
-        const incomingRuns = marketRetryRuns(incoming);
-        const slots = Array(current.status.length);
-        for (let slot = 0; slot < current.status.length; slot++) {
-          const next = incoming.status[slot];
-          if (!marketHasValue(current.status[slot]) && next !== MARKET_STATUS.pending &&
-              (marketHasValue(next) || current.status[slot] === MARKET_STATUS.pending)) {
-            current.status[slot] = next;
-            current.columns.forEach((column, index) => { column[slot] = incoming.columns[index][slot]; });
+      } else {
+        const counts = await marketWriteDay(series, day, current => {
+          const counts = { added: 0, skipped: 0, repaired: 0, metadata: 0 };
+          const localRuns = marketRetryRuns(current);
+          const incomingRuns = marketRetryRuns(incoming);
+          const slots = Array(current.status.length);
+          for (let slot = 0; slot < current.status.length; slot++) {
+            const next = incoming.status[slot];
+            const before = current.status[slot];
+            const newSlot = before === MARKET_STATUS.pending && next !== MARKET_STATUS.pending;
+            const repaired = !newSlot && !marketHasValue(before) && marketHasValue(next);
+            if (newSlot || repaired) {
+              current.status[slot] = next;
+              current.columns.forEach((column, index) => { column[slot] = incoming.columns[index][slot]; });
+            }
+            let metadataChanged = false;
+            if (marketIsGap(current.status[slot])) {
+              const local = marketRetryAtSlot(localRuns, slot);
+              const imported = marketRetryAtSlot(incomingRuns, slot);
+              const preferred = !local || (imported && (imported[2] > local[2] ||
+                (imported[2] === local[2] && imported[3] > local[3]))) ? imported : local;
+              if (preferred) slots[slot] = preferred.slice(2);
+              metadataChanged = Boolean(preferred && preferred !== local);
+            }
+            if (next !== MARKET_STATUS.pending) {
+              if (newSlot) counts.added++;
+              else if (repaired) counts.repaired++;
+              else if (metadataChanged) counts.metadata++;
+              else counts.skipped++;
+            }
           }
-          if (marketIsGap(current.status[slot])) {
-            const local = marketRetryAtSlot(localRuns, slot);
-            const imported = marketRetryAtSlot(incomingRuns, slot);
-            const preferred = !local || (imported && (imported[2] > local[2] ||
-              (imported[2] === local[2] && imported[3] > local[3]))) ? imported : local;
-            if (preferred) slots[slot] = preferred.slice(2);
-          }
-        }
-        current.retries = marketCompactRetries(slots);
-      });
+          current.retries = marketCompactRetries(slots);
+          return counts;
+        }).catch(error => {
+          report.failed = incoming.status.reduce((count, status) => count + (status !== MARKET_STATUS.pending), 0);
+          throw error;
+        });
+        // marketWriteDay resolves only after the transaction commits.
+        for (const key of Object.keys(counts)) report[key] += counts[key];
+      }
     }
     const actual = [earliest, latest].map(value => Number.isFinite(value) ? value : null);
     if (validateOnly && !manifest.period.every((time, i) => time === actual[i])) {
       throw new Error('バックアップの記載期間がデータと一致しません');
+    }
+    if (validateOnly) {
+      report.validated = true;
+      announce(`復元中 · 0/${manifest.days.length}区画`);
     }
   }
   for (const [id, ranges] of manifest.requested) {
@@ -257,4 +290,5 @@ async function marketRestoreBackup(file) {
     if (id === 'binance-oi') merged.expiredRanges = marketMergeRanges([...(status.expiredRanges || []), ...manifest.oiExpired]);
     await marketSetting(id, merged);
   }
+  return report;
 }
