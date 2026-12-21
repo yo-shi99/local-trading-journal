@@ -35,24 +35,19 @@ function marketWindows(series, block, start, end, { now, force, checkRecent }) {
   const expired = series.id === 'binance-oi' ? marketOiRetentionStart(now) : 0;
   for (let time = start; time < end; time += series.step) {
     const status = block?.status[(time - day) / series.step] ?? MARKET_STATUS.pending;
-    let kind;
-    if (time < expired) {
-      if (!marketHasValue(status) && status !== MARKET_STATUS.expired) kind = 'expired';
-    } else if (status === MARKET_STATUS.pending || force || (checkRecent && time >= recent) ||
-        (!marketHasValue(status) && status !== MARKET_STATUS.expired && now >= (block?.retryAt || 0))) {
-      kind = 'fetch';
-    }
-    if (!kind) continue;
+    if (time < expired) continue;
+    const needsFetch = status === MARKET_STATUS.pending || force || (checkRecent && time >= recent) ||
+      (!marketHasValue(status) && status !== MARKET_STATUS.expired && now >= (block?.retryAt || 0));
+    if (!needsFetch) continue;
     const last = ranges.at(-1);
-    if (last?.kind === kind && last.end === time && time - last.start < max) last.end += series.step;
-    else ranges.push({ kind, start: time, end: time + series.step });
+    if (last?.end === time && time - last.start < max) last.end += series.step;
+    else ranges.push({ start: time, end: time + series.step });
   }
   return ranges;
 }
 
 async function marketSyncSeries(series, from, to, options, signal, previous) {
-  const newestFirst = series.id === 'binance-oi';
-  const expiredThrough = newestFirst ? marketOiRetentionStart(options.now) : 0;
+  const expiredThrough = series.id === 'binance-oi' ? marketOiRetentionStart(options.now) : 0;
   const start = Math.max(0, expiredThrough, Math.ceil(from / series.step) * series.step);
   const end = Math.min(marketFloor(to, series.step), marketEnd(series, options.now));
   const firstDay = marketFloor(start, MARKET_DAY);
@@ -67,7 +62,8 @@ async function marketSyncSeries(series, from, to, options, signal, previous) {
   // boundary, so years of unavailable snapshots occupy no empty day blocks.
   for (let step = 0; step < count && start < end; step++) {
     signal.throwIfAborted();
-    const day = newestFirst ? lastDay - step * MARKET_DAY : firstDay + step * MARKET_DAY;
+    // Keep the most useful recent coverage even when the provider rejects older history.
+    const day = lastDay - step * MARKET_DAY;
     const left = Math.max(start, day, expiredThrough);
     const right = Math.min(end, day + MARKET_DAY);
     if (left >= right) break;
