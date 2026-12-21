@@ -7,38 +7,115 @@ const MONITOR_SERIES = ['grvt-trade', 'grvt-mark', 'binance-spot', 'binance-futu
 const MONITOR_STATUS = ['idle', 'range', 'tracking', 'partial', 'failed'];
 const MONITOR_LEVEL = { 0: '通常', 14: '注意', 25: '警告', 28: '最終警告', 30: '取得可能期間超過' };
 const MONITOR_FIELDS = ['version', 'at', 'latest', 'oldest', 'expired', 'status', 'enabled'];
+const MONITOR_NORMAL = ['tracking', 'partial', 'failed'];
+const MONITOR_WINDOW_SLOTS = MONITOR_RETENTION / MONITOR_OI_STEP;
+const MONITOR_BITMAP_LENGTH = MONITOR_WINDOW_SLOTS / 4;
+
+function monitorMode(status) {
+  return MONITOR_NORMAL.includes(status) ? 'normal' : status;
+}
+
+function monitorWindow(at) {
+  return [Math.max(0, Math.ceil((at - MONITOR_RETENTION) / MONITOR_OI_STEP) * MONITOR_OI_STEP),
+    Math.floor(at / MONITOR_OI_STEP) * MONITOR_OI_STEP];
+}
+
+// A bit per missing five-minute OI slot, covering at most 30 days. The
+// bounded hex encoding preserves disjoint gaps without sending price data.
+function monitorEncodeGaps(spans, at) {
+  const [start, end] = monitorWindow(at);
+  const digits = new Uint8Array(MONITOR_BITMAP_LENGTH);
+  for (const [from, to] of spans) {
+    for (let time = Math.max(from, start); time < Math.min(to, end); time += MONITOR_OI_STEP) {
+      const slot = (time - start) / MONITOR_OI_STEP;
+      digits[Math.floor(slot / 4)] |= 1 << (slot % 4);
+    }
+  }
+  return Array.from(digits, digit => digit.toString(16)).join('').replace(/0+$/, '');
+}
+
+function monitorDecodeGaps(bits, at) {
+  const [start, end] = monitorWindow(at);
+  const spans = [];
+  for (let index = 0; index < bits.length; index++) {
+    const digit = parseInt(bits[index], 16);
+    for (let bit = 0; bit < 4; bit++) {
+      const time = start + (index * 4 + bit) * MONITOR_OI_STEP;
+      if (!(digit & (1 << bit))) continue;
+      if (time >= end) throw new Error('監視データの未取得区間が不正です');
+      const last = spans.at(-1);
+      if (last?.[1] === time) last[1] += MONITOR_OI_STEP;
+      else spans.push([time, time + MONITOR_OI_STEP]);
+    }
+  }
+  return spans;
+}
 
 function validateMonitorSnapshot(value, now) {
+  const legacy = value?.version === 1;
+  const fields = legacy ? MONITOR_FIELDS : MONITOR_FIELDS.map(key => key === 'oldest' ? 'missing' : key);
   const validTime = (time, boundary) => time === null || (Number.isSafeInteger(time) &&
     time >= 0 && time <= value.at && time % boundary === 0);
-  if (!value || Object.keys(value).length !== MONITOR_FIELDS.length ||
-      !MONITOR_FIELDS.every(key => Object.hasOwn(value, key)) || value.version !== 1 ||
+  if (!value || ![1, 2].includes(value.version) || Object.keys(value).length !== fields.length ||
+      !fields.every(key => Object.hasOwn(value, key)) ||
       !Number.isSafeInteger(value.at) || value.at <= 0 || value.at > now + MONITOR_OI_STEP ||
       !Array.isArray(value.latest) || value.latest.length !== MONITOR_SERIES.length ||
       !Array.from(value.latest).every((time, i) => validTime(time, i === 4 ? MONITOR_OI_STEP : 60_000)) ||
-      !validTime(value.oldest, MONITOR_OI_STEP) ||
-      (value.oldest !== null && value.oldest < value.at - MONITOR_RETENTION - MONITOR_OI_STEP) ||
-      !MONITOR_STATUS.includes(value.status) || typeof value.expired !== 'boolean' || typeof value.enabled !== 'boolean') {
+      !MONITOR_STATUS.includes(value.status) || typeof value.enabled !== 'boolean') {
     throw new Error('監視データの形式が不正です');
+  }
+  if (legacy) {
+    if (!validTime(value.oldest, MONITOR_OI_STEP) ||
+        (value.oldest !== null && value.oldest < value.at - MONITOR_RETENTION - MONITOR_OI_STEP) ||
+        typeof value.expired !== 'boolean') throw new Error('旧監視データが不正です');
+  } else {
+    const [windowStart] = monitorWindow(value.at);
+    if (typeof value.missing !== 'string' || value.missing.length > MONITOR_BITMAP_LENGTH || /[^0-9a-f]/.test(value.missing) ||
+        (value.expired !== null && (!Array.isArray(value.expired) || value.expired.length !== 2 ||
+          !value.expired.every(time => time !== null && validTime(time, MONITOR_OI_STEP)) ||
+          value.expired[0] >= value.expired[1] || value.expired[1] > windowStart))) {
+      throw new Error('監視データの未取得区間が不正です');
+    }
+    monitorDecodeGaps(value.missing, value.at);
   }
   return value;
 }
 
-function monitorRisk(snapshot, now) {
-  const candidates = [];
-  if (snapshot.oldest !== null) candidates.push({ start: snapshot.oldest, projected: false });
+function monitorIntervals(snapshot) {
+  const legacy = snapshot.version === 1;
+  const normal = monitorMode(snapshot.status) === 'normal';
+  const spans = legacy ? (snapshot.oldest === null ? [] : [[snapshot.oldest, snapshot.oldest + MONITOR_OI_STEP]])
+    : monitorDecodeGaps(snapshot.missing, snapshot.at);
+  if (!legacy && snapshot.expired) spans.unshift(snapshot.expired);
   const latest = snapshot.latest[4];
-  if (latest !== null && ['tracking', 'partial', 'failed'].includes(snapshot.status) &&
-      latest + MONITOR_OI_STEP < Math.floor(now / MONITOR_OI_STEP) * MONITOR_OI_STEP &&
-      (snapshot.oldest === null || latest + MONITOR_OI_STEP > snapshot.oldest)) {
-    candidates.push({ start: latest + MONITOR_OI_STEP, projected: true });
+  let projected = null;
+  if (normal && !legacy) projected = monitorWindow(snapshot.at)[1];
+  if (normal && legacy && latest !== null && (snapshot.oldest === null || latest + MONITOR_OI_STEP > snapshot.oldest)) {
+    projected = latest + MONITOR_OI_STEP;
   }
-  candidates.sort((a, b) => a.start - b.start);
-  const oldest = candidates.find(item => now - item.start < MONITOR_RETENTION);
-  const expired = candidates.filter(item => now - item.start >= MONITOR_RETENTION);
+  if (projected !== null) spans.push([projected, Infinity]);
+  const intervals = [];
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    const last = intervals.at(-1);
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else intervals.push({ start, end });
+  }
+  return { intervals, projected };
+}
+
+function monitorRisk(snapshot, now) {
+  const { intervals, projected } = monitorIntervals(snapshot);
+  const end = Math.floor(now / MONITOR_OI_STEP) * MONITOR_OI_STEP;
+  const afterExpiry = (Math.floor((now - MONITOR_RETENTION) / MONITOR_OI_STEP) + 1) * MONITOR_OI_STEP;
+  const oldest = intervals.map(item => ({ start: Math.max(item.start, afterExpiry),
+    end:item.end })).find(item => item.start < Math.min(item.end, end));
+  const expired = intervals.filter(item => item.start < Math.min(afterExpiry, end));
   const age = oldest ? Math.floor((now - oldest.start) / MONITOR_DAY) : 0;
   const level = age >= 28 ? 28 : age >= 25 ? 25 : age >= 14 ? 14 : 0;
-  return { oldest, expired, level, remaining: oldest ? Math.ceil((oldest.start + MONITOR_RETENTION - now) / MONITOR_DAY) : null,
+  return { oldest, expired, level, projected,
+    insufficient: snapshot.status !== 'idle' && projected === null && !oldest &&
+      (snapshot.latest[4] === null || (snapshot.version === 1 && monitorMode(snapshot.status) === 'normal')),
+    remaining: oldest ? Math.ceil((oldest.start + MONITOR_RETENTION - now) / MONITOR_DAY) : null,
     stale: now - snapshot.at >= MONITOR_STALE };
 }
 
@@ -53,20 +130,23 @@ function monitorDecide(snapshot, previous, now) {
   const risk = monitorRisk(snapshot, now);
   const today = monitorTokyoDay(now);
   const time = value => new Date(value).toISOString();
-  const expired = risk.expired.filter(item => item.start > (state.expiredThrough ?? -1));
-  if (expired.length) {
-    for (const item of expired) {
-      messages.push(`Binance先物OI · 取得可能期間超過 · 未取得開始 ${time(item.start)} · 残り0日 · 提供期限 ${time(item.start + MONITOR_RETENTION)}${item.projected ? '（最終報告からの推定）' : ''}`);
-      state.expiredThrough = item.start;
-    }
-    state.expiredFlag = true;
-  } else if (snapshot.expired && !state.expiredFlag) {
-    messages.push('Binance先物OI · 取得可能期間超過 · 残り0日 · 最新の端末報告に提供範囲外の欠損あり');
-    state.expiredFlag = true;
-  } else if (!snapshot.expired && !risk.expired.length) state.expiredFlag = false;
+  const baseline = state.baselineThrough ?? (snapshot.version === 2 ? snapshot.expired?.[1] ?? 0 : 0);
+  state.baselineThrough = baseline;
+  for (const item of risk.expired) {
+    const start = Math.max(item.start, baseline);
+    if (start >= item.end || start + MONITOR_RETENTION > now || start <= (state.expiredThrough ?? -1)) continue;
+    const previouslyNotified = state.expiredThrough >= item.start && state.expiredThrough < item.end;
+    if (previouslyNotified) continue;
+    messages.push(`Binance先物OI · 取得可能期間超過 · 未取得開始 ${time(start)} · 残り0日 · 提供期限 ${time(start + MONITOR_RETENTION)}${risk.projected !== null && start >= risk.projected ? '（最終報告からの推定）' : ''}`);
+    state.expiredThrough = start;
+  }
+  if (risk.insufficient && !state.insufficient) {
+    messages.push('Binance先物OI · 監視情報不足 · 最終取得日時または未取得区間を確認できません。アプリを開いて監視情報を更新してください。');
+  }
+  state.insufficient = risk.insufficient;
   if (!risk.level || risk.level < (state.level || 0)) state.level = 0;
   if (risk.level && (risk.level > (state.level || 0) || (risk.level === 28 && state.day !== today))) {
-    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.oldest.projected ? '（最終報告からの推定）' : ''}`);
+    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.projected !== null && risk.oldest.start >= risk.projected ? '（最終報告からの推定）' : ''}`);
     state.level = risk.level;
     state.day = today;
   }
@@ -83,10 +163,13 @@ function monitorAccept(current, incoming, now) {
   const alerted = { ...current.alerted };
   const risk = monitorRisk(incoming, incoming.at);
   if (!incoming.enabled || !risk.level || risk.level < (alerted.level || 0)) alerted.level = 0;
-  if (!incoming.expired && !risk.expired.length) alerted.expiredFlag = false;
+  if (incoming.enabled && (!current.snapshot?.enabled || current.snapshot.version !== incoming.version)) {
+    alerted.baselineThrough = incoming.version === 2 ? incoming.expired?.[1] ?? 0 : 0;
+  }
+  if (!risk.insufficient) alerted.insufficient = false;
   return { snapshot: incoming, alerted };
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  MONITOR_DAY, MONITOR_SERIES, validateMonitorSnapshot, monitorRisk, monitorDecide, monitorAccept,
+  MONITOR_DAY, MONITOR_SERIES, monitorEncodeGaps, monitorMode, validateMonitorSnapshot, monitorRisk, monitorDecide, monitorAccept,
 };

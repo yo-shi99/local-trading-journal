@@ -2,6 +2,7 @@
 // under monitor-auth in the market DB, outside both backup exporters.
 const MONITOR_REPO = 'yo-shi99/local-trading-journal-monitor';
 const MONITOR_API = 'https://api.github.com/repos/' + MONITOR_REPO;
+const MONITOR_API_VERSION = '2026-03-10';
 const MONITOR_WORKFLOW = '/actions/workflows/market-monitor.yml';
 const MONITOR_LOCK = 'trading-journal-market-monitor-client';
 let monitorBusy = false;
@@ -21,6 +22,7 @@ async function monitorApi(token, path, body) {
     response = await fetch(MONITOR_API + path, {
       method: body ? 'POST' : 'GET',
       headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token,
+        'X-GitHub-Api-Version': MONITOR_API_VERSION,
         ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
@@ -67,23 +69,26 @@ async function monitorSnapshot(enabled, now = Date.now()) {
   const [rows, sync, oi] = await Promise.all([marketIndex(), marketSetting('sync'), marketSetting('binance-oi')]);
   const latest = MONITOR_SERIES.map(id => rows.reduce((max, row) =>
     row.series === id && row.last !== null ? Math.max(max ?? 0, row.last) : max, null));
-  const plan = sync?.start == null ? [] : [[sync.start, now]];
+  const plan = sync?.start < now ? [[sync.start, now]] : [];
   const summary = marketSummary(MARKET_SERIES['binance-oi'], rows.filter(row => row.series === 'binance-oi'), oi || {}, plan, now);
-  const oldest = summary.spans.find(span => span.reason !== MARKET_STATUS.expired)?.from ?? null;
+  const expired = marketMergeRanges(summary.spans.filter(span => span.reason === MARKET_STATUS.expired)
+    .map(({from,to}) => [from,to])).at(-1) ?? null;
+  const missing = monitorEncodeGaps(summary.spans.filter(span => span.reason !== MARKET_STATUS.expired)
+    .map(({from,to}) => [from,to]), now);
   const status = plan.length ? (oi?.code === 'success' ? 'tracking'
     : oi?.code === 'partial' || !oi?.code ? 'partial' : 'failed')
     : oi?.requested?.length ? 'range' : 'idle';
-  return validateMonitorSnapshot({ version:1, at:now, latest, oldest,
-    expired:summary.spans.some(span => span.reason === MARKET_STATUS.expired), status, enabled }, now);
+  return validateMonitorSnapshot({ version:2, at:now, latest, missing, expired, status, enabled }, now);
 }
 
 function monitorShouldSend(before, after, now, manual = false) {
-  if (!before || before.enabled !== after.enabled || before.expired !== after.expired || now - before.at >= MONITOR_DAY) return true;
-  if (manual) return now - before.at >= MARKET_MINUTE;
+  if (!before || before.version !== after.version || before.enabled !== after.enabled ||
+      monitorMode(before.status) !== monitorMode(after.status) ||
+      (before.expired?.[0] ?? null) !== (after.expired?.[0] ?? null) || now - before.at >= MONITOR_DAY) return true;
   const old = monitorRisk(before, now);
   const next = monitorRisk(after, now);
   return old.level !== next.level || Boolean(old.expired.length) !== Boolean(next.expired.length) ||
-    (before.status === 'idle') !== (after.status === 'idle');
+    old.insufficient !== next.insufficient || (manual && now - before.at >= MARKET_MINUTE);
 }
 
 async function monitorDispatch(token, pending) {
@@ -91,7 +96,7 @@ async function monitorDispatch(token, pending) {
   const inputs = { mode, request_id:requestId };
   if (snapshot) inputs.snapshot = JSON.stringify(snapshot);
   const receipt = await monitorApi(token, MONITOR_WORKFLOW + '/dispatches', {
-    ref:'main', inputs, return_run_details:true,
+    ref:'main', inputs,
   });
   const id = Number.isSafeInteger(receipt?.workflow_run_id) && receipt.workflow_run_id > 0 ? receipt.workflow_run_id : null;
   return { ...pending, id, acceptedAt:Date.now() };
@@ -293,9 +298,12 @@ async function monitorRender() {
       : auth?.enabled ? (delivery?.snapshot?.enabled ? '有効・反映確認済み' : '有効・未反映')
       : (delivery?.snapshot?.enabled || dispatched) ? '端末は無効・GitHub側の停止は未確認' : '無効';
     const risk = monitorRisk(snapshot, Date.now());
-    const expired = risk.expired.length || snapshot.expired;
-    monitorField('level').textContent = [MONITOR_LEVEL[risk.level], expired ? MONITOR_LEVEL[30] : ''].filter(Boolean).join(' · ');
-    monitorField('remaining').textContent = risk.remaining === null ? '取得可能範囲の欠損なし' : `${risk.remaining}日`;
+    monitorField('level').textContent = snapshot.status === 'idle' ? '監視対象未設定'
+      : risk.insufficient ? '監視情報不足' : MONITOR_LEVEL[risk.level];
+    monitorField('known-expiry').textContent = snapshot.expired
+      ? `${marketDateLabel(snapshot.expired[0])} ～ ${marketDateLabel(snapshot.expired[1])}（終了を含まない）` : 'なし';
+    monitorField('remaining').textContent = risk.insufficient || snapshot.status === 'idle' ? '判定不可'
+      : risk.remaining === null ? '現在の欠損なし' : `${risk.remaining}日`;
     monitorField('sent').textContent = marketDateLabel(delivery?.sentAt);
     monitorField('confirmed').textContent = marketDateLabel(delivery?.confirmedAt);
     monitorField('error').textContent = delivery?.error || '';

@@ -43,7 +43,7 @@ function main() {
     const { revision, current } = loadState(now);
     if (mode === 'update') {
       const input = process.env.MONITOR_SNAPSHOT || '';
-      if (input.length > 1500) throw new Error('監視データが大きすぎます');
+      if (input.length > 3000) throw new Error('監視データが大きすぎます');
       const next = monitorAccept(current, JSON.parse(input), now);
       if (next !== current) saveState(revision, next);
       else fs.appendFileSync(process.env.GITHUB_OUTPUT, 'superseded=true\n');

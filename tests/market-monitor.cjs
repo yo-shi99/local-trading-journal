@@ -12,14 +12,14 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     const context = await browser.newContext({ viewport:{width:360,height:780},isMobile:true,hasTouch:true });
     const posts = [], requests = [], runs = new Map();
     let allowPrivacy = true, outcome = 'queued', transport = 'ok';
-    const cors = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
+    const cors = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type,x-github-api-version',
       'access-control-allow-methods':'GET,POST,OPTIONS' };
     await context.route('https://api.github.com/**', async route => {
       const request=route.request();
       const path=new URL(request.url()).pathname;
       const reply=(status,json)=>route.fulfill({status,headers:cors,json});
       if (request.method()==='OPTIONS') return route.fulfill({status:204,headers:cors});
-      requests.push(path);
+      requests.push({path,apiVersion:request.headers()['x-github-api-version']});
       if (!path.startsWith('/repos/'+repository)) return reply(400,{});
       if (transport==='network') return route.abort();
       if (transport==='expired') return reply(401,{message:fakeToken});
@@ -61,8 +61,8 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
       await monitorProcess();
       const now=Date.now(), day=marketFloor(now-20*MARKET_DAY,MARKET_DAY);
       const series=MARKET_SERIES['binance-oi'];
-      await marketSetting('sync',{start:day});
-      await marketSetting('binance-oi',{code:'network'});
+      await marketSetting('binance-oi',{code:'network',requested:[[day,marketFloor(now,series.step)]]});
+      window.monitorTestStart=day;
       await marketApplyWindow(series,day,day,day+series.step,new Map(),MARKET_STATUS.missing);
       const last=marketFloor(now,series.step)-series.step;
       await marketApplyWindow(series,marketFloor(last,MARKET_DAY),last,last+series.step,
@@ -79,13 +79,15 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     outcome='success';
     await waitDelivery(state=>Boolean(state.confirmedAt)&&!state.busy);
     const sent=JSON.parse(posts[0].inputs.snapshot);
-    assert.deepEqual(Object.keys(sent),['version','at','latest','oldest','expired','status','enabled']);
-    assert.equal(sent.oldest,await page.evaluate(async()=>(await marketSetting('sync')).start));
-    assert.ok(sent.latest[4]>sent.oldest);
-    assert.equal(sent.status,'failed');
+    assert.deepEqual(Object.keys(sent),['version','at','latest','missing','expired','status','enabled']);
+    assert.equal(sent.version,2);
+    assert.equal(sent.status,'range');
+    assert.ok(sent.missing.length > 0);
+    assert.ok(sent.latest[4]>await page.evaluate(()=>monitorTestStart));
     const serialized=JSON.stringify(posts[0]);
     for(const secret of [fakeToken,'1234.56789','98765.4321']) assert.equal(serialized.includes(secret),false);
-    assert.equal(posts[0].return_run_details,true);
+    assert.equal(Object.hasOwn(posts[0],'return_run_details'),false);
+    assert.ok(requests.every(request=>request.apiVersion==='2026-03-10'));
     assert.equal(await page.locator('#monitor-token').inputValue(),'');
     assert.equal(await page.locator('#monitor-token').getAttribute('type'),'password');
     assert.equal(await page.evaluate(()=>{
@@ -94,7 +96,25 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     }),true);
     await page.evaluate(async()=>{await monitorProcess();await monitorProcess();});
     assert.equal(posts.length,1);
-    console.log('PASS 360px settings, saved OI gaps, metadata-only dispatch, queued versus reflected and deduplication');
+    await page.evaluate(async()=>{
+      await marketSetting('sync',{start:monitorTestStart});
+      await monitorProcess();
+    });
+    assert.equal(posts.length,2);
+    const normal=JSON.parse(posts[1].inputs.snapshot);
+    assert.equal(normal.status,'failed');
+    assert.equal(await page.evaluate(({sent,normal})=>
+      monitorDecodeGaps(normal.missing,normal.at)[0][0] === monitorDecodeGaps(sent.missing,sent.at)[0][0],{sent,normal}),true);
+    assert.deepEqual(await page.evaluate(()=>{
+      const now=Date.now(), base={version:2,at:now-1000,enabled:true,expired:null,latest:Array(5).fill(null),missing:''};
+      return ['idle','range','tracking','partial','failed'].map(before=>
+        ['idle','range','tracking','partial','failed'].map(after=>
+          monitorShouldSend({...base,status:before},{...base,status:after},now)));
+    }),[
+      [false,true,true,true,true],[true,false,true,true,true],
+      [true,true,false,false,false],[true,true,false,false,false],[true,true,false,false,false],
+    ]);
+    console.log('PASS 360px settings, range-to-normal, API version, metadata-only dispatch, reflection and deduplication');
 
     allowPrivacy=false;
     await page.evaluate(()=>monitorProcess('connect'));
@@ -111,7 +131,7 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     await page.evaluate(()=>monitorProcess('connect'));
     await visibleText('error',/接続できません/);
     transport='ok';
-    assert.equal(posts.length,1);
+    assert.equal(posts.length,2);
     await page.evaluate(async()=>marketSetting('monitor-delivery',{...await marketSetting('monitor-delivery'),retryAt:0}));
     outcome='failed';
     const confirmed=await page.evaluate(async()=>{
