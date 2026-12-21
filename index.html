@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/banking.css">
   <link rel="stylesheet" href="css/journal-mobile.css">
+  <link rel="stylesheet" href="css/market-data.css">
 </head>
 <!-- Remove journal-simple to restore the full interface; no data migration is needed. -->
 <body class="journal-simple">
@@ -19,7 +20,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.23.0</div>
+    <div class="logo-version" id="app-version">v1.24.0</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -41,6 +42,7 @@
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openBulkTradeUpdate()">既存Trade一括更新</button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openBulkTradeUpdate(true)">旧Tradeの約定履歴復元</button>
       <button class="util-dropdown-item" onclick="closeUtilDropdown(); openPineExport()">TradingView Pine Export</button>
+      <button class="util-dropdown-item" onclick="closeUtilDropdown(); openMarketData()">BTC市場データ管理</button>
       <div class="util-dropdown-divider"></div>
       <button class="util-dropdown-item backup-btn" onclick="backupData(); closeUtilDropdown()" title="Download a backup of all your trades">
         <span class="di-icon">&#128190;</span> バックアップ
@@ -1136,6 +1138,50 @@
 <script src="js/banking.js"></script>
 <script src="js/signal-intel.js"></script>
 <script src="js/llm-trade-plan.js"></script>
+<dialog id="market-dialog" aria-labelledby="market-title" lang="ja">
+  <header><h2 id="market-title">BTC市場データ</h2><form method="dialog"><button>閉じる</button></form></header>
+  <p>日時は日本時間で表示します。通知は未実装です。</p>
+  <p id="market-status" role="status" aria-live="polite"></p>
+  <p id="market-resume"></p>
+  <dl class="market-details">
+    <div><dt>取得開始予定</dt><dd id="market-plan">—</dd></div>
+    <div><dt>最終正常同期</dt><dd id="market-last">—</dd></div>
+    <div><dt>市場データ本体</dt><dd id="market-size">—</dd></div>
+    <div><dt>使用量 / クォータ</dt><dd id="market-quota">—</dd></div>
+    <div><dt>永続保存</dt><dd id="market-persisted">—</dd></div>
+  </dl>
+  <div class="market-actions">
+    <button type="button" id="market-now">今すぐ同期</button>
+    <button type="button" id="market-pause">中断</button>
+    <button type="button" id="market-persist">永続保存を要求</button>
+  </div>
+  <details class="market-card">
+    <summary>期間を指定して取得</summary>
+    <form id="market-range-form">
+      <label>開始（日本時間）<input type="datetime-local" name="from" required></label>
+      <label>終了（日本時間・終了時刻を含まない）<input type="datetime-local" name="to" required></label>
+      <button id="market-range">指定期間を取得</button>
+    </form>
+  </details>
+  <details class="market-card">
+    <summary>既存の取引日時のタイムゾーン</summary>
+    <form id="market-offset-form">
+      <label>UTCオフセット（分、JSTは540）<input type="number" id="market-offset" min="-840" max="840" step="1" value="540" required></label>
+      <button id="market-offset-save">保存</button>
+    </form>
+  </details>
+  <div id="market-series"></div>
+  <div class="market-actions">
+    <button type="button" id="market-backup">市場データをバックアップ</button>
+    <button type="button" id="market-restore">市場データを復元・統合</button>
+    <input type="file" id="market-file" accept=".ltjmd" hidden>
+  </div>
+</dialog>
+<script src="js/market-data.js"></script>
+<script src="js/market-storage.js"></script>
+<script src="js/market-sync.js"></script>
+<script src="js/market-backup.js"></script>
+<script src="js/market-ui.js"></script>
 <script src="js/app.js"></script>
 <script src="js/trade-mutations.js"></script>
 <script src="js/trade-period.js"></script>

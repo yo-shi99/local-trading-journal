@@ -36,7 +36,16 @@ TPO / Market Profile: Poor Lowあり
     const page = await context.newPage(), errors = [], dialogs = [], external = [];
     const accept = async d => { dialogs.push(d.message()); await d.accept(); };
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', accept);
-    page.on('request', request => { if (new URL(request.url()).origin !== new URL(base).origin) external.push(request.url()); });
+    const publicMarketEndpoints = new Set([
+      'https://market-data.grvt.io/full/v1/kline', 'https://api.binance.com/api/v3/klines',
+      'https://fapi.binance.com/fapi/v1/klines', 'https://fapi.binance.com/futures/data/openInterestHist',
+    ]);
+    const endpoint = value => { const url = new URL(value); return url.origin + url.pathname; };
+    await page.route(url => publicMarketEndpoints.has(endpoint(url)), route => route.abort());
+    page.on('request', request => {
+      if (new URL(request.url()).origin !== new URL(base).origin &&
+          !publicMarketEndpoints.has(endpoint(request.url()))) external.push(request.url());
+    });
     try {
       await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'});
       await page.locator('.header-add-btn').click();

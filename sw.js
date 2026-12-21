@@ -1,5 +1,5 @@
 // Bump this version whenever any cached file changes.
-const CACHE_VERSION = '1.23.0-pnl-accounting-review';
+const CACHE_VERSION = '1.24.0-market-data-b1';
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = `ltj-static:${APP_BASE.pathname}:`;
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -11,7 +11,7 @@ const APP_FILES = [
   'css/rules-tags-mistakes.css', 'css/daily-plan.css', 'css/reports.css',
   'css/trade-plan.css', 'css/targets.css', 'css/bulk-entry.css', 'css/llm.css',
   'css/llm-trade-plan.css', 'css/signal-intel.css', 'css/banking.css',
-  'css/journal-mobile.css',
+  'css/journal-mobile.css', 'css/market-data.css',
   'js/db.js', 'js/migration.js', 'js/storage.js', 'js/option-strategies.js',
   'js/wotp-storage.js', 'js/helpers.js', 'js/crypto-journal.js', 'js/trade-events.js', 'js/trade-state.js',
   'js/trade-import-format.js', 'js/analysis-import.js', 'js/screenshots.js', 'js/exit-update.js', 'js/update-import-parser.js', 'js/update-import-ui.js', 'js/trade-history-ui.js', 'js/wotp-helpers.js',
@@ -21,6 +21,8 @@ const APP_FILES = [
   'js/filters.js', 'js/stats.js', 'js/calendar.js', 'js/trades.js',
   'js/modal.js', 'js/form-navigation.js', 'js/reports.js', 'js/bulk.js', 'js/llm-prompts.js',
   'js/banking.js', 'js/signal-intel.js', 'js/llm-trade-plan.js',
+  'js/market-data.js', 'js/market-storage.js', 'js/market-sync.js',
+  'js/market-backup.js', 'js/market-ui.js',
   'js/app.js', 'js/trade-mutations.js', 'js/trade-period.js', 'js/trade-detail.js', 'js/pine-export.js', 'js/pwa.js',
 ];
 const STATIC_URLS = new Set(APP_FILES.map(file => new URL(file, APP_BASE).href));
