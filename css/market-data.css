@@ -39,3 +39,7 @@
 #market-dialog .market-warning { color: #ffbe67; }
 
 #market-restore-dialog [hidden] { display: none; }
+
+#market-dialog .monitor-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+#market-dialog .monitor-toggle input { min-height: 0; width: 20px; height: 20px; }
+#market-dialog #monitor-token { width: 100%; }

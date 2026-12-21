@@ -20,7 +20,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.24.1</div>
+    <div class="logo-version" id="app-version">v1.25.0</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -1140,7 +1140,7 @@
 <script src="js/llm-trade-plan.js"></script>
 <dialog id="market-dialog" aria-labelledby="market-title" lang="ja">
   <header><h2 id="market-title">BTC市場データ</h2><form method="dialog"><button>閉じる</button></form></header>
-  <p>日時は日本時間で表示します。通知は未実装です。</p>
+  <p>日時は日本時間で表示します。</p>
   <p id="market-status" role="status" aria-live="polite"></p>
   <p id="market-resume"></p>
   <dl class="market-details">
@@ -1173,6 +1173,34 @@
       <button id="market-offset-save">保存</button>
     </form>
   </details>
+  <details class="market-card" id="market-monitor-panel">
+    <summary>未取得監視・通知設定</summary>
+    <p>非公開リポジトリの GitHub Actions が Binance OI の提供期限を監視します。</p>
+    <form id="monitor-form">
+      <label class="monitor-toggle"><input id="monitor-enabled" type="checkbox"> 自動通知を有効にする</label>
+      <label>Fine-grained PAT<input id="monitor-token" type="password" autocomplete="off" spellcheck="false"
+        maxlength="261" placeholder="未登録"></label>
+      <button type="submit">通知設定を保存</button>
+    </form>
+    <dl class="market-details">
+      <div><dt>外部監視</dt><dd id="monitor-state">—</dd></div>
+      <div><dt>警告段階</dt><dd id="monitor-level">—</dd></div>
+      <div><dt>既知のOI提供期間外（直近区間）</dt><dd id="monitor-known-expiry">—</dd></div>
+      <div><dt>OIの提供期限まで</dt><dd id="monitor-remaining">—</dd></div>
+      <div><dt>最終送信受付</dt><dd id="monitor-sent">—</dd></div>
+      <div><dt>最終反映確認</dt><dd id="monitor-confirmed">—</dd></div>
+    </dl>
+    <p id="monitor-message" role="status"></p>
+    <p id="monitor-error" class="market-warning"></p>
+    <div class="market-actions">
+      <button type="button" data-monitor-action="connect">接続テスト</button>
+      <button type="button" data-monitor-action="test">テスト通知</button>
+      <button type="button" data-monitor-action="manual">監視情報を更新</button>
+      <button type="button" data-monitor-action="confirm">反映を確認</button>
+      <button type="button" data-monitor-action="delete">認証情報を削除</button>
+    </div>
+    <p>通知を止める場合は、有効を外して保存し、外部への反映を確認してからPATを削除してください。</p>
+  </details>
   <div id="market-series"></div>
   <div class="market-actions">
     <button type="button" id="market-backup">市場データをバックアップ</button>
@@ -1203,6 +1231,8 @@
 <script src="js/market-sync.js"></script>
 <script src="js/market-backup.js"></script>
 <script src="js/market-ui.js"></script>
+<script src="monitor-template/policy.js"></script>
+<script src="js/market-monitor.js"></script>
 <script src="js/app.js"></script>
 <script src="js/trade-mutations.js"></script>
 <script src="js/trade-period.js"></script>

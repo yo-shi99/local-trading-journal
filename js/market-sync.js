@@ -113,6 +113,7 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
   marketSyncController = controller;
   marketChanged();
   let handledStart = null;
+  let attempted = false;
   try {
     await marketExclusive(async () => {
       try {
@@ -148,6 +149,7 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
         const updated = manualRange ? { range: target, paused: false, lastAttempt: now }
           : { start: from, paused: false, lastAttempt: now, lastSuccess: settings.lastSuccess };
         await marketSetting(stateKey, updated);
+        attempted = true;
         const statuses = new Map(await Promise.all(MARKET_SYNC_ORDER.map(async id => [id, await marketSetting(id) || {}])));
         const blockedHosts = new Map();
         for (const [id, status] of statuses) {
@@ -223,6 +225,7 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
     const queued = marketQueuedStart;
     marketQueuedStart = null;
     marketChanged();
+    if ((attempted || reason === 'startup') && typeof monitorAfterMarketChange === 'function') monitorAfterMarketChange();
     if (queued !== null && (handledStart === null || queued < handledStart) && (manualRange || !controller.signal.aborted)) {
       setTimeout(() => void marketSync({ reason: 'trade' }), 0);
     }

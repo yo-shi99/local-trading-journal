@@ -124,6 +124,7 @@ async function marketRender(loadOffset = false) {
     const start = marketTradeStart(load(), offset ?? 540);
     const planned = start === null ? sync?.start ?? null : Math.min(sync?.start ?? start, start);
     const now = Date.now();
+    if (typeof monitorRender === 'function') void monitorRender();
     const plan = planned === null ? [] : [[planned, now]];
     controls('plan').textContent = planned === null ? 'BTCトレードの登録待ち' : marketDateLabel(planned);
     controls('attempt').textContent = marketDateLabel(sync?.lastAttempt);
@@ -287,6 +288,7 @@ async function marketRestoreSelected(file) {
     field('close').disabled = false;
     field('close').focus();
     marketChanged();
+    if ((report.added || report.repaired || report.metadata) && typeof monitorAfterMarketChange === 'function') monitorAfterMarketChange();
   }
 }
 

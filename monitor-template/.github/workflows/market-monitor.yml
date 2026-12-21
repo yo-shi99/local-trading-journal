@@ -1,0 +1,43 @@
+name: BTC市場データ未取得監視
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('LTJ {0} {1}', inputs.mode, inputs.request_id) || 'BTC市場データ定期監視' }}
+on:
+  schedule:
+    - cron: '15 10 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [update, test]
+        required: true
+      request_id:
+        type: string
+        required: true
+      snapshot:
+        type: string
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: market-monitor-state
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.repository == 'yo-shi99/local-trading-journal-monitor' && github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: 監視状態の処理
+        id: monitor
+        env:
+          MONITOR_MODE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.mode }}
+          MONITOR_SNAPSHOT: ${{ inputs.snapshot }}
+        run: node monitor.cjs
+      - name: 新しい状態が保存済み
+        if: steps.monitor.outputs.superseded == 'true'
+        run: echo '既存の監視状態を維持しました。'
+      - name: 意図的な監視通知
+        if: steps.monitor.outputs.notify == 'true'
+        run: |
+          echo '意図的な通知です。実行サマリーに対象と理由を記載しました。'
+          exit 1
