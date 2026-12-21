@@ -1,4 +1,5 @@
 function renderStats() {
+  if (typeof marketObserveTrades === 'function') marketObserveTrades();
   const trades = applyGlobalFilter(load());
   const s = computeStats(trades);
   const financials = getPeriodFinancials(trades, '0000-01-01', '9999-12-31');

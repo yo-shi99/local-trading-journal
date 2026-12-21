@@ -1,6 +1,6 @@
 const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.24.0';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -465,6 +465,7 @@ document.addEventListener('keydown', e => {
   renderStats();
   renderCalendar();
   switchView(state.view);
+  setTimeout(marketStartTracking, 0);
 })();
 
 initScreenshotUI();
