@@ -122,7 +122,7 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
         marketOffset = (await marketSetting('offset')) ?? 540;
         const tradeStart = marketTradeStart(load(), marketOffset);
         const extension = tradeStart !== null && (settings.start == null || tradeStart < settings.start);
-        if (!manualRange && settings.paused && !settings.range && reason !== 'manual' && !extension) return;
+        if (!manualRange && settings.paused && !settings.range && reason !== 'manual') return;
         if (!manualRange && reason === 'resume' && !extension && !marketShouldResume(settings.lastAttempt, now)) return;
         const from = tradeStart === null ? settings.start ?? null : Math.min(settings.start ?? tradeStart, tradeStart);
         if (!manualRange) {
@@ -222,7 +222,7 @@ async function marketSync({ reason = 'manual', range = null, resumeRange = false
     const queued = marketQueuedStart;
     marketQueuedStart = null;
     marketChanged();
-    if (queued !== null && (handledStart === null || queued < handledStart) && !controller.signal.aborted) {
+    if (queued !== null && (handledStart === null || queued < handledStart) && (manualRange || !controller.signal.aborted)) {
       setTimeout(() => void marketSync({ reason: 'trade' }), 0);
     }
   }
