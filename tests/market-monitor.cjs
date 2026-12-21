@@ -114,6 +114,16 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
       [false,true,true,true,true],[true,false,true,true,true],
       [true,true,false,false,false],[true,true,false,false,false],[true,true,false,false,false],
     ]);
+    assert.equal(await page.evaluate(()=>{
+      const at=marketFloor(Date.now(),MONITOR_OI_STEP);
+      const base={version:2,at,enabled:true,expired:null,latest:Array(5).fill(null),status:'range'};
+      const gap=days=>{
+        const start=at-days*MONITOR_DAY;
+        return {...base,missing:monitorEncodeGaps([[start,start+MONITOR_OI_STEP]],at)};
+      };
+      return monitorRisk(gap(20),at).level===14 && monitorRisk(gap(15),at).level===14 &&
+        monitorShouldSend(gap(20),gap(15),at);
+    }),true);
     console.log('PASS 360px settings, range-to-normal, API version, metadata-only dispatch, reflection and deduplication');
 
     allowPrivacy=false;

@@ -87,8 +87,10 @@ function monitorShouldSend(before, after, now, manual = false) {
       (before.expired?.[0] ?? null) !== (after.expired?.[0] ?? null) || now - before.at >= MONITOR_DAY) return true;
   const old = monitorRisk(before, now);
   const next = monitorRisk(after, now);
+  const deadlineChanged = old.level && next.level && old.oldest && next.oldest &&
+    Math.abs(old.oldest.start - next.oldest.start) >= MONITOR_DAY;
   return old.level !== next.level || Boolean(old.expired.length) !== Boolean(next.expired.length) ||
-    old.insufficient !== next.insufficient || (manual && now - before.at >= MARKET_MINUTE);
+    old.insufficient !== next.insufficient || Boolean(deadlineChanged) || (manual && now - before.at >= MARKET_MINUTE);
 }
 
 async function monitorDispatch(token, pending) {
