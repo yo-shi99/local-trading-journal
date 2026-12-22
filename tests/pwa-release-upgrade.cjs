@@ -5,8 +5,8 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const next = path.resolve(__dirname,'..');
 let old;
-const baseline = process.env.JOURNAL_PWA_BASELINE || '2e35a0e2cd29f7d5594b6c502c9efa88376c3450';
-const sourceVersion = process.env.JOURNAL_PWA_SOURCE_VERSION || '1.25.1';
+const baseline = process.env.JOURNAL_PWA_BASELINE || '3b8e68fec1c9eb242a5eebd5611228414f35ba59';
+const sourceVersion = process.env.JOURNAL_PWA_SOURCE_VERSION || '1.26.0';
 let oldCache, newCache;
 const readCache = async root => (await fs.readFile(path.join(root,'sw.js'),'utf8')).match(/const CACHE_VERSION = '([^']+)'/)[1];
 const prefix='/local-trading-journal/';
@@ -72,7 +72,7 @@ const server=http.createServer(async(req,res)=>{
     const cacheName=n.find(x=>x.endsWith(newCache));
     if(!cacheName)return false;
     const result=await (await caches.open(cacheName)).match('/local-trading-journal/');
-    return Boolean((await result?.text())?.includes('id="app-version">v1.26.0'));
+    return Boolean((await result?.text())?.includes('id="app-version">v1.27.0'));
   },{oldCache,newCache});
   for (let i=0;i<80 && !([...versionsSeen.values()].includes('redundant') && [...versionsSeen.values()].includes('activated'));i++) {
     await new Promise(resolve=>setTimeout(resolve,100));
@@ -82,14 +82,14 @@ const server=http.createServer(async(req,res)=>{
   const offline=await c.newPage();const response=await offline.goto(origin+prefix);
   console.log('response',response.status(),response.fromServiceWorker(),(await response.text()).match(/id="app-version">[^<]+/)[0]);
   assert.ok(response.fromServiceWorker());
-  assert.equal(await offline.evaluate(()=>APP_VERSION),'1.26.0');
-  for (const file of ['index.html','js/app.js','js/bulk-trade-import-ui.js','js/screenshots.js','js/bulk-trade-update.js','js/bulk-trade-update-ui.js','js/legacy-trade-history.js','js/market-data.js','js/market-sync.js','js/market-monitor.js','js/market-push.js','js/market-chart.js','css/market-chart.css','monitor-template/policy.js']) {
+  assert.equal(await offline.evaluate(()=>APP_VERSION),'1.27.0');
+  for (const file of ['index.html','js/app.js','js/bulk-trade-import-ui.js','js/screenshots.js','js/bulk-trade-update.js','js/bulk-trade-update-ui.js','js/legacy-trade-history.js','js/market-data.js','js/market-sync.js','js/market-monitor.js','js/market-push.js','js/market-orderflow.js','js/market-chart.js','css/market-chart.css','monitor-template/policy.js']) {
     const fromWorker = await offline.evaluate(async file=>(await fetch(file)).text(),file);
     assert.equal(fromWorker,await fs.readFile(path.join(next,file),'utf8'),file);
   }
   await offline.waitForFunction(()=>navigator.serviceWorker.controller && load().length===1);
   await offline.waitForFunction(()=>load().length===1);
-  assert.equal(await offline.locator('#app-version').innerText(),'v1.26.0');
+  assert.equal(await offline.locator('#app-version').innerText(),'v1.27.0');
   assert.deepEqual(await offline.evaluate(async()=>await screenshotsForBackup(await dbSnapshot())),before);
   assert.equal(await offline.evaluate(()=>typeof cursorMatch),'function');
   if(marketBefore) assert.deepEqual(await offline.evaluate(day=>marketRead('days',['binance-oi',day]),marketBefore.day),marketBefore.block);
@@ -99,7 +99,7 @@ const server=http.createServer(async(req,res)=>{
   const entry=await fromNotification.goto(origin+prefix+'index.html?market-monitor=1');
   assert.ok(entry.fromServiceWorker());
   await fromNotification.waitForFunction(()=>document.getElementById('market-dialog').open);
-  console.log('PASS v'+sourceVersion+' → v1.26.0 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event, image, market data and monitor settings');
+  console.log('PASS v'+sourceVersion+' → v1.27.0 on Pages subpath, waiting/activation, old cache cleanup, offline startup and unchanged Trade, Event, image, market data and monitor settings');
   console.log('1 tests passed');
  }finally{await b.close();server.close();await fs.rm(old,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});
