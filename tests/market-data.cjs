@@ -257,6 +257,7 @@ const base = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
     await reopened.evaluate(()=>openMarketData());
     const panel=reopened.locator('#market-series section').filter({hasText:'Binance 先物OI'});
     await panel.locator('summary').click();
+    await panel.locator('details > ul').waitFor({state:'visible'});
     assert.match(await panel.innerText(),/自動再取得 3\/5回 · 次回可能/);
     assert.equal(await reopened.evaluate(()=>{
       const dialog=document.getElementById('market-dialog');
