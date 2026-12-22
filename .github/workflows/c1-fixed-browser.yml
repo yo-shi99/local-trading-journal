@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f68157d7379180a66c4e90d3af09cd051fa38f19
+          ref: f5ac947015c7045ac18a2d9b3096ac7431410cd9
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Verify checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "f68157d7379180a66c4e90d3af09cd051fa38f19"
+          test "$(git rev-parse HEAD)" = "f5ac947015c7045ac18a2d9b3096ac7431410cd9"
           git status --porcelain=v1
           node -v
           date -u
