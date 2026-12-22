@@ -44,7 +44,7 @@ const base=process.env.JOURNAL_TEST_URL||'http://127.0.0.1:8088';
   assert.doesNotMatch(await dialog.locator('#market-chart-fills li').first().innerText(),/USDT/);
   assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   console.log('PASS offline 360px, actual fill timestamps, missing bars and persisted data');
-  await dialog.getByLabel('表示時刻').selectOption('UTC');
+  await dialog.locator('#market-chart-zone').selectOption('UTC');
   await page.waitForFunction(()=>document.querySelector('#market-chart-fills')?.textContent.includes('00:00:23'));
   await dialog.getByLabel('価格系列').selectOption('grvt-mark');
   await page.waitForFunction(()=>document.querySelector('#market-chart-status')?.textContent.includes('出来高非対応'));
