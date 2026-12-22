@@ -60,7 +60,7 @@ async function main() {
       if (!settings.vapidPublic || !settings.vapidPrivate) throw new Error('push not configured');
       openSubscription(sealed,settings.privateKey);
     }
-    saveState(revision,{...current,push:sealed,pushAt:at,pendingPush:null,lastTest:null});
+    saveState(revision,{...current,push:sealed,pushAt:at,pushStatus:sealed ? 'registered' : 'unregistered',lastTest:null});
     return;
   }
   if (mode === 'update') {
@@ -77,34 +77,44 @@ async function main() {
   if (!test && mode !== 'schedule') throw new Error('監視処理の種類が不正です');
   if (!test && !current.snapshot?.enabled) return;
   const result = test
-    ? { state:current.alerted, messages:['テスト通知 · Binance先物OI監視用'] }
-    : monitorDecide(current.snapshot,current.alerted,now);
-  const topic = createHash('sha256').update(test ? String(request) : JSON.stringify(result.messages)).digest('hex').slice(0,32);
-  let notice = result.messages.length ? {topic,messages:result.messages} : null;
-  if (!test && current.pendingPush) {
-    const previous = current.pendingPush;
-    notice = { topic:previous.topic, messages:[...new Set([...previous.messages,...result.messages])].slice(-12) };
-  }
-  let code = '';
-  if (notice && current.push) {
-    if (test && current.lastTest?.request === request) code = current.lastTest.code;
-    else code = await sendMarketPush(current.push,notice.messages,notice.topic,settings,require('web-push').sendNotification);
-    output('push',code);
-  }
-
-  const next = { ...current, alerted:result.state };
-  if (code === 'expired') next.push = null;
-  if (test && code) next.lastTest = { request,code };
-  if (!test) next.pendingPush = code === 'failed' ? notice : null;
-  if (JSON.stringify(next) !== JSON.stringify(current)) saveState(revision,next);
-
-  const messages = result.messages;
+    ? { messages:['テスト通知 · Binance先物OI監視用'], keys:[request] }
+    : monitorDecide(current.snapshot,current.alerted,now,current.pendingPush?.expiry);
+  const { messages } = result;
+  const fallback = process.env.MARKET_PUSH_EMAIL_FALLBACK !== 'false';
+  const next = { ...current };
   if (messages.length) {
+    const topic = createHash('sha256').update(JSON.stringify(result.keys)).digest('hex').slice(0,32);
+    let code = current.pushStatus === 'expired' ? 'expired' : 'unregistered';
+    if (test && current.lastTest?.request === request) code = current.lastTest.code;
+    else if (current.push) {
+      try {
+        code = await sendMarketPush(current.push,messages,topic,settings,require('web-push').sendNotification);
+      } catch {
+        code = 'failed';
+      }
+    }
+    output('push',code);
+    if (code === 'expired') {
+      next.push = null;
+      next.pushStatus = 'expired';
+    }
+    if (test) next.lastTest = { request,code };
+
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## 市場データ監視通知\n\n'+messages.map(message=>'- '+message).join('\n')+'\n');
     for (const message of messages) console.log(message);
-    if (process.env.MARKET_PUSH_EMAIL_FALLBACK !== 'false') output('notify','true');
-    else if (test && !code) output('push','failed');
+    if (fallback) output('notify','true');
+    if (!test) {
+      // The legacy email path requests the intentional workflow failure. Neither
+      // this handoff nor push acceptance proves receipt on the device.
+      const handedOff = code === 'accepted' || fallback;
+      next.alerted = handedOff ? result.state : result.undelivered;
+      next.pendingPush = handedOff ? null : { expiry:result.expiry ?? null };
+    }
+  } else if (!test) {
+    next.alerted = result.state;
+    next.pendingPush = null;
   }
+  if (JSON.stringify(next) !== JSON.stringify(current)) saveState(revision,next);
 }
 
 if (require.main === module) {

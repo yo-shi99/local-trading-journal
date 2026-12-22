@@ -162,15 +162,17 @@ async function monitorConfirm(token, delivery, poll) {
       return { ...delivery, pending:null, error:'', retryAt:0, pushRegistered:pending.mode === 'push-register',
         pushConfirmedAt:Date.now(), pushResult:'' };
     }
-    if (processed && pending.mode === 'test') {
-      const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗']
-        .find(stepSucceeded);
-      if (result) return { ...delivery, pending:null, retryAt:0,
-        error:result === 'Web Push 受付済み' ? '' : result,
-        pushRegistered:result === 'Web Push 購読失効' ? false : delivery.pushRegistered,
-        pushResultAt:Date.now(), pushResult:result === 'Web Push 受付済み' ? '配信サービス受付済み・端末受信未確認' : result };
-    }
     const notified = jobs?.some(job => job.steps?.some(step => step.name === '意図的な監視通知' && step.conclusion === 'failure'));
+    if (processed && pending.mode === 'test') {
+      const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗','Web Push 通知先未登録']
+        .find(stepSucceeded);
+      if (result && !(result === 'Web Push 通知先未登録' && notified)) {
+        return { ...delivery, pending:null, retryAt:0,
+          error:result === 'Web Push 受付済み' ? '' : result,
+          pushRegistered:['Web Push 購読失効','Web Push 通知先未登録'].includes(result) ? false : delivery.pushRegistered,
+          pushResultAt:Date.now(), pushResult:result === 'Web Push 受付済み' ? '配信サービス受付済み・端末受信未確認' : result };
+      }
+    }
     if (processed && pending.mode === 'test' && run.conclusion === 'failure' && notified) {
       monitorMessage = 'テスト通知用の失敗を確認しました。GitHubの通知またはメールを確認してください。';
       return { ...delivery, pending:null, error:'', retryAt:0, pushResult:'従来の通知ステップを確認済み' };
@@ -412,13 +414,13 @@ async function monitorRefreshPushResult(token, delivery) {
   for (const run of list.workflow_runs || []) {
     if (!Number.isSafeInteger(run.id) || run.id <= 0) continue;
     const { jobs } = await monitorApi(token, '/actions/runs/' + run.id + '/jobs');
-    const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗']
+    const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗','Web Push 通知先未登録']
       .find(name => jobs?.some(job => job.steps?.some(step => step.name === name && step.conclusion === 'success')));
     if (result) {
       const at = Date.parse(run.updated_at) || Date.now();
       if (at < (delivery.pushResultAt || 0) || at < (delivery.pushConfirmedAt || 0)) return delivery;
       return { ...delivery, pushResult:result === 'Web Push 受付済み' ? '配信サービス受付済み・端末受信未確認' : result,
-        pushRegistered:result === 'Web Push 購読失効' ? false : delivery.pushRegistered, pushResultAt:at };
+        pushRegistered:['Web Push 購読失効','Web Push 通知先未登録'].includes(result) ? false : delivery.pushRegistered, pushResultAt:at };
     }
   }
   return delivery;

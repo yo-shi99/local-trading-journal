@@ -235,8 +235,10 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     await visibleText('push-device',/登録確認済み/);
     await page.evaluate(async()=>{
       await marketSetting('monitor-test-delivery',{...await marketSetting('monitor-test-delivery'),pushResult:'Web Push 購読失効',pushRegistered:false});
-      await marketPushControl(true);
+      await monitorRender();
     });
+    await visibleText('push-device',/購読失効・再登録が必要/);
+    await page.evaluate(()=>marketPushControl(true));
     assert.equal(await page.evaluate(()=>pushSubscriptions),2);
     await page.evaluate(async()=>{revokePush();await monitorRender();});
     await visibleText('push-permission',/拒否・解除済み/);

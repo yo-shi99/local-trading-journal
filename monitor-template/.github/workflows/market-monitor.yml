@@ -59,8 +59,11 @@ jobs:
       - name: Web Push 配信失敗
         if: steps.monitor.outputs.push == 'failed'
         run: echo 'Web Pushの配信に失敗しました。'
+      - name: Web Push 通知先未登録
+        if: steps.monitor.outputs.push == 'unregistered'
+        run: echo 'Web Pushの通知先が登録されていません。'
       - name: 通知処理の障害
-        if: steps.monitor.outputs.push == 'failed' || steps.monitor.outputs.push == 'expired'
+        if: steps.monitor.outputs.notify != 'true' && contains(fromJSON('["failed","expired","unregistered"]'), steps.monitor.outputs.push)
         run: exit 1
       - name: 意図的な監視通知
         if: steps.monitor.outputs.notify == 'true'

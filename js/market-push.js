@@ -77,6 +77,7 @@ async function marketPushRender(delivery) {
   const registration = await navigator.serviceWorker?.getRegistration();
   const subscription = await registration?.pushManager?.getSubscription();
   monitorField('push-device').textContent = delivery.pending?.mode?.startsWith('push-') ? '登録変更の確認待ち'
+    : delivery.pushResult === 'Web Push 購読失効' ? '購読失効・再登録が必要'
     : !subscription ? '端末未登録' : delivery.pushRegistered ? '登録確認済み' : '未反映・再登録可能';
   monitorField('push-result').textContent = delivery.pushResult
     ? `${marketDateLabel(delivery.pushResultAt)} · ${delivery.pushResult}` : '結果なし';
