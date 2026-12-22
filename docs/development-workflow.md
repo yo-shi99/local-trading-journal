@@ -19,10 +19,12 @@
 4. 利用者の承認後、remote mainと承認HEAD、必須CI、競合を確認する。単一経路でマージを一度実行し、時刻、応答、利用可能なRequest IDを記録する。認証情報は記録しない。異常時は再試行前にPR、main、Activity、CI、Pagesを照合する。
 5. マージ後にPR状態、mainとマージSHA、CI・デプロイとその対象SHAを確認する。公開URL、成果物、実機はそれぞれ検証結果を分ける。コードのマージと公開成功がそろってリリース完了。実機受入の状態は別に記録する。
 
-## テストの入口
+## テスト範囲と記録
 
-- CIの対象は [Trade Import Contractのワークフロー](../.github/workflows/trade-import-contract.yml) が正本。Import Contractを変更した場合は `node scripts/generate-trade-import-format.cjs --check` で同期を確認する。
-- ブラウザ試験はリポジトリルートで `python3 -m http.server 8088` を起動し、PlaywrightとChromiumを準備する。個別試験は `node tests/<対象>.cjs` で実行する。環境のURLが異なる場合は試験が参照する `JOURNAL_TEST_URL` を確認する。fixtureモジュールは単独の試験ではない。
-- 特に `tests/data-safety.cjs`、`tests/pwa.cjs`、`tests/pwa-release-upgrade.cjs`、`tests/market-data.cjs`、`tests/market-restore.cjs`、`tests/market-monitor.cjs` と対象のunit試験を参照する。非公開監視はそのリポジトリの `node test.cjs` を使う。テスト通知の実機受入は利用者と行う。
+[全回帰テストの実行手順](regression-tests.md)を参照する。CIの成功は定義済みのチェック範囲を示す。全回帰の成功を報告するには、そのHEADで対象スイートを列挙し、全実行の結果を記録する。変更範囲に応じた回帰や未実行範囲もPRに明記する。
 
-GitHubのソース、領域別仕様、PRの判断記録を正本とする。チャットだけで決まった仕様は、開発時に参照先へ反映する。
+## 引き継ぎ資料を更新する
+
+作業開始時にremote mainを取得し、日記・監視の最新SHAと、必要に応じて公開対象SHAや運用設定を照合する。資料に記載されたバージョンやSHAは確認時点の記録として扱う。
+
+仕様変更と互換性への影響は該当機能の仕様・操作ガイドへ反映する。重要な設計判断は背景、採用理由、代替案をPRに記録し、今後も守る判断は領域別資料にも反映する。既知の不具合、未完了事項、制約はIssueや引き継ぎに残し、解決したら参照先も更新する。受入結果は対象バージョン・SHA、確認環境、確認範囲、残件をPRまたはリリース記録に残す。重要な判断を一時的なチャットだけに残さない。レビューでは資料と実装の整合も確認する。

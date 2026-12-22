@@ -1,15 +1,15 @@
 # v1.25.1 Web Pushの設定と受入
 
-> 現行の非公開監視ではPixel 7a受入後にメール併用を停止済みです。ワークフローの環境値を false に固定しています。以下のメール併用手順は移行時の参考です。
 Android ChromeのWeb Pushで、日記アプリを起動していない間も既存の監視用GitHub Actionsから通知できます。実際の表示や受信時刻はAndroid・Chrome・端末の通知設定とネットワークに依存します。通知をタップするとBTC市場データ管理が開きます。
 
-## レビュー後の監視リポジトリ更新
+## 現行運用とテンプレート更新
 
-1. 非公開の `yo-shi99/local-trading-journal-monitor` の `main` に、アプリ側の `monitor-template/` にあるファイルを配置します。更新対象は既存のワークフロー、`monitor.cjs`、`policy.js`、`test.cjs` と、新規の `push.cjs`、`configure-push.cjs`、`package.json`、`package-lock.json` です。既存の `monitor-state` ブランチは保持します。
-2. **現在のcron行をそのまま維持**します。スケジュールは引き続き毎日19:15 JSTです。cronを編集する場合は、定期メールを受け取る本人がコミットします。GitHubは最後にcronを変更したアカウントに定期実行のメールを送ります。
-3. 信頼できるPCで、非公開リポジトリに対するSecrets設定権限のあるGitHub CLIを使用し、テンプレート配置先で `npm ci --ignore-scripts`、`node configure-push.cjs` を実行します。CLI認証はアプリのFine-grained PATと別です。認証済みの管理者環境で実施する方法もあります。スクリプトは秘密鍵を標準入力でSecretsに登録し、端末へ入力する **公開設定コードだけ** を表示します。登録先のPrivate属性を検証し、既存鍵の置き換えを防ぎます。途中で失敗した場合は、GitHubのSecrets一覧にある作成済みキーを確認してください。
-4. GitHub Actions変数 `MARKET_PUSH_EMAIL_FALLBACK` は既定のままにし、実機受入まで意図的な失敗通知によるメールも残します。受入成功後、非公開リポジトリの **Settings → Secrets and variables → Actions → Variables** で値を `false` に設定すると、意図的なメール用失敗を停止できます。ワークフローやPush配信の障害は失敗として識別できます。
+1. 両リポジトリの最新mainを確認し、公開側の `monitor-template/` と非公開側の差分を比較します。承認された更新だけを適用し、既存の `monitor-state`、登録、PAT、Secretsを保持します。
+2. 現行の非公開監視では、ワークフローの環境値 `MARKET_PUSH_EMAIL_FALLBACK: 'false'` が有効です。テンプレート更新時はこの固定値と現在のcron行（毎日19:15 JST）を保持します。現行設定ではGitHub ActionsのVariablesを変更してもメール停止状態は変わりません。監視・配信の実障害は引き続き失敗として記録します。
 
+## Web Pushの新規セットアップ
+
+信頼できるPCで、非公開リポジトリに対するSecrets設定権限のあるGitHub CLIを使用し、テンプレート配置先で `npm ci --ignore-scripts`、`node configure-push.cjs` を実行します。CLI認証はアプリのFine-grained PATと別です。認証済みの管理者環境で実施する方法もあります。スクリプトは秘密鍵を標準入力でSecretsに登録し、端末へ入力する **公開設定コードだけ** を表示します。登録先のPrivate属性を検証し、既存鍵の置き換えを防ぎます。途中で失敗した場合は、GitHubのSecrets一覧にある作成済みキーを確認してください。
 Secretsは `MARKET_PUSH_ENVELOPE_KEY`、`MARKET_PUSH_VAPID_PUBLIC`、`MARKET_PUSH_VAPID_PRIVATE` です。既存アプリのPATは監視用リポジトリのActions権限だけで使用できます。公開設定コードには公開鍵だけが含まれます。登録は監視リポジトリごとに1端末で、別端末で登録すると送信先を置き換えます。
 
 ## Pixel 7aでの確認
@@ -34,3 +34,8 @@ Secretsは `MARKET_PUSH_ENVELOPE_KEY`、`MARKET_PUSH_VAPID_PUBLIC`、`MARKET_PUS
 Pixel 7aでは既存の認証設定をそのまま使い、BTC市場データ管理の通知設定で公開設定コードを入力し、Chromeの通知を許可して端末を登録します。テスト通知が届いたら通知をタップし、市場データ管理が開くことを確認してください。購読失効の表示が出た場合は、同じ設定画面で端末を再登録します。現在も有効な警告は次の定期監視で再判定します。
 
 メールを無効にした状態で通知先未登録、購読失効、配信失敗が起きた場合はActionsの結果で確認できます。配信サービス受付済みは端末での受信確認を意味しません。再試行時は最新の監視情報で警告を判定します。確認済みの期限超過は、後続の報告から対象区間が外れても、通知できるまで件数と最初・最後の対象日時を保持します。
+
+
+## 移行時の記録
+
+v1.25.1の実機受入前は従来メールを併用しました。公開テンプレートのVariables参照は移行用の構成です。実機受入後、非公開リポジトリのコミット `2f78dcd` で環境値を `false` に固定しました。今後の運用値は、非公開リポジトリの最新mainで確認してください。
