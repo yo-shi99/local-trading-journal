@@ -1,5 +1,6 @@
 # Local Trading Journal
 > Built 100% with [Claude Code](https://claude.ai/code)
+開発・引き継ぎは [AGENTS.md](AGENTS.md) から参照できます。
 
 **Stop paying $25–50/month for a trading journal.** Local Trading Journal is a full-featured, privacy-first trading journal that runs entirely in your browser — no subscription, no account, no data leaving your machine.
 
