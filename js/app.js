@@ -418,6 +418,12 @@ document.addEventListener('wheel', e => {
 // Escape key closes modal / bulk view
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    // The native chart dialog is above Trade Detail; consume Escape here.
+    if (document.getElementById('market-chart-dialog')?.open) {
+      e.preventDefault();
+      closeMarketChart();
+      return;
+    }
     if (typeof _bulkIsActive === 'function' && _bulkIsActive()) {
       closeBulkView();
       return;

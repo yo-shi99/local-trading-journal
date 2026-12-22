@@ -101,6 +101,7 @@ function marketChartDate(time,zone,withSeconds=false){
   return new Intl.DateTimeFormat('ja-JP',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',...(withSeconds?{second:'2-digit'}:{}),hourCycle:'h23'}).format(time);
 }
 function marketChartNumber(n){return Number.isFinite(n)?String(n):'—';}
+function marketChartRegisteredPrice(n,symbol){return '登録価格 '+marketChartNumber(n)+'（保存銘柄 '+String(symbol??'—')+'）';}
 function marketChartOffsetText(n){return (n<0?'−':'+')+String(Math.floor(Math.abs(n)/60)).padStart(2,'0')+':'+String(Math.abs(n)%60).padStart(2,'0');}
 function marketChartBarFor(marker,range,bars){
   if(marker.time===null||marker.price===null)return null;
@@ -124,7 +125,7 @@ marketChartDialog.innerHTML=`<header class="market-chart-header"><h2 id="market-
   <p id="market-chart-status" role="status" aria-live="polite"></p>
   <div id="market-chart-plot"></div>
   <p id="market-chart-selection" aria-live="polite"></p>
-  <p class="market-chart-note">価格はUSDT・出来高はBTC。実約定価格を補正しません（取引所・現物/先物との価格差あり）。横ドラッグで移動。欠損を含む足は描画しません。</p>
+  <p class="market-chart-note">市場価格はUSDT・出来高はBTC。登録価格は保存銘柄の数値のまま同じ軸に表示し、通貨・取引所間の換算や補正をしません。横ドラッグで移動。欠損を含む足は描画しません。</p>
   <div class="market-chart-legend">青/緑/赤/灰：保有中/Win/Loss/BE、橙：平均建値。En：Entry・Ad：追加・Tp：部分利確・Sl：部分損切り・Ex：全決済/登録Exit</div>
   <section><h3>約定・登録価格</h3><p id="market-chart-fill-summary"></p><ol id="market-chart-fills"></ol></section>`;
 document.body.append(marketChartDialog);
@@ -162,6 +163,7 @@ function closeMarketChart(){
   if(marketChartDialog.open)marketChartDialog.close();
 }
 marketChartDialog.addEventListener('close',()=>{if(!marketChartDialog.open)marketChartView=null;});
+marketChartDialog.addEventListener('cancel',event=>{event.preventDefault();closeMarketChart();});
 marketChartElement('close').onclick=closeMarketChart;
 
 async function refreshMarketChart(){
@@ -233,14 +235,14 @@ function renderMarketChart(view){
   // Draw only intervals on complete, priced candles. No bridge across a missing candle.
   const visibleAverages=plan.averages.filter(a=>a.to>from&&a.from<to);
   const averages=visibleAverages.flatMap(a=>bars.filter(b=>b.open!==null&&b.time<a.to&&b.time+step>a.from)
-    .map(b=>`<line class="market-chart-average" x1="${x(Math.max(b.time,a.from))}" x2="${x(Math.min(b.time+step,a.to))}" y1="${y(a.price)}" y2="${y(a.price)}"><title>平均建値 ${a.price}</title></line>`)).join('');
+    .map(b=>`<line class="market-chart-average" x1="${x(Math.max(b.time,a.from))}" x2="${x(Math.min(b.time+step,a.to))}" y1="${y(a.price)}" y2="${y(a.price)}"><title>平均建値 ${escHtml(marketChartRegisteredPrice(a.price,plan.symbol))}</title></line>`)).join('');
   const stack=new Map();
   const marks=plotted.map(m=>{
     const bar=marketChartBarFor(m,range,bars),xx=cx(bar),color=MARKET_CHART_COLORS[m.label],key=bar.time+':'+m.side,
       index=stack.get(key)||0;
     stack.set(key,index+1);
     const yy=m.side==='Buy'?Math.min(bottom+10,y(bar.low)+14+index*14):Math.max(10,y(bar.high)-7-index*14);
-    return `<g data-chart-marker="${m.index}" fill="${color}" aria-label="${m.type} ${marketChartDate(m.time,view.zone,true)} ${m.price}"><circle cx="${xx}" cy="${y(m.price)}" r="3" fill="#fff" stroke="${color}"/>${m.side==='Unknown'?'':`<text x="${xx}" y="${yy}" text-anchor="middle" class="market-chart-marker" fill="${color}">${m.label}</text>`}<title>${m.type} ${marketChartDate(m.time,view.zone,true)} · ${m.price}</title></g>`;
+    return `<g data-chart-marker="${m.index}" fill="${color}" aria-label="${m.type} ${marketChartDate(m.time,view.zone,true)} ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}"><circle cx="${xx}" cy="${y(m.price)}" r="3" fill="#fff" stroke="${color}"/>${m.side==='Unknown'?'':`<text x="${xx}" y="${yy}" text-anchor="middle" class="market-chart-marker" fill="${color}">${m.label}</text>`}<title>${m.type} ${marketChartDate(m.time,view.zone,true)} · ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}</title></g>`;
   }).join('');
   const timeAxis=[0,.5,1].map((r,i)=>{
     const t=from+(to-from)*r;
@@ -263,7 +265,7 @@ function renderMarketChart(view){
     const marker=e.target.closest('[data-chart-marker]');
     if(marker){
       const m=plan.markers.find(m=>m.index===Number(marker.dataset.chartMarker));
-      marketChartElement('selection').textContent=m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+m.price+' USDT'+(m.registration?' · '+m.registration:'');
+      marketChartElement('selection').textContent=m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+marketChartRegisteredPrice(m.price,plan.symbol)+(m.registration?' · '+m.registration:'');
       return;
     }
     const rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)/rect.width*width;
@@ -285,7 +287,7 @@ function renderMarketChartFills(view){
     if(bar)visible++;
     const li=document.createElement('li'), b=document.createElement('button');
     b.type='button';b.disabled=marker.time===null||marker.time<0||marker.time>view.now;
-    b.textContent=marker.type+' · '+marketChartDate(marker.time,view.zone,true)+' · '+marketChartNumber(marker.price)+' USDT · '+status+(marker.registration?' · '+marker.registration:'');
+    b.textContent=marker.type+' · '+marketChartDate(marker.time,view.zone,true)+' · '+marketChartRegisteredPrice(marker.price,view.plan.symbol)+' · '+status+(marker.registration?' · '+marker.registration:'');
     b.onclick=()=>{view.center=marker.time;refreshMarketChart();};
     li.append(b);list.append(li);
   }

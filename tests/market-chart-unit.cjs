@@ -90,6 +90,12 @@ await test('corrupted prices not depicted and unreturned slots pending',async()=
  assert.equal(out.bars[0].open,null);
  ctx.range=range(1);await assert.rejects(run("marketChartRead('binance-oi',range)"),/不正/);
 });
+await test('registration quote is never assumed to be USDT',async()=>{
+ for(const symbol of ['BTC','BTCUSD','BTCUSDC','BINANCE:BTCUSDT.P']){
+  const plan=await call('marketChartTradePlan',{...t,symbol},540,day+10*min);
+  assert.equal(await call('marketChartRegisteredPrice',plan.markers[0].price,plan.symbol),'登録価格 100（保存銘柄 '+symbol+'）');
+ }
+});
 await test('latest async request cancellation',async()=>{
  fixture('grvt-trade',[[1,[100,110,95,105,1]]]);ctx.range=range(1);
  assert.equal(await run("marketChartRead('grvt-trade',range,()=>false)"),null);

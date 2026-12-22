@@ -22,7 +22,7 @@ const base=process.env.JOURNAL_TEST_URL||'http://127.0.0.1:8088';
         block.status[15]=MARKET_STATUS.missing;
       });
     }
-    await dbPut('trades',{id:'chart-fixture',symbol:'BTCUSDT',type:'stock',date:'2026-11-11',side:'long',legs:[],
+    await dbPut('trades',{id:'chart-fixture',symbol:'BTCUSDC',type:'stock',date:'2026-11-11',side:'long',legs:[],
       cryptoJournal:{version:1,direction:'Long',entryAt:'2026-11-11T09:00:23',entryPrice:101,positionSize:2,entryFee:0,realizedPnl:null,result:''},
       events:[['Entry','09:00:23',101,2,null],['Partial TP','09:00:50',104,1,3],['Add Entry','09:02:01',110,1,null],['Final Exit','09:16:05',120,2,19]].map(([type,time,price,quantity,realizedPnl],i)=>({id:'c'+i,type,datetime:'2026-11-11T'+time,price,quantity,realizedPnl,fee:0,reason:'',memo:''}))});
     await _initStorageCore();
@@ -40,6 +40,8 @@ const base=process.env.JOURNAL_TEST_URL||'http://127.0.0.1:8088';
   assert.equal(await dialog.locator('#market-chart-fills li').count(),4);
   assert.match(await dialog.locator('#market-chart-fills li').last().innerText(),/対応確定価格足なし/);
   assert.match(await dialog.locator('#market-chart-fills li').first().innerText(),/09:00:23/);
+  assert.match(await dialog.locator('#market-chart-fills li').first().innerText(),/登録価格 101（保存銘柄 BTCUSDC）/);
+  assert.doesNotMatch(await dialog.locator('#market-chart-fills li').first().innerText(),/USDT/);
   assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   console.log('PASS offline 360px, actual fill timestamps, missing bars and persisted data');
   await dialog.getByLabel('表示時刻').selectOption('UTC');
@@ -59,12 +61,13 @@ const base=process.env.JOURNAL_TEST_URL||'http://127.0.0.1:8088';
   await page.waitForFunction(from=>marketChartView?.result?.range.from<from,oldFrom);
   await dialog.getByRole('button',{name:'Entryへ'}).click();
   await page.waitForFunction(()=>marketChartView?.result?.range.from<=marketChartView.plan.start&&marketChartView.result.range.to>marketChartView.plan.start);
-  await dialog.getByRole('button',{name:'閉じる'}).click();
+  await dialog.locator('#market-chart-close').focus();
+  await page.keyboard.press('Escape');
   assert.equal(await dialog.isVisible(),false);
   assert.equal(await page.getByRole('button',{name:'BTC 市場チャート'}).isVisible(),true);
   assert.deepEqual(await page.evaluate(async()=>({trades:JSON.stringify(await dbSnapshot()),grvt:JSON.stringify(await marketRead('days',['grvt-trade',Date.UTC(2026,10,11)]))})),before);
   assert.deepEqual(errors,[]);
-  console.log('PASS series/timeframe switching, zoom/pan, JST/UTC, dialog return, unchanged data');
+  console.log('PASS series/timeframe switching, zoom/pan, JST/UTC, Escape returns to underlying Trade Detail, unchanged data');
   console.log('2 tests passed');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
