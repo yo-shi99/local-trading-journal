@@ -10,6 +10,7 @@
 | 取引登録・更新・復元 | `js/trade-import-format.js`、`js/update-import-ui.js`、`js/bulk-trade-import.js`、`js/bulk-trade-update.js`、`js/legacy-trade-history.js` | [正式Import Contract](chatgpt-format.md)、[一括登録](bulk-trade-import.md)、[貼り付け例](journal-import-samples.md) |
 | 履歴・集計・出力 | `js/trade-events.js`、`js/trade-state.js`、`js/trade-mutations.js`、`js/trade-period.js`、`js/stats.js`、`js/calendar.js`、`js/reports.js`、`js/pine-export.js` | [Trade state](trade-state.md)、[損益集計](pnl-accounting.md)、[Pine Export](tradingview-pine-export.md) |
 | 日記保存・画像 | `js/db.js`、`js/storage.js`、`js/screenshots.js` | [Data & Privacy](../README.md#data--privacy)、[一括登録と画像](bulk-trade-import.md) |
+| BTC市場チャート（C-1） | `js/market-chart.js`、`css/market-chart.css`、Trade詳細 | [BTC市場チャート](market-chart.md) |
 | 市場データ | `js/market-data.js`、`js/market-storage.js`、`js/market-sync.js`、`js/market-backup.js`、`js/market-ui.js` | [BTC市場データ](market-data.md) |
 | GitHub監視・Web Push | `js/market-monitor.js`、`js/market-push.js`、`monitor-template/`、非公開監視リポジトリのmain | [外部監視](market-monitor.md)、[Web Push](market-web-push.md) |
 | 更新・オフライン | `manifest.webmanifest`、`js/pwa.js`、`sw.js`、`version.json` | [PWA / GitHub Pages](pwa.md) |
@@ -37,4 +38,4 @@
 ## 今後の扱い
 
 - **承認済み**。開発統括・実装・独立レビューの分担、ドラフトPR、利用者による最終承認とPixel 7a受入への移行。機能面の基準は現行v1.25.1。
-- **承認待ちの候補**。監視変更時の追加の実機確認、ドキュメントと実装の整合チェックの自動化。フェーズC・Dについては確定した着手承認、仕様、順序をこの引き継ぎでは確認できていない。案件として提示された時点で利用者と範囲を確定する。
+- **承認待ちの候補**。監視変更時の追加の実機確認、ドキュメントと実装の整合チェックの自動化。フェーズCはC-1（保存済市場価格・約定チャート）、C-2（オーダーフロー）に分割し、C-1から着手する方針を承認済み。C-1の実装・確認範囲は[仕様](market-chart.md)とドラフトPRに記録する。本番反映は対象HEADへの利用者承認後。C-2・Dの詳細仕様は各案件で確定する。

@@ -1,6 +1,6 @@
 const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.26.0';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
