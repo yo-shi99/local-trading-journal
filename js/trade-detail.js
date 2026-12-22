@@ -76,6 +76,7 @@ function renderTradeDetail() {
       <button role="tab" data-detail-tab="overview">概要</button><button role="tab" data-detail-tab="events">約定 ${fills}</button><button role="tab" data-detail-tab="images">画像 ${t.screenshots?.length ?? 0}</button><button role="tab" data-detail-tab="analysis">分析</button></nav>
     <section data-detail-panel="overview" role="tabpanel"><div class="journal-detail-card"><h3>ポジション情報</h3><dl class="trade-state-grid">${facts.map(([label,value,kind])=>`<div><dt>${label}</dt><dd>${journalNumber(value,kind)}</dd></div>`).join('')}</dl>${strategy ? '<p>戦略 · '+v(strategy)+'</p>' : ''}</div>
       ${journalPositionChart(s,t)}
+      ${tradeSymbolKey(t)==='crypto:BTC' && isCryptoTrade(t) ? '<div class="journal-detail-card"><button type="button" data-detail-action="market-chart">BTC 市場チャート</button></div>' : ''}
       ${(t.exitUpdate?.review || c?.review) ? `<div class="journal-detail-card"><h3>振り返り</h3><p class="journal-analysis-copy">${v(t.exitUpdate?.review || c.review)}</p></div>` : ''}
       ${t.screenshots?.length ? `<div class="journal-detail-card"><h3>チャート画像</h3><div class="screenshot-grid">${screenshotTiles(t.screenshots.slice(0,2),t.id)}</div><button type="button" data-detail-image-shortcut>画像を表示（${t.screenshots.length}枚）</button></div>` : ''}
     </section>
@@ -111,6 +112,7 @@ function renderTradeDetail() {
     }
     const action=e.target.closest('[data-detail-action]')?.dataset.detailAction;
     if(action==='close')closeTradeDetail();
+    if(action==='market-chart')openMarketChart(t);
     if(action==='edit')openJournalEditTargets(t);
     if(action==='append')editTradeEntry('append');
     const edit=e.target.closest('[data-event-edit]');if(edit)openEventEditor(edit.dataset.eventEdit);
@@ -149,6 +151,7 @@ function openJournalEditTargets(trade) {
   dialog.showModal();
 }
 function closeTradeDetail(consume=true){
+  if(typeof closeMarketChart==='function')closeMarketChart();
   if(tradeEditorHistoryClosing){pendingDetailClose=true;return;}
   if(eventEditDraft){if (!eventEditDraft.dirty || confirmJournalDiscard()) closeEventEditor(consume);return;}
   activeTradeDetailId=null;

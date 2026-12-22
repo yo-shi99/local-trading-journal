@@ -19,3 +19,4 @@ jobs:
       - run: node tests/pnl-accounting-unit.cjs
       - run: node tests/market-monitor-unit.cjs
       - run: node tests/market-push-unit.cjs
+      - run: node tests/market-chart-unit.cjs

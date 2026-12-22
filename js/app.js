@@ -1,6 +1,6 @@
 const state = { view: 'trades', tradesVisited: false };
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.26.0';
 
 // Presentation-only mode: remove the body class to restore the original interface.
 function isSimpleJournal() { return document.body.classList.contains('journal-simple'); }
@@ -418,6 +418,12 @@ document.addEventListener('wheel', e => {
 // Escape key closes modal / bulk view
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    // The native chart dialog is above Trade Detail; consume Escape here.
+    if (document.getElementById('market-chart-dialog')?.open) {
+      e.preventDefault();
+      closeMarketChart();
+      return;
+    }
     if (typeof _bulkIsActive === 'function' && _bulkIsActive()) {
       closeBulkView();
       return;
