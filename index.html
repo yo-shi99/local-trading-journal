@@ -20,7 +20,7 @@
 <header class="header">
   <div class="logo">
     <div class="logo-name">Local<span class="logo-sep"> &rsaquo; </span><span class="logo-trade">Trade</span>Journal</div>
-    <div class="logo-version" id="app-version">v1.25.0</div>
+    <div class="logo-version" id="app-version">v1.25.1</div>
   </div>
 
   <div class="header-spacer"></div>
@@ -1188,6 +1188,8 @@
       <div><dt>既知のOI提供期間外（直近区間）</dt><dd id="monitor-known-expiry">—</dd></div>
       <div><dt>OIの提供期限まで</dt><dd id="monitor-remaining">—</dd></div>
       <div><dt>最終送信受付</dt><dd id="monitor-sent">—</dd></div>
+      <div><dt>次回確認可能</dt><dd id="monitor-retry">—</dd></div>
+      <div><dt>テスト・端末登録の処理</dt><dd id="monitor-test-state">—</dd></div>
       <div><dt>最終反映確認</dt><dd id="monitor-confirmed">—</dd></div>
     </dl>
     <p id="monitor-message" role="status"></p>
@@ -1198,6 +1200,21 @@
       <button type="button" data-monitor-action="manual">監視情報を更新</button>
       <button type="button" data-monitor-action="confirm">反映を確認</button>
       <button type="button" data-monitor-action="delete">認証情報を削除</button>
+    </div>
+    <div class="market-card">
+      <h3>Android Web Push</h3>
+      <dl class="market-details">
+        <div><dt>通知許可</dt><dd id="monitor-push-permission">—</dd></div>
+        <div><dt>端末登録</dt><dd id="monitor-push-device">—</dd></div>
+        <div><dt>最終送信確認</dt><dd id="monitor-push-result">—</dd></div>
+      </dl>
+      <label>初回または鍵変更時の公開設定コード<input id="monitor-push-config" autocomplete="off"></label>
+      <div class="market-actions">
+        <button type="button" id="monitor-push-enable" data-push-control>有効化・再登録</button>
+        <button type="button" id="monitor-push-disable" data-push-control>端末通知を無効化</button>
+        <button type="button" data-monitor-action="confirm-test">テスト・登録の反映を確認</button>
+        <button type="button" data-monitor-action="push-result">定期通知の結果を確認</button>
+      </div>
     </div>
     <p>通知を止める場合は、有効を外して保存し、外部への反映を確認してからPATを削除してください。</p>
   </details>
@@ -1233,6 +1250,7 @@
 <script src="js/market-ui.js"></script>
 <script src="monitor-template/policy.js"></script>
 <script src="js/market-monitor.js"></script>
+<script src="js/market-push.js"></script>
 <script src="js/app.js"></script>
 <script src="js/trade-mutations.js"></script>
 <script src="js/trade-period.js"></script>

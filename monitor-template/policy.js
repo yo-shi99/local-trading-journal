@@ -137,7 +137,7 @@ function monitorDecide(snapshot, previous, now) {
     if (start >= item.end || start + MONITOR_RETENTION > now || start <= (state.expiredThrough ?? -1)) continue;
     const previouslyNotified = state.expiredThrough >= item.start && state.expiredThrough < item.end;
     if (previouslyNotified) continue;
-    messages.push(`Binance先物OI · 取得可能期間超過 · 未取得開始 ${time(start)} · 残り0日 · 提供期限 ${time(start + MONITOR_RETENTION)}${risk.projected !== null && start >= risk.projected ? '（最終報告からの推定）' : ''}`);
+    messages.push(`Binance先物OI · 取得可能期間超過 · 未取得開始 ${time(start)} · 未取得 ${Math.floor((now-start)/MONITOR_DAY)}日 · 残り0日 · 提供期限 ${time(start + MONITOR_RETENTION)}${risk.projected !== null && start >= risk.projected ? '（最終報告からの推定）' : ''}`);
     state.expiredThrough = start;
   }
   if (risk.insufficient && !state.insufficient) {
@@ -146,7 +146,7 @@ function monitorDecide(snapshot, previous, now) {
   state.insufficient = risk.insufficient;
   if (!risk.level || risk.level < (state.level || 0)) state.level = 0;
   if (risk.level && (risk.level > (state.level || 0) || (risk.level === 28 && state.day !== today))) {
-    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.projected !== null && risk.oldest.start >= risk.projected ? '（最終報告からの推定）' : ''}`);
+    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 未取得 ${Math.floor((now-risk.oldest.start)/MONITOR_DAY)}日 · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.projected !== null && risk.oldest.start >= risk.projected ? '（最終報告からの推定）' : ''}`);
     state.level = risk.level;
     state.day = today;
   }

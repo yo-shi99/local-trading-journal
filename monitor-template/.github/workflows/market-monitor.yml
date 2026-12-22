@@ -7,12 +7,18 @@ on:
     inputs:
       mode:
         type: choice
-        options: [update, test]
+        options: [update, test, push-register, push-unregister]
         required: true
       request_id:
         type: string
         required: true
       snapshot:
+        type: string
+        required: false
+      request_at:
+        type: string
+        required: false
+      subscription:
         type: string
         required: false
 permissions:
@@ -24,18 +30,38 @@ jobs:
   monitor:
     if: github.repository == 'yo-shi99/local-trading-journal-monitor' && github.event.repository.private && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Web Pushライブラリを準備
+        if: github.event_name == 'schedule' || inputs.mode == 'test'
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: 監視状態の処理
         id: monitor
         env:
           MONITOR_MODE: ${{ github.event_name == 'schedule' && 'schedule' || inputs.mode }}
+          MONITOR_REQUEST_ID: ${{ inputs.request_id }}
+          MARKET_PUSH_EMAIL_FALLBACK: ${{ vars.MARKET_PUSH_EMAIL_FALLBACK }}
+          MARKET_PUSH_ENVELOPE_KEY: ${{ secrets.MARKET_PUSH_ENVELOPE_KEY }}
+          MARKET_PUSH_VAPID_PUBLIC: ${{ secrets.MARKET_PUSH_VAPID_PUBLIC }}
+          MARKET_PUSH_VAPID_PRIVATE: ${{ secrets.MARKET_PUSH_VAPID_PRIVATE }}
           MONITOR_SNAPSHOT: ${{ inputs.snapshot }}
         run: node monitor.cjs
       - name: 新しい状態が保存済み
         if: steps.monitor.outputs.superseded == 'true'
         run: echo '既存の監視状態を維持しました。'
+      - name: Web Push 受付済み
+        if: steps.monitor.outputs.push == 'accepted'
+        run: echo '配信サービス受付済み。端末受信は未確認です。'
+      - name: Web Push 購読失効
+        if: steps.monitor.outputs.push == 'expired'
+        run: echo '購読が失効しました。端末で再登録してください。'
+      - name: Web Push 配信失敗
+        if: steps.monitor.outputs.push == 'failed'
+        run: echo 'Web Pushの配信に失敗しました。'
+      - name: 通知処理の障害
+        if: steps.monitor.outputs.push == 'failed' || steps.monitor.outputs.push == 'expired'
+        run: exit 1
       - name: 意図的な監視通知
         if: steps.monitor.outputs.notify == 'true'
         run: |

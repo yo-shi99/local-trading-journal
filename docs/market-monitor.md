@@ -41,3 +41,7 @@
 - [スケジュールの遅延とactor](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 - [ワークフロー実行の通知](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)
 - [GitHub Actionsの無料枠](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+## Web Push
+
+v1.25.1の通知設定と移行手順は [Web Pushの設定と受入](market-web-push.md) を参照してください。

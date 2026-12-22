@@ -1,5 +1,5 @@
 // Bump this version whenever any cached file changes.
-const CACHE_VERSION = '1.25.0-market-monitor-review';
+const CACHE_VERSION = '1.25.1-market-web-push';
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = `ltj-static:${APP_BASE.pathname}:`;
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -22,7 +22,7 @@ const APP_FILES = [
   'js/modal.js', 'js/form-navigation.js', 'js/reports.js', 'js/bulk.js', 'js/llm-prompts.js',
   'js/banking.js', 'js/signal-intel.js', 'js/llm-trade-plan.js',
   'js/market-data.js', 'js/market-storage.js', 'js/market-sync.js',
-  'js/market-backup.js', 'js/market-ui.js', 'js/market-monitor.js', 'monitor-template/policy.js',
+  'js/market-backup.js', 'js/market-ui.js', 'js/market-monitor.js', 'js/market-push.js', 'monitor-template/policy.js',
   'js/app.js', 'js/trade-mutations.js', 'js/trade-period.js', 'js/trade-detail.js', 'js/pine-export.js', 'js/pwa.js',
 ];
 const STATIC_URLS = new Set(APP_FILES.map(file => new URL(file, APP_BASE).href));
@@ -47,11 +47,41 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   // Only exact, bundled static URLs are cached. No data, APIs, uploads or Blob URLs.
-  if (request.method !== 'GET' || !STATIC_URLS.has(request.url)) return;
+  const monitorLink = request.mode === 'navigate' && request.url === new URL('index.html?market-monitor=1',APP_BASE).href;
+  if (request.method !== 'GET' || (!STATIC_URLS.has(request.url) && !monitorLink)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request.url);
+    const cached = await cache.match(monitorLink ? new URL('index.html',APP_BASE).href : request.url);
     if (cached) return cached;
     return fetch(request);
+  })());
+});
+
+self.addEventListener('push', event => {
+  const fallback = {title:'BTC市場データ監視',body:'BTC市場データ管理で通知を確認してください。',tag:'market-monitor'};
+  let message=fallback;
+  try {
+    const data=event.data?.json();
+    if (data && typeof data.body === 'string' && /^[a-f0-9]{32}$/.test(data.tag)) {
+      message={...fallback,body:data.body.slice(0,850),tag:data.tag};
+    }
+  } catch { /* Display a generic notification when no payload can be read. */ }
+  event.waitUntil(self.registration.showNotification(message.title,{
+    body:message.body,tag:message.tag,icon:new URL('icons/icon-192.png',APP_BASE).href,
+    renotify:false,data:{marketMonitor:true},
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  if (!event.notification.data?.marketMonitor) return;
+  event.notification.close();
+  const url=new URL('index.html?market-monitor=1',APP_BASE);
+  event.waitUntil((async()=>{
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const client=clients.find(item=>item.url.startsWith(APP_BASE.href));
+    if (client) {
+      await client.focus();
+      client.postMessage({type:'open-market-monitor'});
+    } else await self.clients.openWindow(url.href);
   })());
 });

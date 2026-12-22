@@ -135,7 +135,7 @@ test('private workflow runner saves one state commit, rejects old updates, and p
     const at=Date.now(), cutoff=Math.floor((at-28*day)/300000)*300000;
     const run=(mode,report)=>execFileSync(process.execPath,[path.join(__dirname,'monitor.cjs')],{cwd:work,
       env:{...process.env,GITHUB_REPOSITORY:'yo-shi99/local-trading-journal-monitor',GITHUB_REF:'refs/heads/main',
-        GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:output,MONITOR_MODE:mode,MONITOR_SNAPSHOT:report?JSON.stringify(report):''},
+        GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:output,MONITOR_MODE:mode,MONITOR_REQUEST_ID:'00000000-0000-4000-8000-000000000001',MONITOR_SNAPSHOT:report?JSON.stringify(report):''},
       stdio:['ignore','pipe','pipe']});
     run('update',snapshot(cutoff,{at}));
     const ref='refs/heads/monitor-state';
