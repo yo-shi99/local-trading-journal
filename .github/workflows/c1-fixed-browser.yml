@@ -1,4 +1,4 @@
-name: C1 baseline and candidate regression diagnostics
+name: C1 fixed-HEAD full regression
 
 on:
   push:
@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 jobs:
-  diagnose-c1-regression:
+  verify-c1-full-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f5ac947015c7045ac18a2d9b3096ac7431410cd9
+          ref: 08bcc767c54a8f1b18b4cd2a993172b181de5f4b
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Verify checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "f5ac947015c7045ac18a2d9b3096ac7431410cd9"
+          test "$(git rev-parse HEAD)" = "08bcc767c54a8f1b18b4cd2a993172b181de5f4b"
           git status --porcelain=v1
           node -v
           date -u
@@ -44,40 +44,43 @@ jobs:
           sudo ln -sfn "$browser" /usr/bin/chromium
           node -p "require('playwright/package.json').version"
           "$browser" --version
-      - name: Compare original unmodified tests on main and C1 candidate (two trials each)
+      - name: Execute all tracked regression suites
         run: |
           set -euo pipefail
           export JOURNAL_TEST_URL=http://127.0.0.1:8088
-          results="$RUNNER_TEMP/c1-regression-diagnostics"
+          results="$RUNNER_TEMP/c1-full-regression"
           mkdir -p "$results"
+          python3 -m http.server 8088 --bind 127.0.0.1 >"$RUNNER_TEMP/c1-http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS "$JOURNAL_TEST_URL/" >/dev/null && break; sleep 1; done
+          curl -fsS "$JOURNAL_TEST_URL/" >/dev/null
+          git ls-files 'tests/*.cjs' | sed '/-fixtures\.cjs$/d' | sort > "$results/suites.txt"
+          test -s "$results/suites.txt"
+          cat "$results/suites.txt"
+          printf 'SUITE_COUNT=%s\n' "$(wc -l < "$results/suites.txt")"
+          test "$(wc -l < "$results/suites.txt")" -eq 44
+          {
+            git rev-parse HEAD
+            node --version
+            node -p "require('playwright/package.json').version"
+            /usr/bin/chromium --version
+            date -u +%FT%TZ
+          } | tee "$results/environment.txt"
           failed=0
-          for target in 2e35a0e2cd29f7d5594b6c502c9efa88376c3450 f5ac947015c7045ac18a2d9b3096ac7431410cd9; do
-            test -z "$(git status --porcelain=v1)"
-            git checkout --detach "$target"
-            test "$(git rev-parse HEAD)" = "$target"
-            printf 'DIAGNOSTIC_HEAD=%s\n' "$(git rev-parse HEAD)"
-            python3 -m http.server 8088 --bind 127.0.0.1 >"$results/http-$target.log" 2>&1 &
-            pid=$!
-            trap 'kill "$pid" 2>/dev/null || true' EXIT
-            for i in $(seq 1 30); do curl -fsS "$JOURNAL_TEST_URL/" >/dev/null && break; sleep 1; done
-            curl -fsS "$JOURNAL_TEST_URL/" >/dev/null
-            for trial in 1 2; do
-              for suite in tests/entry-time-fees.cjs tests/market-data.cjs; do
-                code=0
-                t0="$(date +%s)"
-                echo "::group::$target trial $trial $suite"
-                timeout --kill-after=10s 240s node "$suite" > "$results/$target-$trial-$(basename "$suite").log" 2>&1 || code=$?
-                cat "$results/$target-$trial-$(basename "$suite").log"
-                printf 'DIAGNOSTIC_RESULT\t%s\t%s\t%s\t%s\t%s\n' "$target" "$trial" "$code" "$suite" "$(( $(date +%s) - t0 ))" | tee -a "$results/status.tsv"
-                echo "::endgroup::"
-                if (( code != 0 )); then failed=1; fi
-              done
-            done
-            kill "$pid"
-            wait "$pid" || true
-            trap - EXIT
-          done
+          started="$(date +%s)"
+          while IFS= read -r suite; do
+            code=0
+            t0="$(date +%s)"
+            echo "::group::$suite"
+            timeout --kill-after=10s 240s node "$suite" > "$results/$(basename "$suite").log" 2>&1 || code=$?
+            cat "$results/$(basename "$suite").log"
+            printf 'REGRESSION_RESULT\t%s\t%s\t%s\n' "$code" "$suite" "$(( $(date +%s) - t0 ))" | tee -a "$results/status.tsv"
+            echo "::endgroup::"
+            if (( code != 0 )); then failed=1; fi
+          done < "$results/suites.txt"
+          printf 'REGRESSION_TOTAL_SECONDS=%s\n' "$(( $(date +%s) - started ))"
           cat "$results/status.tsv"
-          test "$(wc -l < "$results/status.tsv")" -eq 8
+          test "$(wc -l < "$results/status.tsv")" -eq 44
           test -z "$(git status --porcelain=v1)"
           exit "$failed"
