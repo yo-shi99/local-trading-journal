@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { generateKeyPairSync } = require('node:crypto');
+const { openSubscription } = require('../monitor-template/push.cjs');
 const { chromium } = require('playwright');
 const url = process.env.JOURNAL_TEST_URL || 'http://127.0.0.1:8088';
 const repository = 'yo-shi99/local-trading-journal-monitor';
@@ -11,7 +13,7 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
   try {
     const context = await browser.newContext({ viewport:{width:360,height:780},isMobile:true,hasTouch:true });
     const posts = [], requests = [], runs = new Map();
-    let allowPrivacy = true, outcome = 'queued', transport = 'ok';
+    let allowPrivacy = true, outcome = 'queued', transport = 'ok', delayIdentity = true;
     const cors = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type,x-github-api-version',
       'access-control-allow-methods':'GET,POST,OPTIONS' };
     await context.route('https://api.github.com/**', async route => {
@@ -22,6 +24,8 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
       requests.push({path,apiVersion:request.headers()['x-github-api-version']});
       if (!path.startsWith('/repos/'+repository)) return reply(400,{});
       if (transport==='network') return route.abort();
+      if (transport==='limited') return route.fulfill({status:429,headers:{...cors,'retry-after':'60',
+        'access-control-expose-headers':'retry-after'},json:{}});
       if (transport==='expired') return reply(401,{message:fakeToken});
       if (path==='/repos/'+repository) return reply(200,{full_name:repository,private:allowPrivacy,default_branch:'main'});
       if (path.endsWith('/market-monitor.yml')) return reply(200,{state:'active',path:'.github/workflows/market-monitor.yml'});
@@ -30,14 +34,19 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
         posts.push(dispatch);
         const id=1000+posts.length;
         runs.set(id,{id,mode:dispatch.inputs.mode,display_title:`LTJ ${dispatch.inputs.mode} ${dispatch.inputs.request_id}`,
-          event:'workflow_dispatch',created_at:new Date().toISOString()});
+          event:'workflow_dispatch',head_branch:'main',path:'.github/workflows/market-monitor.yml',created_at:new Date().toISOString()});
         return reply(200,{workflow_run_id:id});
       }
+      if (path.endsWith('/market-monitor.yml/runs')) return reply(200,{workflow_runs:[]});
       const run=runs.get(Number(path.match(/runs\/(\d+)/)?.[1]));
       if (!run) return reply(404,{});
       if (path.endsWith('/jobs')) {
         return reply(200,{jobs:[{steps:[{name:'監視状態の処理',conclusion:outcome==='failed'?'failure':'success'},
           ...(run.mode==='test'?[{name:'意図的な監視通知',conclusion:'failure'}]:[])]}]});
+      }
+      if (delayIdentity) {
+        delayIdentity=false;
+        return reply(200,{...run,display_title:'BTC市場データ未取得監視',status:'queued'});
       }
       return reply(200,{...run,status:outcome==='queued'?'queued':'completed',
         conclusion:outcome==='failed'||run.mode==='test'?'failure':'success'});
@@ -157,12 +166,85 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     await page.evaluate(async()=>marketSetting('monitor-delivery',{...await marketSetting('monitor-delivery'),retryAt:0}));
     outcome='failed';
     await page.evaluate(()=>monitorProcess('test'));
-    await visibleText('error',/監視側の処理が失敗/);
-    await page.evaluate(async()=>marketSetting('monitor-delivery',{...await marketSetting('monitor-delivery'),retryAt:0,lastTestAt:0}));
+    await visibleText('test-state',/監視側の処理が失敗/);
+    await page.evaluate(async()=>marketSetting('monitor-test-delivery',{...await marketSetting('monitor-test-delivery'),retryAt:0,lastTestAt:0}));
     outcome='success';
+    const normalBeforeTest=await page.evaluate(()=>marketSetting('monitor-delivery'));
     await page.evaluate(()=>monitorProcess('test'));
+    assert.deepEqual(await page.evaluate(()=>marketSetting('monitor-delivery')),normalBeforeTest);
     await visibleText('message',/テスト通知用の失敗を確認/);
     console.log('PASS private-only verification, expired token, network and workflow failures, intentional test awareness');
+
+    const mismatch = await page.evaluate(async()=>{
+      const result=await monitorConfirm('synthetic',{
+        pending:{id:1000+1,title:'LTJ other synthetic',mode:'update',acceptedAt:Date.now()-61000},
+      },false);
+      return {error:result.error,retry:result.retryAt>Date.now(),pending:result.pending};
+    });
+    assert.match(mismatch.error,/一致しません/);
+    assert.equal(mismatch.retry,true);
+    assert.equal(mismatch.pending,null);
+    transport='limited';
+    await page.evaluate(()=>monitorProcess('connect'));
+    await visibleText('retry',/\d/);
+    transport='ok';
+    const countBeforeLimit=requests.length;
+    await page.evaluate(()=>monitorProcess('test'));
+    assert.equal(requests.length,countBeforeLimit);
+    await page.evaluate(async()=>{
+      await marketSetting('monitor-api-retry',0);
+      await marketSetting('monitor-delivery',{...await marketSetting('monitor-delivery'),error:'',retryAt:0});
+    });
+    console.log('PASS report identity delay, confirmed mismatch, and shared rate limit');
+
+    const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,
+      publicKeyEncoding:{type:'spki',format:'der'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+    const config={vapid:'B'+'a'.repeat(86),envelope:publicKey.toString('base64url')};
+    await page.evaluate(async config=>{
+      const registration=await navigator.serviceWorker.ready;
+      let subscription;
+      let permission='denied';
+      Object.defineProperty(Notification,'permission',{configurable:true,get:()=>permission});
+      window.allowPush=()=>{permission='granted';};
+      window.revokePush=()=>{permission='denied';};
+      window.pushSubscriptions=0;
+      Object.defineProperty(registration,'pushManager',{value:{
+        getSubscription:async()=>subscription,
+        subscribe:async options=>{
+          window.pushSubscriptions++;
+          subscription={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic-endpoint',
+            options:{applicationServerKey:options.applicationServerKey},
+            toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'B'+'a'.repeat(86),auth:'a'.repeat(22)}};},
+            async unsubscribe(){subscription=null;return true;}};
+          return subscription;
+        },
+      }});
+      Object.defineProperty(navigator.serviceWorker,'ready',{value:Promise.resolve(registration)});
+      Object.defineProperty(navigator.serviceWorker,'getRegistration',{value:async()=>registration});
+      monitorField('push-config').value=JSON.stringify(config);
+      await marketPushControl(true);
+    },config);
+    await visibleText('message',/通知が許可されていません/);
+    const beforeRegistration=posts.length;
+    await page.evaluate(async()=>{allowPush();await marketPushControl(true);});
+    assert.equal(posts.length,beforeRegistration+1);
+    assert.equal(posts.at(-1).inputs.mode,'push-register');
+    const sealed=posts.at(-1).inputs.subscription;
+    assert.equal(sealed.includes('synthetic-endpoint'),false);
+    assert.equal(openSubscription(sealed,privateKey).endpoint,'https://fcm.googleapis.com/fcm/send/synthetic-endpoint');
+    await visibleText('push-device',/登録確認済み/);
+    await page.evaluate(async()=>{
+      await marketSetting('monitor-test-delivery',{...await marketSetting('monitor-test-delivery'),pushResult:'Web Push 購読失効',pushRegistered:false});
+      await monitorRender();
+    });
+    await visibleText('push-device',/購読失効・再登録が必要/);
+    await page.evaluate(()=>marketPushControl(true));
+    assert.equal(await page.evaluate(()=>pushSubscriptions),2);
+    await page.evaluate(async()=>{revokePush();await monitorRender();});
+    await visibleText('push-permission',/拒否・解除済み/);
+    await page.evaluate(()=>marketPushControl(false));
+    assert.equal(posts.at(-1).inputs.mode,'push-unregister');
+    console.log('PASS Push permission denial and revocation, sealed registration, expiry and opt-out');
 
     const retrieve=async run=>{
       const event=page.waitForEvent('download');
@@ -184,6 +266,6 @@ const fakeToken = 'github_pat_' + 'synthetic_not_a_real_token_123456789';
     assert.equal(diagnostics.some(line=>line.includes(fakeToken)),false);
     await visibleText('state',/無効/);
     console.log('PASS credentials excluded from both backups and logs; remote disable and local deletion');
-    console.log('3 tests passed');
+    console.log('5 tests passed');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

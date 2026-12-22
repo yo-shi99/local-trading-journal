@@ -123,6 +123,39 @@ test('baseline expired range is quiet; a new contiguous or separate expiry still
   assert.equal(monitorDecide(second,result.state,afterAt+step).messages.filter(line=>line.includes('期間超過')).length,0);
 });
 
+test('unsent warning keeps its identity on retry, advances in severity and clears after recovery', () => {
+  const from = now - 14 * day;
+  const report = packet([[from,from+step]]);
+  const first = monitorDecide(report,{},now);
+  assert.equal(first.state.level,14);
+  assert.equal(first.undelivered.level,undefined);
+  assert.deepEqual(monitorDecide(report,first.undelivered,now+step).keys,first.keys);
+  const later = monitorDecide(report,first.undelivered,now+11*day);
+  assert.match(later.messages[0],/警告/);
+  assert.doesNotMatch(later.messages.join(' '),/注意/);
+  const recovered = packet([],{at:now+step});
+  assert.deepEqual(monitorDecide(recovered,first.undelivered,now+step).keys,[]);
+  assert.deepEqual(monitorDecide(report,first.state,now+step).keys,[]);
+});
+
+test('daily final warnings get new identities and newly expired gaps survive undelivered runs', () => {
+  const a = now-28*day, b = now-27*day;
+  const report = packet([[a,a+step],[b,b+step]]);
+  const first = monitorDecide(report,{},now);
+  const retry = monitorDecide(report,first.undelivered,now+step);
+  assert.deepEqual(first.keys,retry.keys);
+  const tomorrow = monitorDecide(report,first.undelivered,now+day);
+  assert.notDeepEqual(first.keys,tomorrow.keys);
+  const expired = monitorDecide(report,tomorrow.undelivered,now+2*day);
+  assert.equal(expired.expiry.first,a);
+  assert.equal(expired.undelivered.expiredThrough,undefined);
+  const latest = packet([],{at:now+2*day,missing:monitorEncodeGaps([[b,b+step]],now+2*day)});
+  const next = monitorDecide(latest,expired.undelivered,now+3*day,expired.expiry);
+  assert.deepEqual(next.expiry,{first:a,last:b,count:2,projected:false});
+  assert.equal(next.state.expiredThrough,b);
+  assert.equal(monitorDecide(latest,next.state,now+3*day).expiry,undefined);
+});
+
 test('private workflow runner saves one state commit, rejects old updates, and produces intentional notification output', () => {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'ltj-monitor-'));
   try {
@@ -132,10 +165,22 @@ test('private workflow runner saves one state commit, rejects old updates, and p
     const work=path.join(root,'working');
     git(work,'remote','add','origin','file://'+path.join(root,'remote.git'));
     const summary=path.join(root,'summary'), output=path.join(root,'output');
-    const at=Date.now(), cutoff=Math.floor((at-28*day)/300000)*300000;
-    const run=(mode,report)=>execFileSync(process.execPath,[path.join(__dirname,'monitor.cjs')],{cwd:work,
+    const event = path.join(root,'event.json'), preload = path.join(root,'mock.cjs');
+    fs.writeFileSync(preload, `
+      const Module = require('node:module');
+      const send = require(${JSON.stringify(path.join(__dirname,'push.cjs'))});
+      send.openSubscription = () => {};
+      send.sendMarketPush = async () => process.env.TEST_PUSH_RESULT;
+      const load = Module._load;
+      Module._load = function (name, ...args) {
+        return name === 'web-push' ? {} : load.call(this,name,...args);
+      };
+    `);
+    const at=Date.now(), cutoff=Math.floor((at-14*day)/300000)*300000;
+    const run=(mode,report,fallback=true,code='accepted')=>execFileSync(process.execPath,['--require',preload,path.join(__dirname,'monitor.cjs')],{cwd:work,
       env:{...process.env,GITHUB_REPOSITORY:'yo-shi99/local-trading-journal-monitor',GITHUB_REF:'refs/heads/main',
-        GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:output,MONITOR_MODE:mode,MONITOR_SNAPSHOT:report?JSON.stringify(report):''},
+        GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:output,GITHUB_EVENT_PATH:event,TEST_PUSH_RESULT:code,
+        MARKET_PUSH_VAPID_PUBLIC:'fake',MARKET_PUSH_VAPID_PRIVATE:'fake',MARKET_PUSH_EMAIL_FALLBACK:String(fallback),MONITOR_MODE:mode,MONITOR_REQUEST_ID:'00000000-0000-4000-8000-000000000001',MONITOR_SNAPSHOT:report?JSON.stringify(report):''},
       stdio:['ignore','pipe','pipe']});
     run('update',snapshot(cutoff,{at}));
     const ref='refs/heads/monitor-state';
@@ -143,8 +188,30 @@ test('private workflow runner saves one state commit, rejects old updates, and p
     const first=git(remote,'rev-parse',ref);
     run('update',snapshot(null,{at:at-1000}));
     assert.equal(git(remote,'rev-parse',ref),first);
-    run('schedule');
-    assert.match(fs.readFileSync(summary,'utf8'),/最終警告/);
+    run('schedule',null,false);
+    assert.match(fs.readFileSync(output,'utf8'),/push=unregistered/);
+    assert.doesNotMatch(fs.readFileSync(output,'utf8'),/notify=true/);
+    const unsent = JSON.parse(git(remote,'show',ref+':state.json'));
+    assert.equal(unsent.alerted.level,undefined);
+    assert.deepEqual(unsent.pendingPush,{expiry:null});
+    const register = request_at => {
+      fs.writeFileSync(event,JSON.stringify({inputs:{request_at,subscription:'synthetic'}}));
+      run('push-register');
+    };
+    const read = () => JSON.parse(git(remote,'show',ref+':state.json'));
+    register(at);
+    run('schedule',null,false,'failed');
+    assert.equal(read().alerted.level,undefined);
+    run('schedule',null,false,'expired');
+    assert.equal(read().pushStatus,'expired');
+    assert.equal(read().alerted.level,undefined);
+    assert.deepEqual(read().pendingPush,{expiry:null});
+    register(at+1);
+    run('schedule',null,false,'accepted');
+    assert.equal(read().alerted.level,14);
+    assert.equal(read().pendingPush,null);
+    assert.match(fs.readFileSync(output,'utf8'),/push=failed[\s\S]*push=expired[\s\S]*push=accepted/);
+    assert.match(fs.readFileSync(summary,'utf8'),/注意/);
     assert.equal(git(remote,'rev-list','--count',ref),'1');
     const second=git(remote,'rev-parse',ref);
     run('schedule');

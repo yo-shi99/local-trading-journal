@@ -9,10 +9,11 @@ let monitorBusy = false;
 let monitorMessage = '';
 
 class MonitorConnectionError extends Error {
-  constructor(message, retryAt = 0, ambiguous = false) {
+  constructor(message, retryAt = 0, ambiguous = false, status = 0) {
     super(message);
     this.retryAt = retryAt;
     this.ambiguous = ambiguous;
+    this.status = status;
   }
 }
 
@@ -48,7 +49,7 @@ async function monitorApi(token, path, body) {
       Math.max(now + 15 * MARKET_MINUTE, now + (after || 0) * 1000, (reset || 0) * 1000));
   }
   if ([403, 404].includes(response.status)) {
-    throw new MonitorConnectionError('GitHubにアクセスできません。非公開リポジトリ、Actions権限、PATの対象・有効期限を確認してください。');
+    throw new MonitorConnectionError('GitHubにアクセスできません。非公開リポジトリ、Actions権限、PATの対象・有効期限を確認してください。', 0, false, response.status);
   }
   throw new MonitorConnectionError('GitHub APIが監視の処理を完了できませんでした（HTTP ' + response.status + '）。',
     0, Boolean(body) && response.status >= 500);
@@ -97,6 +98,8 @@ async function monitorDispatch(token, pending) {
   const { requestId, mode, snapshot } = pending;
   const inputs = { mode, request_id:requestId };
   if (snapshot) inputs.snapshot = JSON.stringify(snapshot);
+  if (mode.startsWith('push-')) inputs.request_at = String(pending.requestedAt);
+  if (pending.sealed) inputs.subscription = pending.sealed;
   const receipt = await monitorApi(token, MONITOR_WORKFLOW + '/dispatches', {
     ref:'main', inputs,
   });
@@ -104,26 +107,34 @@ async function monitorDispatch(token, pending) {
   return { ...pending, id, acceptedAt:Date.now() };
 }
 
+function monitorMatchesRun(run, pending) {
+  return run?.display_title === pending.title && run.event === 'workflow_dispatch' &&
+    run.head_branch === 'main' && run.path?.split('@')[0] === '.github/workflows/market-monitor.yml' &&
+    Number.isSafeInteger(run.id) && run.id > 0;
+}
+
 async function monitorRun(token, pending) {
-  const { id, title } = pending;
+  const { id } = pending;
+  let mismatch = false;
   if (Number.isSafeInteger(id) && id > 0) {
-    const run = await monitorApi(token, '/actions/runs/' + id);
-    if (run?.display_title !== title || run.event !== 'workflow_dispatch' || run.id !== id) {
-      throw new MonitorConnectionError('GitHubの実行と要求を照合できませんでした。');
+    try {
+      const run = await monitorApi(token, '/actions/runs/' + id);
+      if (monitorMatchesRun(run, pending) && run.id === id) return { run };
+      mismatch = run?.status === 'completed' && Boolean(run.display_title && run.path && run.event);
+    } catch (error) {
+      if (error.status !== 404) throw error;
     }
-    return run;
   }
-  // API deployments that still return 204 can be matched by the unique title.
-  const {workflow_runs: runs} = await monitorApi(token, MONITOR_WORKFLOW + '/runs?event=workflow_dispatch&per_page=30');
-  return runs?.find(run => run.display_title === title && Number.isSafeInteger(run.id) && run.id > 0);
+  const {workflow_runs: runs} = await monitorApi(token, MONITOR_WORKFLOW + '/runs?event=workflow_dispatch&branch=main&per_page=30');
+  return { run:runs?.find(run => monitorMatchesRun(run, pending)), mismatch };
 }
 
 async function monitorConfirm(token, delivery, poll) {
   let pending = delivery.pending;
   if (!pending) return delivery;
-  for (const delay of poll ? [0, 2500, 5000] : [0]) {
+  for (const delay of poll ? [0, 2000, 4000, 8000, 15000] : [0]) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-    const run = await monitorRun(token, pending);
+    const { run, mismatch } = await monitorRun(token, pending);
     pending = { ...pending, lastChecked:Date.now() };
     if (run && !pending.acceptedAt) {
       pending = { ...pending, id:run.id, acceptedAt:Date.parse(run.created_at) || Date.now() };
@@ -131,16 +142,40 @@ async function monitorConfirm(token, delivery, poll) {
     }
     delivery = { ...delivery, pending };
     if (run?.status !== 'completed') {
-      if (Date.now() - (pending.acceptedAt || pending.requestedAt) < 30 * MARKET_MINUTE) continue;
+      const elapsed = Date.now() - (pending.acceptedAt || pending.requestedAt);
+      if (mismatch && !run && elapsed >= MARKET_MINUTE) {
+        return { ...delivery, pending:null, error:'GitHubの実行が要求と一致しません。実行履歴を確認してください。',
+          retryAt:Date.now() + 15 * MARKET_MINUTE };
+      }
+      if (elapsed < 30 * MARKET_MINUTE) continue;
       return { ...delivery, pending:null, error:'GitHubの反映を確認できませんでした。ワークフローを確認してください。',
         retryAt:Date.now() + 15 * MARKET_MINUTE };
     }
     const { jobs } = await monitorApi(token, '/actions/runs/' + run.id + '/jobs');
+    if (!jobs?.length && Date.now() - (pending.acceptedAt || pending.requestedAt) < MARKET_MINUTE) continue;
     const processed = jobs?.some(job => job.steps?.some(step => step.name === '監視状態の処理' && step.conclusion === 'success'));
+    const stepSucceeded = name => jobs?.some(job => job.steps?.some(step => step.name === name && step.conclusion === 'success'));
+    if (processed && pending.mode.startsWith('push-') && run.conclusion === 'success') {
+      if (stepSucceeded('新しい状態が保存済み')) {
+        return { ...delivery, pending:null, error:'別の端末登録が先に反映されています。設定を確認してください。' };
+      }
+      return { ...delivery, pending:null, error:'', retryAt:0, pushRegistered:pending.mode === 'push-register',
+        pushConfirmedAt:Date.now(), pushResult:'' };
+    }
     const notified = jobs?.some(job => job.steps?.some(step => step.name === '意図的な監視通知' && step.conclusion === 'failure'));
+    if (processed && pending.mode === 'test') {
+      const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗','Web Push 通知先未登録']
+        .find(stepSucceeded);
+      if (result && !(result === 'Web Push 通知先未登録' && notified)) {
+        return { ...delivery, pending:null, retryAt:0,
+          error:result === 'Web Push 受付済み' ? '' : result,
+          pushRegistered:['Web Push 購読失効','Web Push 通知先未登録'].includes(result) ? false : delivery.pushRegistered,
+          pushResultAt:Date.now(), pushResult:result === 'Web Push 受付済み' ? '配信サービス受付済み・端末受信未確認' : result };
+      }
+    }
     if (processed && pending.mode === 'test' && run.conclusion === 'failure' && notified) {
       monitorMessage = 'テスト通知用の失敗を確認しました。GitHubの通知またはメールを確認してください。';
-      return { ...delivery, pending:null, error:'', retryAt:0 };
+      return { ...delivery, pending:null, error:'', retryAt:0, pushResult:'従来の通知ステップを確認済み' };
     }
     if (processed && pending.mode === 'update' && run.conclusion === 'success') {
       if (jobs.some(job => job.steps?.some(step => step.name === '新しい状態が保存済み' && step.conclusion === 'success'))) {
@@ -158,6 +193,17 @@ async function monitorConfirm(token, delivery, poll) {
   return delivery;
 }
 
+const monitorFollowups = new Set();
+
+function monitorScheduleFollowup(pending, auxiliary) {
+  if (!pending || monitorFollowups.has(pending.requestId)) return;
+  monitorFollowups.add(pending.requestId);
+  if (monitorFollowups.size > 32) monitorFollowups.delete(monitorFollowups.values().next().value);
+  setTimeout(() => {
+    if (document.visibilityState === 'visible') void monitorProcess(auxiliary ? 'confirm-test' : 'confirm');
+  }, 35_000);
+}
+
 async function monitorProcess(operation = 'automatic', authOverride) {
   if (operation === 'automatic' && !(await marketSetting('monitor-auth').catch(() => null))?.token) return;
   if (monitorBusy) return;
@@ -172,11 +218,24 @@ async function monitorProcess(operation = 'automatic', authOverride) {
         return;
       }
       let auth = await marketSetting('monitor-auth') || { enabled:false };
-      let delivery = await marketSetting('monitor-delivery') || {};
+      const auxiliary = ['test','confirm-test','push-register','push-unregister','push-result'].includes(operation);
+      const deliveryKey = auxiliary ? 'monitor-test-delivery' : 'monitor-delivery';
+      let delivery = await marketSetting(deliveryKey) || {};
+      {
+        const normal = auxiliary ? await marketSetting('monitor-delivery') || {} : delivery;
+        if (normal.pending?.mode === 'test') {
+          const test = auxiliary ? delivery : await marketSetting('monitor-test-delivery') || {};
+          const migrated = test.pending ? test : { ...test, pending:normal.pending, lastTestAt:normal.lastTestAt };
+          const settled = { ...normal, pending:null, error:'', retryAt:0 };
+          await marketSetting('monitor-test-delivery', migrated);
+          await marketSetting('monitor-delivery', settled);
+          delivery = auxiliary ? migrated : settled;
+        }
+      }
       try {
         if (operation === 'delete') {
           await marketSetting('monitor-auth', { enabled:false });
-          await marketSetting('monitor-delivery', {
+          await marketSetting(deliveryKey, {
             ...delivery, pending:null, retryAt:0,
             error:delivery.snapshot?.enabled || delivery.pending?.snapshot?.enabled || auth.enabled
               ? '端末のPATを削除しました。監視が有効な可能性があります。GitHub側でワークフローを無効にしてください。' : '',
@@ -191,35 +250,42 @@ async function monitorProcess(operation = 'automatic', authOverride) {
             throw new MonitorConnectionError('Fine-grained PATの形式を確認してください。');
           }
           if (auth.enabled && !auth.token) throw new MonitorConnectionError('有効にするにはFine-grained PATを登録してください。');
-          if (authOverride.token && authOverride.token !== prior.token) delivery = { ...delivery, retryAt:0, error:'' };
+          if (authOverride.token && authOverride.token !== prior.token) {
+            delivery = { ...delivery, retryAt:0, error:'' };
+            await marketSetting('monitor-api-retry', 0);
+          }
           await marketSetting('monitor-auth', auth);
-          await marketSetting('monitor-delivery', delivery);
+          await marketSetting(deliveryKey, delivery);
           monitorMessage = '端末の通知設定を保存しました。';
         }
         if (!auth.token) {
-          if (['connect','manual','test','confirm'].includes(operation)) throw new MonitorConnectionError('GitHubのPATを設定してください。');
+          if (auxiliary || ['connect','manual','confirm'].includes(operation)) throw new MonitorConnectionError('GitHubのPATを設定してください。');
           return;
         }
-        if (delivery.retryAt > Date.now() && operation !== 'settings') {
+        if ((await marketSetting('monitor-api-retry')) > Date.now() || (delivery.retryAt > Date.now() && operation !== 'settings')) {
           if (operation !== 'automatic') monitorMessage = '再試行の待機時間中です。';
           return;
         }
         if (operation === 'connect') {
           await monitorCheckConnection(auth.token);
           monitorMessage = '非公開リポジトリとワークフローを確認しました。書き込みと通知先はテスト通知で確認できます。';
-          await marketSetting('monitor-delivery', { ...delivery, error:'', retryAt:0 });
+          await marketSetting(deliveryKey, { ...delivery, error:'', retryAt:0 });
+          return;
+        }
+        if (operation === 'push-result') {
+          await marketSetting(deliveryKey, await monitorRefreshPushResult(auth.token, delivery));
           return;
         }
         if (delivery.pending) {
           if (operation === 'automatic' && Date.now() - (delivery.pending.lastChecked || 0) < MARKET_MINUTE) return;
           delivery = await monitorConfirm(auth.token, delivery, operation !== 'automatic');
-          await marketSetting('monitor-delivery', delivery);
+          await marketSetting(deliveryKey, delivery);
           if (delivery.snapshot?.enabled === false && !delivery.pending && !delivery.error) {
             await marketSetting('monitor-dispatched-enabled', false);
           }
-          if (delivery.pending || delivery.error || (operation === 'confirm' &&
+          if (delivery.pending || delivery.error || auxiliary || (operation === 'confirm' &&
               auth.enabled === Boolean(delivery.snapshot?.enabled))) return;
-        } else if (operation === 'confirm') {
+        } else if (operation === 'confirm' || operation === 'confirm-test') {
           monitorMessage = '確認待ちの実行はありません。';
           return;
         }
@@ -227,40 +293,43 @@ async function monitorProcess(operation = 'automatic', authOverride) {
           Boolean(await marketSetting('monitor-dispatched-enabled')) ||
           (operation === 'settings' && delivery.snapshot?.enabled !== false));
         const test = operation === 'test';
-        if (!auth.enabled && !desiredDisable && !test) return;
+        const push = operation.startsWith('push-');
+        if (!auth.enabled && !desiredDisable && !auxiliary) return;
         if (test && delivery.lastTestAt && Date.now() - delivery.lastTestAt < MARKET_MINUTE) {
           monitorMessage = 'テスト通知は1分間隔で実行できます。';
           return;
         }
-        const snapshot = test ? null : await monitorSnapshot(auth.enabled);
-        if (!test && !desiredDisable && !monitorShouldSend(delivery.snapshot, snapshot, snapshot.at, operation === 'manual')) {
+        const snapshot = auxiliary ? null : await monitorSnapshot(auth.enabled);
+        if (!auxiliary && !desiredDisable && !monitorShouldSend(delivery.snapshot, snapshot, snapshot.at, operation === 'manual')) {
           if (operation === 'manual') monitorMessage = '監視情報は反映済みです。短時間の重複送信を省略しました。';
           return;
         }
         // Verify repository privacy before submitting any metadata.
         await monitorCheckConnection(auth.token);
-        const mode = test ? 'test' : 'update';
+        const mode = auxiliary ? operation : 'update';
         const requestId = crypto.randomUUID();
-        let pending = { mode, requestId, title:`LTJ ${mode} ${requestId}`, snapshot, requestedAt:Date.now() };
+        let pending = { mode, requestId, title:`LTJ ${mode} ${requestId}`, snapshot, ...(push && authOverride?.sealed ? { sealed:authOverride.sealed } : {}), requestedAt:Date.now() };
         delivery = { ...delivery, pending, error:'', retryAt:0 };
-        await marketSetting('monitor-delivery', delivery);
-        if (!test && snapshot.enabled) await marketSetting('monitor-dispatched-enabled', true);
+        await marketSetting(deliveryKey, delivery);
+        if (!auxiliary && snapshot.enabled) await marketSetting('monitor-dispatched-enabled', true);
         try { pending = await monitorDispatch(auth.token, pending); }
         catch (error) {
           if (!error.ambiguous) delivery = { ...delivery, pending:null };
           throw error;
         }
         delivery = { ...delivery, pending, error:'', retryAt:0,
-          ...(test ? { lastTestAt:pending.acceptedAt } : { sentAt:pending.acceptedAt }) };
-        await marketSetting('monitor-delivery', delivery);
+          ...(test ? { lastTestAt:pending.acceptedAt } : auxiliary ? {} : { sentAt:pending.acceptedAt }) };
+        await marketSetting(deliveryKey, delivery);
         delivery = await monitorConfirm(auth.token, delivery, true);
-        await marketSetting('monitor-delivery', delivery);
+        await marketSetting(deliveryKey, delivery);
+        monitorScheduleFollowup(delivery.pending, auxiliary);
         if (delivery.snapshot?.enabled === false) await marketSetting('monitor-dispatched-enabled', false);
       } catch (error) {
         const message = error instanceof MonitorConnectionError ? error.message
           : '監視情報の保存またはGitHub応答の確認に失敗しました。';
         monitorMessage = message;
-        await marketSetting('monitor-delivery', { ...delivery, error:message,
+        if (error.retryAt) await marketSetting('monitor-api-retry',error.retryAt).catch(() => {});
+        await marketSetting(deliveryKey, { ...delivery, error:message,
           retryAt:error.retryAt || Date.now() + 15 * MARKET_MINUTE }).catch(() => {});
       }
     });
@@ -284,19 +353,19 @@ async function monitorRender() {
   if (!document.getElementById('market-monitor-panel').open) return;
   const version = ++monitorViewVersion;
   const form = monitorField('form');
-  for (const control of [...form.elements, ...document.querySelectorAll('[data-monitor-action]')]) {
-    control.disabled = monitorBusy;
+  for (const control of [...form.elements, ...document.querySelectorAll('[data-monitor-action], [data-push-control]')]) {
+    control.disabled = monitorBusy || (typeof marketPushBusy === 'boolean' && marketPushBusy);
   }
   monitorField('message').textContent = monitorBusy ? 'GitHubの処理を確認中…' : monitorMessage;
   try {
-    const [auth, delivery, snapshot, dispatched] = await Promise.all([
+    const [auth, delivery, snapshot, dispatched, testDelivery, apiRetry] = await Promise.all([
       marketSetting('monitor-auth'), marketSetting('monitor-delivery'), monitorSnapshot(true),
-      marketSetting('monitor-dispatched-enabled'),
+      marketSetting('monitor-dispatched-enabled'), marketSetting('monitor-test-delivery'), marketSetting('monitor-api-retry'),
     ]);
     if (version !== monitorViewVersion) return;
     if (!monitorFormDirty) monitorField('enabled').checked = Boolean(auth?.enabled);
     monitorField('token').placeholder = auth?.token ? '••••••••（登録済み）' : '未登録';
-    monitorField('state').textContent = delivery?.pending ? (delivery.pending.acceptedAt ? 'GitHub受付済み・反映確認待ち' : 'GitHub受付の確認待ち')
+    monitorField('state').textContent = delivery?.pending && delivery.pending.mode !== 'test' ? (delivery.pending.acceptedAt ? 'GitHub受付済み・反映確認待ち' : 'GitHub受付の確認待ち')
       : auth?.enabled ? (delivery?.snapshot?.enabled ? '有効・反映確認済み' : '有効・未反映')
       : (delivery?.snapshot?.enabled || dispatched) ? '端末は無効・GitHub側の停止は未確認' : '無効';
     const risk = monitorRisk(snapshot, Date.now());
@@ -309,6 +378,11 @@ async function monitorRender() {
     monitorField('sent').textContent = marketDateLabel(delivery?.sentAt);
     monitorField('confirmed').textContent = marketDateLabel(delivery?.confirmedAt);
     monitorField('error').textContent = delivery?.error || '';
+    monitorField('test-state').textContent = testDelivery?.pending
+      ? 'GitHubで処理を確認中' : (testDelivery?.error || testDelivery?.pushResult || '未実行');
+    const checks = [delivery?.retryAt, testDelivery?.retryAt, apiRetry].filter(time => time > Date.now());
+    monitorField('retry').textContent = checks.length ? checks.map(marketDateLabel).join(' / ') : '—';
+    if (typeof marketPushRender === 'function') await marketPushRender(testDelivery || {});
   } catch {
     if (version === monitorViewVersion) monitorField('error').textContent = '端末の監視情報を読み込めませんでした。';
   }
@@ -333,4 +407,21 @@ for (const button of document.querySelectorAll('[data-monitor-action]')) {
     }
     void monitorProcess(button.dataset.monitorAction);
   });
+}
+
+async function monitorRefreshPushResult(token, delivery) {
+  const list = await monitorApi(token, MONITOR_WORKFLOW + '/runs?event=schedule&status=completed&per_page=5');
+  for (const run of list.workflow_runs || []) {
+    if (!Number.isSafeInteger(run.id) || run.id <= 0) continue;
+    const { jobs } = await monitorApi(token, '/actions/runs/' + run.id + '/jobs');
+    const result = ['Web Push 受付済み','Web Push 購読失効','Web Push 配信失敗','Web Push 通知先未登録']
+      .find(name => jobs?.some(job => job.steps?.some(step => step.name === name && step.conclusion === 'success')));
+    if (result) {
+      const at = Date.parse(run.updated_at) || Date.now();
+      if (at < (delivery.pushResultAt || 0) || at < (delivery.pushConfirmedAt || 0)) return delivery;
+      return { ...delivery, pushResult:result === 'Web Push 受付済み' ? '配信サービス受付済み・端末受信未確認' : result,
+        pushRegistered:['Web Push 購読失効','Web Push 通知先未登録'].includes(result) ? false : delivery.pushRegistered, pushResultAt:at };
+    }
+  }
+  return delivery;
 }

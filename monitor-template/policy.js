@@ -123,38 +123,53 @@ function monitorTokyoDay(now) {
   return new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 
-function monitorDecide(snapshot, previous, now) {
+function monitorDecide(snapshot, previous, now, pendingExpiry) {
   const state = { ...previous };
   const messages = [];
-  if (!snapshot.enabled) return { state, messages };
+  const keys = [];
+  let expiry = pendingExpiry;
+  if (!snapshot.enabled) return { state, messages, keys };
   const risk = monitorRisk(snapshot, now);
   const today = monitorTokyoDay(now);
   const time = value => new Date(value).toISOString();
   const baseline = state.baselineThrough ?? (snapshot.version === 2 ? snapshot.expired?.[1] ?? 0 : 0);
   state.baselineThrough = baseline;
+  const undelivered = { ...state };
+  const expiredThrough = Math.max(state.expiredThrough ?? -1, expiry?.last ?? -1);
   for (const item of risk.expired) {
     const start = Math.max(item.start, baseline);
-    if (start >= item.end || start + MONITOR_RETENTION > now || start <= (state.expiredThrough ?? -1)) continue;
-    const previouslyNotified = state.expiredThrough >= item.start && state.expiredThrough < item.end;
+    if (start >= item.end || start + MONITOR_RETENTION > now || start <= expiredThrough) continue;
+    const previouslyNotified = expiredThrough >= item.start && expiredThrough < item.end;
     if (previouslyNotified) continue;
-    messages.push(`Binance先物OI · 取得可能期間超過 · 未取得開始 ${time(start)} · 残り0日 · 提供期限 ${time(start + MONITOR_RETENTION)}${risk.projected !== null && start >= risk.projected ? '（最終報告からの推定）' : ''}`);
-    state.expiredThrough = start;
+    expiry = { first:expiry?.first ?? start, last:start, count:(expiry?.count ?? 0) + 1,
+      projected:expiry?.projected ?? (risk.projected !== null && start >= risk.projected) };
   }
+  if (expiry) {
+    const { first, last, count } = expiry;
+    const range = count > 1 ? ` · ${count}区間（最新の未取得開始 ${time(last)}）` : '';
+    messages.push(`Binance先物OI · 取得可能期間超過${range} · 未取得開始 ${time(first)} · 未取得 ${Math.floor((now-first)/MONITOR_DAY)}日 · 残り0日 · 提供期限 ${time(first + MONITOR_RETENTION)}${expiry.projected ? '（最終報告からの推定）' : ''}`);
+    keys.push(`expired:${first}:${last}`);
+    state.expiredThrough = Math.max(state.expiredThrough ?? -1, last);
+  }
+  if (!risk.insufficient) undelivered.insufficient = false;
   if (risk.insufficient && !state.insufficient) {
+    keys.push('insufficient');
     messages.push('Binance先物OI · 監視情報不足 · 最終取得日時または未取得区間を確認できません。アプリを開いて監視情報を更新してください。');
   }
   state.insufficient = risk.insufficient;
-  if (!risk.level || risk.level < (state.level || 0)) state.level = 0;
+  if (!risk.level || risk.level < (state.level || 0)) state.level = undelivered.level = 0;
   if (risk.level && (risk.level > (state.level || 0) || (risk.level === 28 && state.day !== today))) {
-    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.projected !== null && risk.oldest.start >= risk.projected ? '（最終報告からの推定）' : ''}`);
+    messages.push(`Binance先物OI · ${MONITOR_LEVEL[risk.level]} · 未取得開始 ${time(risk.oldest.start)} · 未取得 ${Math.floor((now-risk.oldest.start)/MONITOR_DAY)}日 · 残り ${risk.remaining}日 · 提供期限 ${time(risk.oldest.start + MONITOR_RETENTION)}${risk.projected !== null && risk.oldest.start >= risk.projected ? '（最終報告からの推定）' : ''}`);
+    keys.push(risk.level === 28 ? `warning:28:${today}` : `warning:${risk.level}:${risk.oldest.start}`);
     state.level = risk.level;
     state.day = today;
   }
   if (risk.stale && state.staleFor !== snapshot.at) {
     messages.push(`監視情報が7日以上更新されていません · 最終報告 ${time(snapshot.at)} · アプリを開き反映状態を確認してください`);
+    keys.push(`stale:${snapshot.at}`);
     state.staleFor = snapshot.at;
   }
-  return { state, messages };
+  return { state, messages, keys, expiry, undelivered };
 }
 
 function monitorAccept(current, incoming, now) {
