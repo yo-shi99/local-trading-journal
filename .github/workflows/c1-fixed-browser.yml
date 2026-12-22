@@ -1,0 +1,61 @@
+name: C1 fixed-HEAD browser verification
+
+on:
+  push:
+    branches:
+      - test/c1-browser-f68157d
+
+permissions:
+  contents: read
+
+jobs:
+  verify-c1-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f68157d7379180a66c4e90d3af09cd051fa38f19
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "f68157d7379180a66c4e90d3af09cd051fa38f19"
+          git status --porcelain=v1
+          node -v
+          date -u
+      - name: Install official Playwright Chromium (runner only)
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/c1-playwright"
+          npm install --prefix "$deps" --ignore-scripts --no-save playwright@1.62.1
+          node "$deps/node_modules/playwright/cli.js" install --with-deps chromium
+          export NODE_PATH="$deps/node_modules"
+          browser="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$browser"
+          echo "NODE_PATH=$NODE_PATH" >> "$GITHUB_ENV"
+          echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
+          # Existing PWA release test uses the fixed path /usr/bin/chromium.
+          # This runner is ephemeral; no production or repo setting is changed.
+          sudo ln -sfn "$browser" /usr/bin/chromium
+          node -p "require('playwright/package.json').version"
+          "$browser" --version
+      - name: Browser chart at 360px
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8088 --bind 127.0.0.1 >"$RUNNER_TEMP/c1-http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8088/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8088/ >/dev/null
+          JOURNAL_TEST_URL=http://127.0.0.1:8088 node tests/market-chart.cjs
+      - name: PWA release upgrade and storage preservation
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -x "$CHROMIUM_PATH"
+          node tests/pwa-release-upgrade.cjs
