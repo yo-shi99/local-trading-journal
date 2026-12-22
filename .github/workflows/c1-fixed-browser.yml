@@ -1,4 +1,4 @@
-name: C1 fixed-HEAD browser verification
+name: C1 fixed-HEAD full regression
 
 on:
   push:
@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  verify-c1-browser:
+  verify-c1-full-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,18 +44,43 @@ jobs:
           sudo ln -sfn "$browser" /usr/bin/chromium
           node -p "require('playwright/package.json').version"
           "$browser" --version
-      - name: Browser chart at 360px
+      - name: Execute all tracked regression suites
         run: |
           set -euo pipefail
+          export JOURNAL_TEST_URL=http://127.0.0.1:8088
+          results="$RUNNER_TEMP/c1-full-regression"
+          mkdir -p "$results"
           python3 -m http.server 8088 --bind 127.0.0.1 >"$RUNNER_TEMP/c1-http.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8088/ >/dev/null && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8088/ >/dev/null
-          JOURNAL_TEST_URL=http://127.0.0.1:8088 node tests/market-chart.cjs
-      - name: PWA release upgrade and storage preservation
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          test -x "$CHROMIUM_PATH"
-          node tests/pwa-release-upgrade.cjs
+          for i in $(seq 1 30); do curl -fsS "$JOURNAL_TEST_URL/" >/dev/null && break; sleep 1; done
+          curl -fsS "$JOURNAL_TEST_URL/" >/dev/null
+          git ls-files 'tests/*.cjs' | sed '/-fixtures\.cjs$/d' | sort > "$results/suites.txt"
+          test -s "$results/suites.txt"
+          cat "$results/suites.txt"
+          printf 'SUITE_COUNT=%s\n' "$(wc -l < "$results/suites.txt")"
+          test "$(wc -l < "$results/suites.txt")" -eq 44
+          {
+            git rev-parse HEAD
+            node --version
+            node -p "require('playwright/package.json').version"
+            /usr/bin/chromium --version
+            date -u +%FT%TZ
+          } | tee "$results/environment.txt"
+          failed=0
+          started="$(date +%s)"
+          while IFS= read -r suite; do
+            code=0
+            t0="$(date +%s)"
+            echo "::group::$suite"
+            timeout --kill-after=10s 240s node "$suite" > "$results/$(basename "$suite").log" 2>&1 || code=$?
+            cat "$results/$(basename "$suite").log"
+            printf 'REGRESSION_RESULT\t%s\t%s\t%s\n' "$code" "$suite" "$(( $(date +%s) - t0 ))" | tee -a "$results/status.tsv"
+            echo "::endgroup::"
+            if (( code != 0 )); then failed=1; fi
+          done < "$results/suites.txt"
+          printf 'REGRESSION_TOTAL_SECONDS=%s\n' "$(( $(date +%s) - started ))"
+          cat "$results/status.tsv"
+          test "$(wc -l < "$results/status.tsv")" -eq 44
+          test -z "$(git status --porcelain=v1)"
+          exit "$failed"
