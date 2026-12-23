@@ -291,7 +291,8 @@ function marketChartBindPlot(svg,view,width,left,right){
       view.selectedTime=m.time;view.selectedMarker=m.index;
     }else{
       const rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)/rect.width*width;
-      const b=bars[Math.floor((pos-left)/slot)];if(!b)return;
+      const point=e.target.closest('[data-flow-point]');
+      const b=bars[point?Number(point.dataset.flowPoint):Math.floor((pos-left)/slot)];if(!b)return;
       view.selectedTime=b.time;view.selectedMarker=null;
     }
     marketChartUpdateSelection(view);

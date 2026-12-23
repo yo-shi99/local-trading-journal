@@ -102,7 +102,7 @@ function marketFlowSelection(view,index){
   if(!flow)return '';
   return MARKET_FLOW_IDS.map(id=>{
     const label=id==='binance-oi'?'OI':id==='binance-futures'?'先物 CVD':'現物 CVD',result=flow[id],b=result?.bars?.[index];
-    if(!b)return label+'：'+(result?.overLimit?'読込上限':'表示不可');
+    if(result?.overLimit||!b)return label+'：'+(result?.overLimit?'読込上限90日':'表示不可');
     if(id==='binance-oi'&&b.sample===null)return label+'：観測時刻外（5分間隔）';
     const unit=id==='binance-oi'?view.oiUnit:view.cvdUnit;
     return label+'：'+marketChartNumber(b.value)+' '+unit+' · '+marketFlowCountText(b.counts,id==='binance-oi'?'件':'分')+
@@ -118,18 +118,21 @@ function marketFlowRender(view,width,left,right){
     const section=marketChartElement(id),plot=section.querySelector('.market-flow-plot'),note=section.querySelector('.market-flow-status');
     section.hidden=!view.visible[id];
     const r=flow[id],oi=id==='binance-oi',unit=oi?view.oiUnit:view.cvdUnit;
+    const startLabel=({view:'画面左端',first:'最古読込起点',daily:'Daily UTC 00:00',weekly:'Weekly UTC 月曜 00:00'})[view.anchor]+
+      ' · 読込起点 '+marketChartDate(r?.from,view.zone)+(r?.from<range.from?'（表示範囲外）':'');
     if(r?.error||!r||r.overLimit){
       plot.replaceChildren();note.textContent=r?.error?'読取失敗：'+r.error:r?.overLimit?'累積読込上限90日を超えました。起点を保持しています。別の起点を選ぶかチャートを開き直してください。':'表示不可';continue;
     }
     const bars=r.bars,counts=bars.reduce((a,b)=>a.map((n,i)=>n+b.counts[i]),[0,0,0,0,0,0]);
     note.textContent=unit+' · '+marketFlowCountText(counts,oi?'件':'分')+(oi?' · 5分実測、足終了時点の最新期待観測（1mは観測時刻のみ）':
-      ' · '+(view.anchor==='first'?'最古読込起点 '+marketChartDate(view.firstLoaded,view.zone):'UTC基準の累積')+' · 切断/再起点は縦線で表示')+
+      ' · '+startLabel+' · 表示範囲内の累積起点・再起点は橙破線')+
       (bars.some(b=>b.value!==null)?'':' · 表示可能な値なし');
     const vals=bars.filter(b=>Number.isFinite(b.value)).map(b=>b.value);
     const lo=vals.length?Math.min(...vals):0,hi=vals.length?Math.max(...vals):1,span=hi-lo||Math.max(Math.abs(hi)*.01,1);
     const y=n=>top+(hi-n)/span*(bottom-top)+(hi===lo?(bottom-top)/2:0);
-    const x=(b,i)=>left+slot*(i+(oi&&range.step===MARKET_MINUTE?0:.5));
+    const x=(b,i)=>left+slot*(i+.5);
     let prev=null,html='';
+    const origins=new Set();
     if(Number.isFinite(span))for(let i=0;i<bars.length;i++){
       const b=bars[i],xx=x(b,i);
       const gap=b.counts.slice(3).some(Boolean)||b.counts[0]>0;
@@ -137,7 +140,14 @@ function marketFlowRender(view,width,left,right){
       if(b.value===null){prev=null;continue;}
       const yy=y(b.value),join=prev&&(oi?range.step>=5*MARKET_MINUTE:b.segment===prev.b.segment);
       if(join)html+=`<line x1="${prev.x}" y1="${prev.y}" x2="${xx}" y2="${yy}" stroke="currentColor"/>`;
-      else if(!oi)html+=`<path d="M${xx} ${top}V${bottom}" stroke="#f59e0b" stroke-dasharray="3 3"/>`;
+      // A clipped continuous segment does not restart at the viewport edge. A true
+      // origin may be inside a preceding incomplete aggregate, so place the marker
+      // at its actual minute rather than the first rendered aggregate's center.
+      if(!oi&&b.origin>=range.from&&b.origin<range.to&&!origins.has(b.origin)){
+        origins.add(b.origin);
+        const originX=left+w*(b.origin-range.from)/(range.to-range.from);
+        html+=`<path data-flow-origin="${b.origin}" d="M${originX} ${top}V${bottom}" stroke="#f59e0b" stroke-dasharray="3 3"><title>${escHtml(marketChartDate(b.origin,view.zone)+' · '+b.reason)}</title></path>`;
+      }
       html+=`<circle data-flow-point="${i}" cx="${xx}" cy="${yy}" r="2.2" fill="currentColor"><title>${escHtml(marketChartDate(b.time,view.zone)+' · '+b.value+' '+unit+(oi?' · 観測 '+marketChartDate(b.sample,view.zone)+' / 利用可 '+marketChartDate(b.available,view.zone):' · '+b.reason))}</title></circle>`;
       prev={b,x:xx,y:yy};
     }
