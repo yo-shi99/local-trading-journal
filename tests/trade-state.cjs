@@ -15,8 +15,8 @@ const events = [
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
   let passed = 0;
-  async function test(name, fn) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+  async function test(name, fn, options = {}) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, ...options });
     const page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
     try { await page.goto(base); await page.waitForSelector('.day-cell',{state:'attached'}); await fn(page); assert.deepEqual(errors, []); passed++; console.log('PASS', name); }
@@ -66,6 +66,23 @@ const events = [
       await page.reload(); await page.waitForFunction(() => load().length === 1); assert.deepEqual(await state(page), s);
       await roundTrip(page); assert.deepEqual(await state(page), s); assert.deepEqual((await snapshot(page)).trades, before.trades);
     });
+
+    await test('startup with saved trades waits for slow detail script before initial rendering', async page => {
+      await seed(page, { ...legacy, events });
+      const before = (await snapshot(page)).trades;
+      let delayed = false;
+      // No service worker in this isolated test: delay the actual parser-blocking dependency.
+      await page.route('**/js/trade-detail.js', async route => {
+        delayed = true;
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        await route.continue();
+      });
+      await page.reload();
+      assert.equal(delayed, true);
+      await page.locator('[data-journal-trade="legacy-state"]').waitFor();
+      assert.match(await page.locator('.journal-trade-row').textContent(), /Full History/);
+      assert.deepEqual((await snapshot(page)).trades, before);
+    }, { serviceWorkers: 'block' });
 
     await test('crypto Long/Short retain original fields, original text and image Blob; event result is direction independent', async page => {
       await page.locator('.header-add-btn').click();
