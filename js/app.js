@@ -434,7 +434,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ── App init: open IndexedDB → migrate → load data → render ──────────
-(async () => {
+async function initializeJournalApp() {
   try {
     await _openTjDb();
     await runMigrationIfNeeded();
@@ -472,6 +472,10 @@ document.addEventListener('keydown', e => {
   renderCalendar();
   switchView(state.view);
   setTimeout(marketStartTracking, 0);
-})();
+}
+// Initial rendering may call functions from the scripts following app.js, even
+// on a very fast IndexedDB reload. Wait for all parser-blocking scripts first.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeJournalApp, { once: true });
+else initializeJournalApp();
 
 initScreenshotUI();

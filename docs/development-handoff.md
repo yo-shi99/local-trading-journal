@@ -22,6 +22,7 @@
 - 日記はIndexedDB `trading-journal-db` v5、取引・画像バックアップはv10。市場データは別のIndexedDB `trading-journal-market-data` v1と専用バイナリバックアップ `.ltjmd` v2を使用し、v1も復元できる。市場データ容量や処理時間を日記の起動に持ち込まない。日別・系列別にコミットし、復元では保存済みの正常値を優先する。([PR #26](https://github.com/yo-shi99/local-trading-journal/pull/26)、[PR #27](https://github.com/yo-shi99/local-trading-journal/pull/27))
 - GRVT約定・マーク、Binance現物・先物の1分足、Binance先物OIの5分値を別系列で扱う。端末保存はUTC。最古のBTC取引の24時間前を起点に、起動、通常試行から6時間以上経過した復帰、手動操作等で取得する。期間指定と通常同期は別管理。欠損の自動再取得は1・2・4・8・16日の待機で最大5回、通信障害は欠損回数に含めない。正常なゼロ、欠損、提供範囲外を区別する。
 - 監視は端末から送る管理情報だけを扱い、非公開側で状態を更新する。実取引、画像、市場値、バックアップを送らない。OIの14・25・28・30日判定、再送時の最新状態照合、失効時の再登録を維持する。受付済みと端末受信を区別する。PATは監視専用の最小権限、秘密鍵はSecrets、購読情報は暗号化して取り扱う。([PR #28](https://github.com/yo-shi99/local-trading-journal/pull/28)、[PR #29](https://github.com/yo-shi99/local-trading-journal/pull/29))
+- アプリ初期化で全スクリプト読込前に既存Trade一覧を描画すると依存関数未定義となる競合をC-2回帰で検出。DOMContentLoaded後にDB初期化・描画を開始し、保存済みTradeのある再読込を遅い依存スクリプトでも維持する。DB・データ形式は変更しない。
 - Service Workerはアプリの静的ファイルだけを管理する。キャッシュ対象が変わったときに識別子を更新し、追加ファイルの一覧とリリース時のアプリ表示を確認する。オフライン更新で既存DBを消去しない。
 
 ## 現行リリースと確認範囲
