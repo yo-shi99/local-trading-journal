@@ -58,6 +58,7 @@ TPO / Market Profile: Poor Lowあり
   async function apply(page, text) {
     await revealJournalField(page,'#update-import-source'); await page.locator('#update-import-source').waitFor(); if (await page.locator('#update-import-source').getAttribute('open') === null) await page.locator('#update-import-source > summary').click(); await revealJournalField(page,'#update-import-text'); await page.locator('#update-import-text').fill(text);
     await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
+    await page.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');
   }
   async function save(page) {
     await revealJournalField(page,'.journal-manual-actions button[onclick="saveTrade()"]'); await page.getByRole('button', { name: 'Save Trade', exact: true }).click();
@@ -163,7 +164,8 @@ TPO / Market Profile: Poor Lowあり
       await page.locator('.header-add-btn').click();
       await apply(page, '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
       await revealJournalField(page,'#crypto-entry-price'); await page.locator('#crypto-entry-price').fill('105');
-      await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click(); await save(page);
+      await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
+      await page.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…'); await save(page);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.entryPrice), 105);
       assert.equal(await page.evaluate(() => load()[0].cryptoJournal.analysisText), '更新種別: New Entry\n銘柄: BTC\n方向: Long\nエントリー日時: 2026-10-26 10:00\n手数料: 0\nEntry: 200\nSize: 1\nCVD: 下落');
     });
@@ -176,6 +178,7 @@ TPO / Market Profile: Poor Lowあり
       }, text);
       assert.equal(await page.locator('#crypto-entry-price').inputValue(), '');
       await revealJournalField(page,'#update-import-analyse'); await page.locator('#update-import-analyse').click();
+      await page.waitForFunction(()=>document.getElementById('update-import-status').textContent!=='解析しています…');
       await page.waitForFunction(() => document.getElementById('crypto-entry-price').value === '0.5');
       assert.equal(await page.locator('#crypto-symbol-other').inputValue(), 'XRP');
       assert.equal(await page.locator('#crypto-strategy-other').inputValue(), '独自の反転');

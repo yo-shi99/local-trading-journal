@@ -123,7 +123,14 @@ marketChartDialog.innerHTML=`<header class="market-chart-header"><h2 id="market-
   <div class="market-chart-controls market-chart-jump"><label>表示位置（表示時刻）<input type="datetime-local" id="market-chart-date"></label><button type="button" id="market-chart-go">移動</button><button type="button" id="market-chart-entry">Entryへ</button><button type="button" id="market-chart-exit">Exit / 現在へ</button></div>
   <div class="market-chart-controls market-chart-navigation"><button type="button" id="market-chart-prev" aria-label="過去に移動">←</button><button type="button" id="market-chart-next" aria-label="未来に移動">→</button><button type="button" id="market-chart-zoom-out" aria-label="縮小">−</button><button type="button" id="market-chart-zoom-in" aria-label="拡大">＋</button><button type="button" id="market-chart-refresh">再読込</button></div>
   <p id="market-chart-status" role="status" aria-live="polite"></p>
-  <div id="market-chart-plot"></div>
+  <div class="market-chart-controls market-flow-controls">
+    <label>CVD累積起点<select id="market-chart-anchor"><option value="view">Start of view（画面左端）</option><option value="daily">Daily（UTC 0時）</option><option value="weekly">Weekly（UTC 月曜0時）</option><option value="first">First loaded bar（初回読込最古）</option></select></label>
+    <label>CVD単位<select id="market-chart-cvd-unit"><option>USDT</option><option>BTC</option></select></label>
+    <label>OI単位<select id="market-chart-oi-unit"><option>BTC</option><option>USDT</option></select></label>
+  </div>
+  <div class="market-flow-toggles">${MARKET_FLOW_IDS.map((id,i)=>'<label><input type="checkbox" id="market-chart-show-'+id+'" checked>'+['先物 CVD','現物 CVD','OI'][i]+'</label>').join('')}</div>
+  <h3>価格・出来高</h3><div id="market-chart-plot"></div>
+  ${MARKET_FLOW_IDS.map((id,i)=>'<section class="market-flow-panel" id="market-chart-'+id+'"><h3>'+['Binance USD-M 先物 CVD','Binance 現物 CVD','Binance USD-M OI'][i]+'</h3><div class="market-flow-plot"></div><p class="market-flow-status"></p></section>').join('')}
   <p id="market-chart-selection" aria-live="polite"></p>
   <p class="market-chart-note">市場価格はUSDT・出来高はBTC。登録価格は保存銘柄の数値のまま同じ軸に表示し、通貨・取引所間の換算や補正をしません。横ドラッグで移動。欠損を含む足は描画しません。</p>
   <div class="market-chart-legend">青/緑/赤/灰：保有中/Win/Loss/BE、橙：平均建値。En：Entry・Ad：追加・Tp：部分利確・Sl：部分損切り・Ex：全決済/登録Exit</div>
@@ -134,11 +141,14 @@ const marketChartElement=id=>document.getElementById('market-chart-'+id);
 async function openMarketChart(trade){
   if(marketChartDialog.open)return;
   // Read persisted offset rather than the sync module's not-yet-loaded default.
-  const view={trade,request:0,minutes:15,count:MARKET_CHART_FIRST,series:MARKET_CHART_SERIES[0],zone:'Asia/Tokyo',result:null,plan:null,now:Date.now()};
+  const view={trade,request:0,minutes:15,count:MARKET_CHART_FIRST,series:MARKET_CHART_SERIES[0],zone:'Asia/Tokyo',result:null,plan:null,now:Date.now(),anchor:'view',cvdUnit:'USDT',oiUnit:'BTC',firstLoaded:null,visible:Object.fromEntries(MARKET_FLOW_IDS.map(id=>[id,true])),selectedTime:null,selectedMarker:null};
   marketChartView=view;
+  marketChartElement('anchor').value=view.anchor;marketChartElement('cvd-unit').value=view.cvdUnit;marketChartElement('oi-unit').value=view.oiUnit;
+  for(const id of MARKET_FLOW_IDS){marketChartElement('show-'+id).checked=true;marketChartElement(id).hidden=false;}
   marketChartElement('series').value=view.series; marketChartElement('interval').value='15';marketChartElement('zone').value=view.zone;
   marketChartElement('description').textContent='保存済み市場データのみを表示します。';
   marketChartElement('status').textContent='読み込み中…';marketChartElement('plot').replaceChildren();
+  for(const id of MARKET_FLOW_IDS){const p=marketChartElement(id);p.querySelector('.market-flow-plot').replaceChildren();p.querySelector('.market-flow-status').textContent='読み込み中…';}
   marketChartElement('fills').replaceChildren();marketChartElement('fill-summary').textContent='';marketChartElement('selection').textContent='';
   marketChartElement('date').value='';
   marketChartDialog.showModal();
@@ -176,7 +186,8 @@ async function refreshMarketChart(){
   const range=marketChartWindow(view.center,view.minutes,view.count,view.now);
   view.center=range.from+(range.to-range.from)/2;
   view.result=null;
-  marketChartElement('plot').replaceChildren();marketChartElement('fills').replaceChildren();
+  marketChartElement('plot').replaceChildren();
+  for(const id of MARKET_FLOW_IDS){const p=marketChartElement(id);p.querySelector('.market-flow-plot').replaceChildren();p.querySelector('.market-flow-status').textContent='読み込み中…';}marketChartElement('fills').replaceChildren();
   marketChartElement('fill-summary').textContent='';marketChartElement('selection').textContent='';
   marketChartElement('status').textContent='保存済みデータを読み込み中…';
   const zoneOffset=view.zone==='Asia/Tokyo'?9*60*MARKET_MINUTE:0;
@@ -184,9 +195,12 @@ async function refreshMarketChart(){
   marketChartElement('zoom-in').disabled=view.count<=MARKET_CHART_MIN;
   marketChartElement('zoom-out').disabled=view.count>=MARKET_CHART_MAX;
   try{
-    const result=await marketChartRead(view.series,range,current);
+    const [result,flow]=await Promise.all([
+      marketChartRead(view.series,range,current).catch(error=>({bars:marketFlowBars(range).map(b=>({...b,open:null,close:null,high:null,low:null,volume:null,complete:false})),hasVolume:false,error:error.message||'読み取れません'})),
+      marketFlowRead(view,range,current)
+    ]);
     if(!current()||!result)return;
-    view.result={...result,range};
+    view.result={...result,range,flow};
     renderMarketChart(view);
   }catch(error){if(current())marketChartElement('status').textContent='市場データを表示できません：'+(error.message||'読み取り失敗');}
 }
@@ -195,7 +209,7 @@ function renderMarketChart(view){
   if(!view.result||!view.plan)return;
   const {bars,range,hasVolume}=view.result,{from,to,step}=range,plan=view.plan;
   const counts=bars.reduce((sum,b)=>sum.map((n,i)=>n+b.counts[i]),[0,0,0,0,0,0]);
-  marketChartElement('status').textContent=marketChartDate(from,view.zone)+' ～ '+marketChartDate(to,view.zone)+'（終了時刻は含まない・確定足のみ）\n'+
+  marketChartElement('status').textContent=(view.result.error?'価格読取失敗：'+view.result.error+'\n':'')+marketChartDate(from,view.zone)+' ～ '+marketChartDate(to,view.zone)+'（終了時刻は含まない・確定足のみ）\n'+
     counts.map((n,i)=>n?MARKET_CHART_LABELS[i]+' '+n+'分':null).filter(Boolean).join(' / ')+
     (bars.some(b=>b.open!==null)?'':' / 表示可能な価格足なし')+(hasVolume?'':' / マーク価格は出来高非対応');
   const plot=marketChartElement('plot'),width=Math.max(260,Math.floor(plot.clientWidth||320)),height=330,left=5,right=width-72,top=30,bottom=232,
@@ -210,7 +224,7 @@ function renderMarketChart(view){
   const pad=Math.max((hi-lo)*.09, Math.abs(hi)*.0005,Number.EPSILON);
   lo-=pad;hi+=pad;
   // Defensive check for damaged/extreme stored prices: never generate invalid SVG coordinates.
-  if(!Number.isFinite(hi-lo)||hi<=lo){marketChartElement('status').textContent+=' / 価格範囲が不正です';plot.replaceChildren();renderMarketChartFills(view);return;}
+  if(!Number.isFinite(hi-lo)||hi<=lo){marketChartElement('status').textContent+=' / 価格範囲が不正です';plot.replaceChildren();marketFlowRender(view,width,left,right);renderMarketChartFills(view);return;}
   const y=p=>top+(hi-p)/(hi-lo)*(bottom-top);
   const x=t=>left+Math.max(0,Math.min(1,(t-from)/Math.max(step,to-from)))*w;
   const cx=b=>x(b.time)+slot/2;
@@ -251,29 +265,55 @@ function renderMarketChart(view){
   }).join('');
   plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="BTCローソク足・出来高・約定チャート">${bg}${axis}${candles}${volumes}${averages}${marks}<text x="${left}" y="249">${hasVolume?'出来高 BTC':'出来高非対応'}</text>${timeAxis}</svg>`;
   const svg=plot.querySelector('svg');
-  let drag=null, moved=false;
+  marketChartBindPlot(svg,view,width,left,right);
+  marketFlowRender(view,width,left,right);
+  marketChartUpdateSelection(view);
+  renderMarketChartFills(view);
+}
+function marketChartBindPlot(svg,view,width,left,right){
+  const {range,bars}=view.result,w=right-left,slot=w/Math.max(1,bars.length);
+  let drag=null,moved=false;
   svg.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY};moved=false;});
   svg.addEventListener('pointermove',e=>{if(drag&&Math.abs(e.clientX-drag.x)>12&&Math.abs(e.clientX-drag.x)>Math.abs(e.clientY-drag.y))moved=true;});
   svg.addEventListener('pointerup',e=>{
     if(!drag)return;
     const delta=e.clientX-drag.x,vertical=e.clientY-drag.y;drag=null;
-    if(Math.abs(delta)>12&&Math.abs(delta)>Math.abs(vertical)){moved=true;view.center-=Math.round(delta/w*bars.length)*step;refreshMarketChart();}
+    if(Math.abs(delta)>12&&Math.abs(delta)>Math.abs(vertical)){
+      moved=true;view.center-=Math.round(delta/w*bars.length)*range.step;refreshMarketChart();
+    }
   });
   svg.addEventListener('pointercancel',()=>{drag=null;});
   svg.addEventListener('click',e=>{
     if(moved)return;
     const marker=e.target.closest('[data-chart-marker]');
     if(marker){
-      const m=plan.markers.find(m=>m.index===Number(marker.dataset.chartMarker));
-      marketChartElement('selection').textContent=m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+marketChartRegisteredPrice(m.price,plan.symbol)+(m.registration?' · '+m.registration:'');
-      return;
+      const m=view.plan.markers.find(m=>m.index===Number(marker.dataset.chartMarker));
+      view.selectedTime=m.time;view.selectedMarker=m.index;
+    }else{
+      const rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)/rect.width*width;
+      const point=e.target.closest('[data-flow-point]');
+      const b=bars[point?Number(point.dataset.flowPoint):Math.floor((pos-left)/slot)];if(!b)return;
+      view.selectedTime=b.time;view.selectedMarker=null;
     }
-    const rect=svg.getBoundingClientRect(),pos=(e.clientX-rect.left)/rect.width*width;
-    const b=bars[Math.floor((pos-left)/slot)];
-    if(b)marketChartElement('selection').textContent=marketChartDate(b.time,view.zone,true)+' · '+(b.open===null?'価格足なし':
-      'O '+b.open+' / H '+b.high+' / L '+b.low+' / C '+b.close)+' / 出来高 '+marketChartNumber(b.volume)+' · '+b.counts.map((n,i)=>n?MARKET_CHART_LABELS[i]+' '+n+'分':'').filter(Boolean).join(' / ');
+    marketChartUpdateSelection(view);
   });
-  renderMarketChartFills(view);
+}
+function marketChartUpdateSelection(view){
+  const {bars,range}=view.result,index=Math.floor((view.selectedTime-range.from)/range.step);
+  const b=view.selectedTime===null?null:bars[index];
+  for(const svg of marketChartDialog.querySelectorAll('#market-chart-plot svg,.market-flow-plot svg')){
+    svg.querySelector('[data-chart-cursor]')?.remove();
+    if(!b)continue;
+    const width=svg.viewBox.baseVal.width,slot=(width-77)/bars.length,x=5+(index+.5)*slot;
+    const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+    for(const [k,v] of Object.entries({'data-chart-cursor':'',x1:x,x2:x,y1:0,y2:svg.viewBox.baseVal.height,stroke:'#94a3b8','stroke-dasharray':'3 3','pointer-events':'none'}))line.setAttribute(k,v);
+    svg.append(line);
+  }
+  if(!b){marketChartElement('selection').textContent=view.selectedTime!==null?'選択時刻は表示範囲外：'+marketChartDate(view.selectedTime,view.zone,true):'';return;}
+  const m=view.plan.markers.find(m=>m.index===view.selectedMarker);
+  const text=m?m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+marketChartRegisteredPrice(m.price,view.plan.symbol)+(m.registration?' · '+m.registration:''):
+    marketChartDate(b.time,view.zone,true)+' · '+(b.open===null?'価格足なし':'O '+b.open+' / H '+b.high+' / L '+b.low+' / C '+b.close)+' / 出来高 '+marketChartNumber(b.volume)+' · '+marketFlowCountText(b.counts,'分');
+  marketChartElement('selection').textContent=text+'\n指標は足終了時点の回顧表示（約定秒時点の利用可能値とは別）\n'+marketFlowSelection(view,index);
 }
 function renderMarketChartFills(view){
   const {range,bars}=view.result;
@@ -288,7 +328,7 @@ function renderMarketChartFills(view){
     const li=document.createElement('li'), b=document.createElement('button');
     b.type='button';b.disabled=marker.time===null||marker.time<0||marker.time>view.now;
     b.textContent=marker.type+' · '+marketChartDate(marker.time,view.zone,true)+' · '+marketChartRegisteredPrice(marker.price,view.plan.symbol)+' · '+status+(marker.registration?' · '+marker.registration:'');
-    b.onclick=()=>{view.center=marker.time;refreshMarketChart();};
+    b.onclick=()=>{view.center=marker.time;view.selectedTime=marker.time;view.selectedMarker=marker.index;refreshMarketChart();};
     li.append(b);list.append(li);
   }
   marketChartElement('fill-summary').textContent='表示中 '+visible+' / '+view.plan.markers.length+'件（未取得・期間外の約定は一覧で確認）';
@@ -309,5 +349,11 @@ marketChartElement('next').onclick=()=>{const v=marketChartView;if(v?.plan){v.ce
 marketChartElement('zoom-in').onclick=()=>{const v=marketChartView;if(v?.plan){v.count=Math.max(MARKET_CHART_MIN,Math.floor(v.count*.7));refreshMarketChart();}};
 marketChartElement('zoom-out').onclick=()=>{const v=marketChartView;if(v?.plan){v.count=Math.min(MARKET_CHART_MAX,Math.ceil(v.count*1.4));refreshMarketChart();}};
 marketChartElement('refresh').onclick=refreshMarketChart;
+for(const [id,prop] of [['anchor','anchor'],['cvd-unit','cvdUnit'],['oi-unit','oiUnit']])marketChartElement(id).onchange=e=>{
+  if(marketChartView){marketChartView[prop]=e.target.value;refreshMarketChart();}
+};
+for(const id of MARKET_FLOW_IDS)marketChartElement('show-'+id).onchange=e=>{
+  if(marketChartView){marketChartView.visible[id]=e.target.checked;marketChartElement(id).hidden=!e.target.checked;}
+};
 const marketChartResize = new ResizeObserver(()=>{const v=marketChartView;if(v?.result&&marketChartDialog.open)renderMarketChart(v);});
 marketChartResize.observe(marketChartElement('plot'));

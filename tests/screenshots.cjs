@@ -63,6 +63,7 @@ const fs = require('node:fs/promises');
       await page.locator('[data-detail-tab=images]').click();
       await page.locator('.trade-screenshots .screenshot-open').click();
       assert.equal(await page.locator('#screenshot-viewer').isVisible(), true);
+      await page.waitForFunction(() => document.getElementById('screenshot-full').complete);
       assert.equal(await page.locator('#screenshot-full').evaluate(img => img.complete && img.naturalWidth === 1600), true);
       await page.locator('#screenshot-viewer-close').click();
       assert.equal(await page.locator('#screenshot-viewer').isVisible(), false);

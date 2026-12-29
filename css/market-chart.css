@@ -25,3 +25,15 @@
 @media(min-width:700px) {
   .market-chart-controls label:first-child,.market-chart-jump label:first-child { flex:1 1 auto; }
 }
+.market-flow-toggles {display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:12px;margin:8px 0;}
+.market-flow-toggles label {display:flex;align-items:center;min-height:44px;gap:4px;}
+#market-chart-dialog .market-flow-toggles input {min-height:0;width:18px;height:18px;}
+.market-flow-panel {border-top:1px solid var(--border);padding-top:8px;margin-top:8px;}
+#market-chart-dialog h3 {font-size:13px;margin:6px 0;}
+.market-flow-plot {width:100%;min-width:0;overflow:hidden;background:var(--surface);color:#22d3ee;}
+#market-chart-binance-spot .market-flow-plot {color:#a78bfa;}
+#market-chart-binance-oi .market-flow-plot {color:#facc15;}
+.market-flow-plot svg {display:block;max-width:100%;touch-action:pan-y;user-select:none;}
+.market-flow-plot text {font-size:10px;fill:var(--text-muted);}
+.market-flow-plot .market-chart-grid {stroke:var(--border);}
+#market-chart-selection {white-space:pre-line;}

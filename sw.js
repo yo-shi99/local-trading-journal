@@ -1,5 +1,5 @@
 // Bump this version whenever any cached file changes.
-const CACHE_VERSION = '1.26.0-market-chart';
+const CACHE_VERSION = '1.27.0-market-orderflow';
 const APP_BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = `ltj-static:${APP_BASE.pathname}:`;
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
@@ -23,7 +23,7 @@ const APP_FILES = [
   'js/banking.js', 'js/signal-intel.js', 'js/llm-trade-plan.js',
   'js/market-data.js', 'js/market-storage.js', 'js/market-sync.js',
   'js/market-backup.js', 'js/market-ui.js', 'js/market-monitor.js', 'js/market-push.js', 'monitor-template/policy.js',
-  'js/app.js', 'js/trade-mutations.js', 'js/trade-period.js', 'js/trade-detail.js', 'js/pine-export.js', 'js/market-chart.js', 'js/pwa.js',
+  'js/app.js', 'js/trade-mutations.js', 'js/trade-period.js', 'js/trade-detail.js', 'js/pine-export.js', 'js/market-orderflow.js', 'js/market-chart.js', 'js/pwa.js',
 ];
 const STATIC_URLS = new Set(APP_FILES.map(file => new URL(file, APP_BASE).href));
 
