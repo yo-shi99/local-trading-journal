@@ -1,31 +1,31 @@
-#trade-excursion-dialog{width:min(760px,calc(100% - 12px));max-width:calc(100% - 12px);max-height:calc(100% - 12px);margin:auto;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;--exc-muted:color-mix(in srgb,var(--text) 26%,var(--text-muted))}
+#trade-excursion-dialog{width:min(760px,calc(100% - 12px));max-width:calc(100% - 12px);max-height:calc(100% - 12px);margin:auto;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);overflow:auto;box-sizing:border-box;overflow-wrap:anywhere;--exc-muted:color-mix(in srgb,var(--text) 26%,var(--text-muted))}
 #trade-excursion-dialog::backdrop{background:#000b}
-#trade-excursion-dialog p{margin:3px 0;font-size:12px;line-height:1.35}
+#trade-excursion-dialog p{margin:2px 0;font-size:12px;line-height:1.3}
 #trade-excursion-dialog h2{margin:0;font-size:17px;line-height:1.4}
 #trade-excursion-dialog h3{margin:0;font-size:14px}
 #trade-excursion-dialog [hidden]{display:none!important}
-.excursion-header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.excursion-header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:2px}
 #trade-excursion-dialog button{color:var(--text);border:1px solid var(--border);background:var(--surface2);border-radius:7px;min-height:44px;font:inherit;font-size:12px;padding:6px 8px;cursor:pointer;max-width:100%;min-width:0}
 #trade-excursion-dialog button:focus-visible{outline:2px solid #93c5fd;outline-offset:-2px}
 #excursion-context strong{font-size:14px}#excursion-context p{color:var(--exc-muted)}
-#excursion-status{white-space:pre-line;border:1px solid var(--border);border-radius:7px;margin:7px 0!important;padding:6px 8px;color:var(--exc-muted);font-size:12px!important}
+#excursion-status{white-space:pre-line;border:1px solid var(--border);border-radius:7px;margin:5px 0!important;padding:5px 6px;color:var(--exc-muted);font-size:12px!important}
 #excursion-status.excursion-ok{color:#4ade80;background:#22c55e10;border-color:#22c55e55}
 #excursion-status.excursion-warn{color:#fbbf24;background:#f59e0b14;border-color:#f59e0b55}
-.excursion-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:6px 0}
-.excursion-metrics>div{background:var(--surface);border:1px solid var(--border);padding:6px;border-radius:8px;min-width:0;display:grid;gap:3px;align-content:start}
+.excursion-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:4px 0}
+.excursion-metrics>div{background:var(--surface);border:1px solid var(--border);padding:5px;border-radius:8px;min-width:0;display:grid;gap:2px;align-content:start}
 .excursion-metrics span,.excursion-metrics small{font-size:11px;color:var(--exc-muted)}
-.excursion-metrics strong{font-size:clamp(15px,4.6vw,21px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.2}
+.excursion-metrics strong{font-size:clamp(12px,3.55vw,18px);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
 .excursion-positive{color:#4ade80}.excursion-negative{color:#f87171}
-.excursion-net{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding:7px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;align-items:center;margin:6px 0}
-.excursion-net span{font-size:12px;color:var(--exc-muted)}.excursion-net strong{text-align:right;font-size:14px;overflow-wrap:anywhere}
-.excursion-chart-card,.excursion-ratio{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:7px 6px;margin:6px 0}
+.excursion-net{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding:5px 6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;align-items:center;margin:4px 0}
+.excursion-net span{font-size:12px;color:var(--exc-muted)}.excursion-net strong{text-align:right;font-size:14px;white-space:nowrap}
+.excursion-chart-card,.excursion-ratio{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:5px 6px;margin:4px 0}
 #excursion-legend,.excursion-caption{color:var(--exc-muted);font-size:11px!important}
 .excursion-caption{text-align:center}
-#excursion-plot{width:100%;min-width:0}#excursion-plot svg{display:block;width:100%;max-height:230px;overflow:hidden}#excursion-plot text{fill:var(--exc-muted);font-size:10px}
+#excursion-plot{width:100%;min-width:0}#excursion-plot svg{display:block;width:100%;max-height:180px;overflow:hidden}#excursion-plot text{fill:var(--exc-muted);font-size:10px}
 .excursion-grid{stroke:var(--border);stroke-width:.8}.excursion-zero{stroke:var(--exc-muted)}.excursion-gap{fill:#f59e0b22}.excursion-range{stroke:#93c5fd55;stroke-width:1}.excursion-line{fill:none;stroke:#93c5fd;stroke-width:1.6;stroke-linejoin:round}.excursion-line-dot{fill:#93c5fd}.excursion-mfe-mark{fill:#4ade80}.excursion-mae-mark{fill:#f87171}
 .excursion-ratio>p{color:var(--exc-muted)}.excursion-ratio>div{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}.excursion-ratio strong{font-size:17px;text-align:right;overflow-wrap:anywhere}.excursion-ratio progress{min-width:0;flex:1;height:8px;accent-color:#4ade80}
 .excursion-actions{display:flex;gap:6px;flex-wrap:wrap}.excursion-actions button{flex:1 1 130px}
 .excursion-footnote{color:var(--exc-muted);font-size:11px!important;padding-top:4px}
 #excursion-details{border-top:1px solid var(--border);margin-top:8px;padding-top:8px}#excursion-details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#excursion-details dl>div{background:var(--surface);border-radius:6px;padding:4px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:11px}#excursion-details dt{color:var(--exc-muted)}#excursion-details dd{margin:0;font-variant-numeric:tabular-nums}
-#excursion-confirm button{width:100%;margin:6px 0}
+#excursion-confirm button{width:100%;margin:4px 0}
 .journal-detail-card.excursion-launch{display:grid;gap:6px}.journal-detail-card.excursion-launch button{min-height:44px}

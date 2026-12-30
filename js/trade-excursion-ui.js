@@ -18,7 +18,7 @@ const excEl=id=>document.getElementById('excursion-'+id);
 function excursionMoney(value){
   if(!Number.isFinite(value))return '—';
   const sign=value>0?'+':value<0?'−':'', n=Math.abs(value);
-  const amount=n>=1e9||n>0&&n<.00001?n.toExponential(3):n.toLocaleString('en-US',{maximumFractionDigits:6});
+  const amount=n>=100000||n>0&&n<.0001?n.toExponential(2).replace('e+','e'):n.toLocaleString('en-US',{maximumFractionDigits:n>0&&n<.01?4:2});
   return sign+'$'+amount;
 }
 function excursionExact(value){return Number.isFinite(value)?String(value)+' USD系相当':'未確定';}
@@ -31,13 +31,17 @@ function excursionTime(time,offset){
   const d=new Date(time+offset*MARKET_MINUTE),iso=d.toISOString();
   return iso.slice(0,10)+' '+iso.slice(11,19);
 }
+function excursionPeriod(p){
+  const first=excursionTime(p.start,p.offset),last=excursionTime(p.end,p.offset);
+  return first.slice(0,16)+' – '+(first.slice(0,10)===last.slice(0,10)?last.slice(11,16):last.slice(0,16))+' '+excursionOffset(p.offset);
+}
 function excursionOffset(offset){return Number.isInteger(offset)?'UTC'+(offset<0?'−':'+')+String(Math.floor(Math.abs(offset)/60)).padStart(2,'0')+':'+String(Math.abs(offset)%60).padStart(2,'0'):'';}
 function excursionMetric(label,value,note,actual=false){return `<div><span>${escHtml(label)}</span><strong class="${value>0?'excursion-positive':value<0?'excursion-negative':''}" title="${escHtml(actual?(Number.isFinite(value)?String(value)+' 登録実績':'未確定'):excursionExact(value))}">${escHtml(excursionMoney(value))}</strong><small>${escHtml(note)}</small></div>`;}
 function renderExcursionPlan(plan,result){
   const p=plan,r=result;
   const info=[p.symbol,p.direction,p.status].filter(Boolean).join(' · ');
-  excEl('context').innerHTML=`<strong>${escHtml(info)}</strong>${p.start!==null&&p.end!==null?`<p>${escHtml(excursionTime(p.start,p.offset)+' – '+excursionTime(p.end,p.offset)+' '+excursionOffset(p.offset))} · ${escHtml(excursionElapsed(p.end-p.start))}</p>`:''}<p>GRVT 約定価格 · 1分足（推定）<br>USD系同額比較・実際の会場価格は保証しません</p>`;
-  const note=x=>x?((r?.counts.price?'推定':'約定のみ')+' · '+excursionElapsed(x.time-p.start)+(x.kind==='minute'?'の足内':'の約定')):'観測なし';
+  excEl('context').innerHTML=`<strong>${escHtml(info)}</strong>${p.start!==null&&p.end!==null?`<p>${escHtml(excursionPeriod(p))} · ${escHtml(excursionElapsed(p.end-p.start))}</p>`:''}<p>GRVT 約定価格・1分足（推定）<br>USD系同額比較・実際の会場価格は非保証</p>`;
+  const note=x=>x?((r?.counts.price?'推定':'約定のみ')+' · '+excursionElapsed(x.time-p.start)+(x.kind==='minute'?'足':'約定')):'観測なし';
   excEl('metrics').innerHTML=excursionMetric('最大利益 MFE',r?.mfe?.value,note(r?.mfe))+excursionMetric('最大損失 MAE',r?.mae?.value,note(r?.mae))+
     excursionMetric(p.status==='Open'?'実現 Gross':'最終 Gross',p.gross,Number.isFinite(p.gross)?'登録実績':'未確定',true);
   excEl('net').hidden=false;
@@ -50,7 +54,8 @@ function renderExcursionPlan(plan,result){
     excEl('status').className=unknown||!c.price?'excursion-warn':'excursion-ok';
     excEl('status').textContent=(unknown?'欠損・不明あり：観測範囲のみ':c.price?'対象確定足を読取':'市場価格の観測なし')+`（${c.price} / ${c.eligible}分）\n約定分・未完了分を除外。`+(unknown?' 観測できない区間の極値は不明。':' 1分足の極値・時刻は推定。');
     if(!c.price)excEl('status').textContent+=' 約定時点のみ。';
-    excEl('legend').textContent=r.binMs>MARKET_MINUTE?'線：各区間の最終観測 · 縦線：観測範囲 · 点：極値':'線：1分足終値または登録約定 · 点：観測高／安';
+    excEl('legend').textContent=r.binMs>MARKET_MINUTE?'線：区間最終 · 縦線：観測範囲 · 点：極値':'線：1分終値／約定 · 点：観測極値';
+    excEl('legend').textContent+=' · 網掛け：未観測/除外';
     excEl('plot').innerHTML=excursionSvg(p,r);
     const ratio=r.ratio;
     excEl('progress').hidden=ratio===null;
@@ -58,10 +63,10 @@ function renderExcursionPlan(plan,result){
     excEl('ratio-value').textContent=ratio!==null?ratio.toFixed(1)+'%':p.status!=='Closed'?'対象外（保有中）':!r.comparable?'対象外（観測不足・不明）':p.gross===null?'対象外（Gross未確定）':p.gross<0?'対象外（損失決済）':'対象外（MFEなし）';
   }
   const exact=(v)=>v?`${excursionExact(v.value)} · ${excursionTime(v.time,p.offset)}${v.kind==='minute'?' の1分足内（発生秒不明）':' 登録約定時点'}`:'未確定';
-  excEl('details').innerHTML=`<h3>計算条件・観測の内訳</h3><p>${escHtml(p.compatibility.reason)} 数量はBTC、価格と損益は同じUSD系決済通貨の線形取引が前提です。GRVT BTC_USDT_Perpの参考価格を用い、換算・レバレッジ補正はしません。</p><p>確定Gross＋(参考価格−残ポジション平均建値)×残数量。Shortは価格差を逆にします。手数料は推定値に含めません。約定分は足の高安・終値を利用せず、登録約定価格で前後を評価。登録された時刻精度を使用します。</p><p>確保率は観測全対象足・Grossが揃い、正のMFEと非負の最終Grossがある場合のみ。約定分・未完了分は対象外なので真の最大利益は不明です。</p>${p.baselineUsed?'<p>旧Entryを既存の読み取り専用baselineとして使用。</p>':''}${c?`<dl>${Object.entries({対象確定足:c.eligible,観測価格足:c.price,約定分除外:c.execution,境界・未完了:c.partial,残数量ゼロ:c.flat,正常取引ゼロ:c.zero,価格なしの正常取引ゼロ:c.zeroNoPrice,未取得:c.pending,応答になし:c.missing,提供範囲外:c.expired,検証失敗:c.invalid,Gross未確定:c.unknownGross}).map(([k,v])=>`<div><dt>${escHtml(k)}</dt><dd>${v}分</dd></div>`).join('')}</dl><p>MFE：${escHtml(exact(r.mfe))}<br>MAE：${escHtml(exact(r.mae))}<br>登録Gross：${escHtml(Number.isFinite(p.gross)?String(p.gross):'未確定')}<br>登録Net：${escHtml(Number.isFinite(p.net)?String(p.net):'未確定')}</p><p>${r.binMs>MARKET_MINUTE?'描画だけを最大180区間に縮約。極値計算は全対象1分足。網掛けは欠損・未完了・約定分・数量ゼロのある区間。':'網掛けは未観測・除外区間。'} 保有期間上限90日、読込は日別。</p>`:''}`;
+  excEl('details').innerHTML=`<h3>計算条件・観測の内訳</h3><p>${escHtml(p.compatibility.reason)} 数量はBTC、価格と損益は同じUSD系決済通貨の線形取引が前提です。GRVT BTC_USDT_Perpの参考価格を用い、換算・レバレッジ補正はしません。</p><p>確定Gross＋(参考価格−残ポジション平均建値)×残数量。Shortは価格差を逆にします。手数料は推定値に含めません。約定分は足の高安・終値を利用せず、登録約定価格で前後を評価。登録された時刻精度を使用します。</p><p>確保率は観測全対象足・Grossが揃い、正のMFEと非負の最終Grossがある場合のみ。約定分・未完了分は対象外なので真の最大利益は不明です。</p>${p.baselineUsed?'<p>旧Entryを既存の読み取り専用baselineとして使用。</p>':''}${c?`<dl>${Object.entries({対象確定足:c.eligible,観測価格足:c.price,約定分除外:c.execution,境界・未完了:c.partial,残数量ゼロ:c.flat,正常取引ゼロ:c.zero,価格なしの正常取引ゼロ:c.zeroNoPrice,未取得:c.pending,応答になし:c.missing,提供範囲外:c.expired,検証失敗:c.invalid,Gross未確定:c.unknownGross}).map(([k,v])=>`<div><dt>${escHtml(k)}</dt><dd>${v}分</dd></div>`).join('')}</dl><p>保有区間：${escHtml(excursionTime(p.start,p.offset)+' – '+excursionTime(p.end,p.offset)+' '+excursionOffset(p.offset))}（登録時刻）</p><p>MFE：${escHtml(exact(r.mfe))}<br>MAE：${escHtml(exact(r.mae))}<br>登録Gross：${escHtml(Number.isFinite(p.gross)?String(p.gross):'未確定')}<br>登録Net：${escHtml(Number.isFinite(p.net)?String(p.net):'未確定')}</p><p>${r.binMs>MARKET_MINUTE?'描画だけを最大180区間に縮約。極値計算は全対象1分足。網掛けは欠損・未完了・約定分・数量ゼロのある区間。':'網掛けは未観測・除外区間。'} 保有期間上限90日、読込は日別。</p>`:''}`;
 }
 function excursionSvg(p,r){
-  const W=336,H=190,L=6,R=268,T=10,B=156,span=Math.max(1,p.end-p.start);
+  const W=336,H=172,L=6,R=268,T=10,B=140,span=Math.max(1,p.end-p.start);
   const low=Math.min(0,r.mae?.value??0),high=Math.max(0,r.mfe?.value??0),scale=Math.max(Math.abs(low),Math.abs(high),1e-300);
   const a=low/scale,b=high/scale;
   const y=n=>a===b?(T+B)/2:B-((n/scale-a)/(b-a))*(B-T);
