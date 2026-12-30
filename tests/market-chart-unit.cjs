@@ -115,6 +115,7 @@ await test('gesture midpoint, pan direction and aligned odd-count bounds',async(
  assert.equal(await call('marketChartShortNumber',-1234567),'-1.235M');
  assert.equal(await call('marketChartShortNumber',0),'0');
  assert.equal(await call('marketChartShortNumber',null),'—');
+ assert.equal(new Set(await call('marketChartAxisLabels',[100000.1,100000.2,100000.3,100000.4,100000.5])).size,5);
 });
 console.log(passed+' tests passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

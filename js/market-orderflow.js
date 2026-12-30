@@ -152,7 +152,8 @@ function marketFlowRender(view,width,left,right){
       html+=`<circle data-flow-point="${i}" cx="${xx}" cy="${yy}" r="${view.compact&&join?1.5:2.2}" fill="currentColor"><title>${escHtml(marketChartDate(b.time,view.zone)+' · '+b.value+' '+unit+(oi?' · 観測 '+marketChartDate(b.sample,view.zone)+' / 利用可 '+marketChartDate(b.available,view.zone):' · '+b.reason))}</title></circle>`;
       prev={b,x:xx,y:yy};
     }
-    const axis=[hi,lo].map((n,i)=>`<text x="${right+3}" y="${i?bottom:top+8}">${marketChartShortNumber(n)}</text>`).join('');
+    const ticks=[hi,lo],labels=marketChartAxisLabels(ticks);
+    const axis=ticks.map((n,i)=>`<text x="${right+3}" y="${i?bottom:top+8}">${labels[i]}<title>${marketChartNumber(n)}</title></text>`).join('');
     plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${id}"><path class="market-chart-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/><defs><clipPath id="market-chart-clip-${id}"><rect x="${left}" y="0" width="${w}" height="${height}"/></clipPath></defs><g clip-path="url(#market-chart-clip-${id})"><g data-chart-preview>${html}</g></g>${axis}</svg>`;
     marketChartBindPlot(plot.querySelector('svg'),view,width,left,right);
   }

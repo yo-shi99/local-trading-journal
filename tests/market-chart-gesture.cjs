@@ -37,7 +37,7 @@ try{
  const cdp=await context.newCDPSession(page);
  const dispatch=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
  const touch=(x,y,id)=>({x:Math.round(x),y:Math.round(y),id});
- const bounds=async()=>{await plot.scrollIntoViewIfNeeded();const b=await plot.boundingBox();return {x:b.x+35,y:b.y+b.height*.5};};
+ const bounds=async(target=plot)=>{await target.scrollIntoViewIfNeeded();const b=await target.boundingBox();return {x:b.x+35,y:b.y+b.height*.5};};
  await page.waitForFunction(()=>document.querySelectorAll('[data-chart-preview]').length===4);
  await plot.tap({position:{x:110,y:80}});
  const selected=(await state()).selected;assert.notEqual(selected,null);
@@ -45,8 +45,8 @@ try{
    await page.setViewportSize({width,height:740});
    await page.waitForFunction(()=>document.querySelector('#market-chart-plot svg')?.viewBox.baseVal.width===document.querySelector('#market-chart-plot').clientWidth);
    const boxes=await dialog.evaluate(el=>({overflow:el.scrollWidth>el.clientWidth+1,axis:el.querySelector('#market-chart-time-axis').getBoundingClientRect().bottom,viewport:innerHeight,details:el.querySelector('#market-chart-details').hidden,cursors:[...el.querySelectorAll('[data-chart-cursor]')].map(x=>x.getAttribute('x1'))}));
-   assert.equal(boxes.overflow,false);assert.equal(boxes.details,true);assert.ok(boxes.axis<=boxes.viewport,JSON.stringify(boxes));assert.equal(new Set(boxes.cursors).size,1);
    if(process.env.JOURNAL_CHART_SCREENSHOTS){fs.mkdirSync(process.env.JOURNAL_CHART_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.JOURNAL_CHART_SCREENSHOTS+'/'+width+'.png'});}
+   assert.equal(boxes.overflow,false);assert.equal(boxes.details,true);assert.ok(boxes.axis<=boxes.viewport,JSON.stringify(boxes));assert.equal(new Set(boxes.cursors).size,1);
  }
  await page.setViewportSize({width:360,height:740});await page.waitForTimeout(100);
  console.log('PASS compact initial viewport 360/393/480, synchronized time axis and cursor, no overflow');
@@ -62,15 +62,61 @@ try{
  await dispatch('touchMove',[touch(p.x+10,p.y,1),touch(p.x+150,p.y,2)]);
  await page.waitForFunction(()=>document.querySelectorAll('[data-chart-preview][transform]').length===4);
  assert.deepEqual(await state(),before);
- await dispatch('touchEnd',[touch(p.x+10,p.y,1)]);
- assert.deepEqual(await state(),before);
- await dispatch('touchMove',[touch(p.x+55,p.y,1)]);
  await dispatch('touchEnd');await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
  after=await state();assert.ok(after.count<before.count);assert.equal(after.selected,selected);assert.equal(after.reads-before.reads,4);
- console.log('PASS native two-finger time-axis pinch freezes after first finger release, one refresh');
+ console.log('PASS native two-finger time-axis pinch, one refresh');
  p=await bounds();before=await state();await dispatch('touchStart',[touch(p.x,p.y,1)]);
  await dispatch('touchMove',[touch(p.x+40,p.y,1)]);await dispatch('touchCancel');
  await page.waitForTimeout(100);assert.deepEqual(await state(),before);assert.equal(await page.locator('[data-chart-preview][transform]').count(),0);
+ // All indicator panels support the same native horizontal pan; limit is tested via actual pinch.
+ for(const id of ['binance-futures','binance-spot','binance-oi']){
+   const panel=dialog.locator('#market-chart-'+id+' svg');p=await bounds(panel);before=await state();
+   await dispatch('touchStart',[touch(p.x,p.y,1)]);await dispatch('touchMove',[touch(p.x+40,p.y,1)]);await dispatch('touchEnd');
+   await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+   assert.equal((await state()).reads-before.reads,4);
+ }
+ p=await bounds();before=await state();
+ await dispatch('touchStart',[touch(p.x+70,p.y,1),touch(p.x+90,p.y,2)]);
+ await dispatch('touchMove',[touch(p.x-10,p.y,1),touch(p.x+200,p.y,2)]);await dispatch('touchEnd');
+ await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+ assert.equal((await state()).count,12);
+ p=await bounds();before=await state();
+ await dispatch('touchStart',[touch(p.x-10,p.y,1),touch(p.x+200,p.y,2)]);
+ await dispatch('touchMove',[touch(p.x+90,p.y,1),touch(p.x+96,p.y,2)]);await dispatch('touchEnd');
+ await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+ assert.equal((await state()).count,160);
+ console.log('PASS actual touch from all indicator panels, pinch both count limits');
+ // Three touches cancel. A partially released synthetic sequence tests the pointer
+ // state machine separately from the real multi-touch CDP path above.
+ p=await bounds();before=await state();
+ await dispatch('touchStart',[touch(p.x,p.y,1),touch(p.x+65,p.y,2),touch(p.x+120,p.y,3)]);
+ await dispatch('touchMove',[touch(p.x+10,p.y,1),touch(p.x+70,p.y,2),touch(p.x+130,p.y,3)]);
+ await dispatch('touchEnd');await page.waitForTimeout(100);assert.deepEqual(await state(),before);
+ await page.evaluate(()=>{const s=document.querySelector('#market-chart-plot svg'),r=s.getBoundingClientRect(),y=r.top+50;window.c3Pointer=(type,id,x)=>s.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',button:0,bubbles:true,clientX:r.left+x,clientY:y}));c3Pointer('pointerdown',11,50);c3Pointer('pointerdown',12,100);c3Pointer('pointermove',12,150);c3Pointer('pointerup',12,150);});
+ assert.deepEqual(await state(),before);
+ await page.evaluate(()=>{c3Pointer('pointermove',11,90);c3Pointer('pointerup',11,90);});
+ await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+ assert.equal((await state()).reads-before.reads,4);
+ console.log('PASS three-touch cancellation and partial-release freeze');
+ // Vertical native scrolling on a short viewport; no pan or selection change.
+ await page.setViewportSize({width:360,height:530});await dialog.evaluate(el=>el.scrollTop=0);
+ p=await bounds();before=await state();const scrollBefore=await dialog.evaluate(el=>el.scrollTop);
+ await dispatch('touchStart',[touch(p.x,p.y+30,1)]);
+ await dispatch('touchMove',[touch(p.x,p.y-20,1)]);await dispatch('touchMove',[touch(p.x,p.y-90,1)]);await dispatch('touchEnd');
+ await page.waitForFunction(n=>document.querySelector('#market-chart-dialog').scrollTop>n,scrollBefore);
+ assert.deepEqual(await state(),before);
+ await page.setViewportSize({width:360,height:740});await dialog.evaluate(el=>el.scrollTop=0);
+ // Resize during preview cancels previous geometry.
+ p=await bounds();before=await state();await dispatch('touchStart',[touch(p.x,p.y,1)]);await dispatch('touchMove',[touch(p.x+40,p.y,1)]);
+ await page.waitForFunction(()=>document.querySelector('[data-chart-preview][transform]'));
+ await page.setViewportSize({width:393,height:740});await page.waitForFunction(()=>!marketChartView.gesture);
+ await dispatch('touchEnd');assert.deepEqual(await state(),before);
+ // Keyboard focus survives a redraw so successive arrows work without refocusing.
+ await plot.focus();await page.keyboard.press('ArrowLeft');await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+ assert.equal(await plot.evaluate(el=>document.activeElement===el),true);
+ before=await state();await page.keyboard.press('ArrowRight');await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
+ console.log('PASS native vertical scroll, resize cancellation and consecutive keyboard navigation');
+ before=await state();
  await dialog.locator('#market-chart-detail-toggle').click();
  assert.equal(await dialog.locator('#market-chart-details').isVisible(),true);
  await dialog.locator('#market-chart-density').selectOption('standard');assert.equal((await state()).request,before.request);
@@ -79,6 +125,6 @@ try{
  assert.deepEqual(await page.evaluate(async()=>({trades:JSON.stringify(await dbSnapshot()),market:await Promise.all(Object.keys(MARKET_SERIES).map(async id=>JSON.stringify(await marketRead('days',[id,Date.UTC(2026,10,11)]))))})),snapshot);
  assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
  console.log('PASS cancellation, details and density toggle without new reads, offline unchanged data and no requests');
- console.log('4 tests passed');
+ console.log('7 tests passed');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

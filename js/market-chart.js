@@ -118,12 +118,20 @@ function marketChartGestureWindow(range,startFraction,endFraction,scale,now){
   const target=marketChartWindow(alignedCenter,step/MARKET_MINUTE,count,now);
   return {...target,count,center:target.from+(target.to-target.from)/2};
 }
-function marketChartShortNumber(n){
+function marketChartShortNumber(n,precision=4){
   if(!Number.isFinite(n))return '—';
   for(const [size,suffix] of [[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'k']]){
-    if(Math.abs(n)>=size)return Number((n/size).toPrecision(4))+suffix;
+    if(Math.abs(n)>=size)return Number((n/size).toPrecision(precision))+suffix;
   }
-  return String(Number(n.toPrecision(5)));
+  return String(Number(n.toPrecision(Math.max(5,precision))));
+}
+// A narrow range must not collapse different ticks into the same abbreviated label.
+function marketChartAxisLabels(values){
+  for(let precision=4;precision<=14;precision++){
+    const labels=values.map(n=>marketChartShortNumber(n,precision));
+    if(new Set(labels).size===new Set(values).size)return labels;
+  }
+  return values.map(marketChartNumber);
 }
 function marketChartSummary(counts,unit){
   return counts.map((n,i)=>n&&i!==1&&i!==2?MARKET_CHART_LABELS[i]+' '+n+unit:null).filter(Boolean).join(' / ');
@@ -141,7 +149,7 @@ marketChartDialog.innerHTML=`<header class="market-chart-header"><h2 id="market-
   </div>
 <div class="market-chart-strip"><span id="market-chart-range"></span><span id="market-chart-gesture-note"></span></div>
 <section class="market-chart-panel"><div class="market-chart-panel-title"><h3>価格・出来高</h3><span id="market-chart-price-value" class="market-chart-value"></span></div><div id="market-chart-price-short" class="market-chart-short" role="status"></div><div id="market-chart-plot"></div></section>
-${MARKET_FLOW_IDS.map((id,i)=>'<section class="market-chart-panel market-flow-panel" id="market-chart-'+id+'"><div class="market-chart-panel-title"><h3>'+['先物 CVD','現物 CVD','OI'][i]+'</h3><span class="market-chart-value"></span></div><div class="market-chart-short" role="status"></div><div class="market-flow-plot"></div></section>').join('')}
+${MARKET_FLOW_IDS.map((id,i)=>'<section class="market-chart-panel market-flow-panel" id="market-chart-'+id+'"><div class="market-chart-panel-title"><h3>'+['Binance 先物 CVD','Binance 現物 CVD','Binance OI'][i]+'</h3><span class="market-chart-value"></span></div><div class="market-chart-short" role="status"></div><div class="market-flow-plot"></div></section>').join('')}
 <div id="market-chart-time-axis"></div><div id="market-chart-selected-time" class="market-chart-short"></div>
 <section id="market-chart-details" hidden><p id="market-chart-description"></p><div class="market-chart-controls"><label>表示時刻<select id="market-chart-zone"><option value="Asia/Tokyo">JST</option><option value="UTC">UTC</option></select></label><label>チャート表示<select id="market-chart-density"><option value="compact">コンパクト</option><option value="standard">標準</option></select></label></div><div class="market-chart-controls market-chart-jump"><label>表示位置（表示時刻）<input type="datetime-local" id="market-chart-date"></label><button type="button" id="market-chart-go">移動</button><button type="button" id="market-chart-entry">Entryへ</button><button type="button" id="market-chart-exit">Exit / 現在へ</button></div>
   <div class="market-chart-controls market-chart-navigation"><button type="button" id="market-chart-prev" aria-label="過去に移動">←</button><button type="button" id="market-chart-next" aria-label="未来に移動">→</button><button type="button" id="market-chart-zoom-out" aria-label="縮小">−</button><button type="button" id="market-chart-zoom-in" aria-label="拡大">＋</button><button type="button" id="market-chart-refresh">再読込</button></div>
@@ -249,9 +257,10 @@ function renderMarketChart(view){
   const y=p=>top+(hi-p)/(hi-lo)*(bottom-top);
   const x=t=>left+Math.max(0,Math.min(1,(t-from)/Math.max(step,to-from)))*w;
   const cx=b=>x(b.time)+slot/2;
-  const axis=Array.from({length:5},(_,i)=>{
-    const p=hi-(hi-lo)*i/4, yy=y(p), txt=marketChartShortNumber(p);
-    return `<path class="market-chart-grid" d="M${left} ${yy}H${right}"/><text x="${right+3}" y="${yy+3}">${escHtml(txt)}</text>`;
+  const ticks=Array.from({length:5},(_,i)=>hi-(hi-lo)*i/4),labels=marketChartAxisLabels(ticks);
+  const axis=ticks.map((p,i)=>{
+    const yy=y(p),txt=labels[i];
+    return `<path class="market-chart-grid" d="M${left} ${yy}H${right}"/><text x="${right+3}" y="${yy+3}">${escHtml(txt)}<title>${marketChartNumber(p)}</title></text>`;
   }).join('');
   const bgColor=plan.status==='Open'?'#2563eb':({Win:'#22c55e',Loss:'#ef4444',BE:'#9ca3af'})[plan.result];
   const bg=bgColor&&plan.end!==null&&plan.start<to&&plan.end>=from
@@ -291,14 +300,21 @@ function renderMarketChart(view){
   marketFlowRender(view,width,left,right);
   marketChartUpdateSelection(view);
   renderMarketChartFills(view);
+  if(view.focusPlot){
+    const el=marketChartElement(view.focusPlot);view.focusPlot=null;
+    if(document.activeElement===document.body||document.activeElement===marketChartDialog)el?.querySelector('svg')?.focus({preventScroll:true});
+  }
 }
-function marketChartCancelGesture(view){
-  if(!view?.gesture)return;
-  const g=view.gesture;view.gesture=null;
+function marketChartClearPreview(g){
   if(g.frame)cancelAnimationFrame(g.frame);
+  g.frame=0;g.target=null;
   for(const el of marketChartDialog.querySelectorAll('[data-chart-preview]'))el.removeAttribute('transform');
   marketChartDialog.classList.remove('market-chart-gesturing');
   marketChartElement('gesture-note').textContent='';
+}
+function marketChartCancelGesture(view){
+  if(!view?.gesture)return;
+  const g=view.gesture;view.gesture=null;marketChartClearPreview(g);
 }
 function marketChartPreview(view,g){
   if(g.frame)return;
@@ -356,8 +372,8 @@ function marketChartBindPlot(svg,view,width,left,right){
     if(g.points.has(e.pointerId))return;
     g.points.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,target:e.target,svg});
     if(g.points.size===2&&g.mode!=='cancelled'&&g.mode!=='frozen'&&g.mode!=='vertical'){
-      const [a,b]=g.points.values();g.base=g.target||range;g.mid=(a.x+b.x)/2;g.distance=Math.max(8,Math.abs(b.x-a.x));g.mode='pinch';
-    }else if(g.points.size>1){g.mode='cancelled';if(g.frame)cancelAnimationFrame(g.frame);g.frame=0;g.target=null;for(const el of marketChartDialog.querySelectorAll('[data-chart-preview]'))el.removeAttribute('transform');marketChartDialog.classList.remove('market-chart-gesturing');marketChartElement('gesture-note').textContent='';}
+      const [a,b]=g.points.values();g.base=g.target||range;g.mid=(a.x+b.x)/2;g.distance=Math.abs(b.x-a.x);g.mode=g.distance>=8?'pinch':'cancelled';if(g.mode==='cancelled')marketChartClearPreview(g);
+    }else if(g.points.size>1){g.mode='cancelled';marketChartClearPreview(g);}
     try{svg.setPointerCapture(e.pointerId);}catch{}
   });
   svg.addEventListener('pointermove',e=>{
@@ -375,11 +391,11 @@ function marketChartBindPlot(svg,view,width,left,right){
       view.count=target.count;view.center=target.center;refreshMarketChart();
     }
   });
-  const abort=e=>{if(view.gesture?.points.has(e.pointerId))marketChartCancelGesture(view);};
+  const abort=e=>{const g=view.gesture;if(!g?.points.has(e.pointerId))return;g.points.delete(e.pointerId);g.mode='cancelled';marketChartClearPreview(g);if(!g.points.size)marketChartCancelGesture(view);};
   svg.addEventListener('pointercancel',abort);svg.addEventListener('lostpointercapture',abort);
   svg.addEventListener('keydown',e=>{
     const id=({'ArrowLeft':'prev','ArrowRight':'next','+':'zoom-in','=':'zoom-in','-':'zoom-out'})[e.key];
-    if(id){e.preventDefault();marketChartElement(id).click();}
+    if(id){e.preventDefault();if(!marketChartElement(id).disabled){view.focusPlot=svg.closest('.market-flow-panel')?.id.slice('market-chart-'.length)||'plot';marketChartElement(id).click();}}
   });
 }
 function marketChartUpdateSelection(view){
@@ -394,7 +410,7 @@ function marketChartUpdateSelection(view){
     svg.querySelector('[data-chart-preview]')?.parentNode.append(line);
   }
   const priceValue=marketChartElement('price-value');
-  priceValue.textContent=b?'C '+marketChartShortNumber(b.close)+' USDT':'—';
+  priceValue.textContent=b?'C '+marketChartShortNumber(b.close)+' USDT · V '+marketChartShortNumber(b.volume)+' BTC':'—';
   marketChartElement('selected-time').textContent=b?'選択 '+marketChartDate(view.selectedTime,view.zone,true).slice(5):view.selectedTime!==null?'選択範囲外':'時刻をタップ';
   priceValue.title=b?'終値 '+marketChartNumber(b.close)+' USDT / 出来高 '+marketChartNumber(b.volume)+' BTC':'時刻をタップして選択';
   for(const id of MARKET_FLOW_IDS){
@@ -403,7 +419,7 @@ function marketChartUpdateSelection(view){
   }
   if(!b){marketChartElement('selection').textContent=view.selectedTime!==null?'選択時刻は表示範囲外：'+marketChartDate(view.selectedTime,view.zone,true):'';return;}
   const m=view.plan.markers.find(m=>m.index===view.selectedMarker);
-  const text=m?m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+marketChartRegisteredPrice(m.price,view.plan.symbol)+(m.registration?' · '+m.registration:''):
+  const text=m?m.type+' · '+marketChartDate(m.time,view.zone,true)+' · '+marketChartRegisteredPrice(m.price,view.plan.symbol)+(m.registration?' · '+m.registration:'')+' · 足終値 '+marketChartNumber(b.close)+' USDT / 出来高 '+marketChartNumber(b.volume)+' BTC':
     marketChartDate(b.time,view.zone,true)+' · '+(b.open===null?'価格足なし':'O '+b.open+' / H '+b.high+' / L '+b.low+' / C '+b.close)+' / 出来高 '+marketChartNumber(b.volume)+' · '+marketFlowCountText(b.counts,'分');
   marketChartElement('selection').textContent=text+'\n指標は足終了時点の回顧表示（約定秒時点の利用可能値とは別）\n'+marketFlowSelection(view,index);
 }
@@ -448,6 +464,7 @@ for(const id of MARKET_FLOW_IDS)marketChartElement('show-'+id).onchange=e=>{
   if(marketChartView){marketChartView.visible[id]=e.target.checked;marketChartElement(id).hidden=!e.target.checked;}
 };
 function marketChartDetails(open){
+  marketChartCancelGesture(marketChartView);
   marketChartElement('details').hidden=!open;
   marketChartElement('detail-toggle').setAttribute('aria-expanded',String(open));
   if(open)marketChartElement('details').scrollIntoView({block:'start'});
@@ -459,4 +476,5 @@ marketChartElement('density').onchange=e=>{const v=marketChartView;if(v){marketC
 let marketChartLastWidth=0;
 const marketChartResize = new ResizeObserver(()=>{const v=marketChartView,w=marketChartElement('plot').clientWidth;if(w!==marketChartLastWidth){marketChartLastWidth=w;if(v?.result&&marketChartDialog.open){marketChartCancelGesture(v);renderMarketChart(v);}}});
 window.addEventListener('blur',()=>marketChartCancelGesture(marketChartView));
+window.addEventListener('resize',()=>marketChartCancelGesture(marketChartView));
 marketChartResize.observe(marketChartElement('plot'));
