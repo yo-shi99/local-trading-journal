@@ -10,7 +10,7 @@
 | 取引登録・更新・復元 | `js/trade-import-format.js`、`js/update-import-ui.js`、`js/bulk-trade-import.js`、`js/bulk-trade-update.js`、`js/legacy-trade-history.js` | [正式Import Contract](chatgpt-format.md)、[一括登録](bulk-trade-import.md)、[貼り付け例](journal-import-samples.md) |
 | 履歴・集計・出力 | `js/trade-events.js`、`js/trade-state.js`、`js/trade-mutations.js`、`js/trade-period.js`、`js/stats.js`、`js/calendar.js`、`js/reports.js`、`js/pine-export.js` | [Trade state](trade-state.md)、[損益集計](pnl-accounting.md)、[Pine Export](tradingview-pine-export.md) |
 | 日記保存・画像 | `js/db.js`、`js/storage.js`、`js/screenshots.js` | [Data & Privacy](../README.md#data--privacy)、[一括登録と画像](bulk-trade-import.md) |
-| BTC市場チャート（C-1 / C-2） | `js/market-chart.js`、`js/market-orderflow.js`、`css/market-chart.css`、Trade詳細 | [BTC市場チャート](market-chart.md) |
+| BTC市場チャート（C-1 / C-2 / C-3） | `js/market-chart.js`、`js/market-orderflow.js`、`css/market-chart.css`、Trade詳細 | [BTC市場チャート](market-chart.md) |
 | 市場データ | `js/market-data.js`、`js/market-storage.js`、`js/market-sync.js`、`js/market-backup.js`、`js/market-ui.js` | [BTC市場データ](market-data.md) |
 | GitHub監視・Web Push | `js/market-monitor.js`、`js/market-push.js`、`monitor-template/`、非公開監視リポジトリのmain | [外部監視](market-monitor.md)、[Web Push](market-web-push.md) |
 | 更新・オフライン | `manifest.webmanifest`、`js/pwa.js`、`sw.js`、`version.json` | [PWA / GitHub Pages](pwa.md) |
@@ -29,8 +29,8 @@
 
 | 項目 | 状況 |
 | --- | --- |
-| 日記 | v1.26.0。C-1確認基準main `3b8e68fec1c9eb242a5eebd5611228414f35ba59`。利用者承認HEAD `08bcc767c54a8f1b18b4cd2a993172b181de5f4b`。全回帰44スイート・621件成功。キャッシュ識別子 `1.26.0-market-chart`。 |
-| Pixel 7a | v1.26.0 全項目正常（利用者報告）。従来のWeb Push受入も済み。前面、バックグラウンド、アプリ画面を閉じた状態、画面ロック中のWeb Push受信を確認済み。 |
+| 日記 | v1.27.0。C-2 main `6477cc9df68c9c9a46f331eaeda594de93747e71`。利用者承認HEAD `d874fa34b9f892fc51dddb8395606ad7d6349482`。キャッシュ識別子 `1.27.0-market-orderflow`。 |
+| Pixel 7a | v1.27.0 C-2 全7項目正常（利用者報告）。v1.26.0 C-1および従来のWeb Push受入も済み。 |
 | 非公開監視 | C-2開始時確認main `cbe46e61470d20183008228f10fce8bdf5b44122`（変更対象外）。受入後にメール併用を無効化。切替後の実通知テストは利用者判断で省略。変更時の監視回帰10件成功。 |
 | 運用権限 | 利用者報告により一時GitHub CLI認証の解除とCodespaces削除は完了済み。既存PAT・Secrets・監視状態を保持する。 |
 
@@ -38,6 +38,6 @@
 
 ## 今後の扱い
 
-- **承認済み**。開発統括・実装・独立レビューの分担、ドラフトPR、利用者による最終承認とPixel 7a受入への移行。機能面の基準は現行v1.26.0。
-- **C-2承認済み仕様・開発中**。C-1の既存価格チャートを維持し、保存済みBinance先物／現物CVDとOIを表示する。詳細は[市場チャート仕様](market-chart.md)。実装・独立レビュー・全回帰を経て、利用者が対象HEADを明示承認するまではmainへのマージ・本番反映を行わない。
-- **今後の候補**。Funding、Bid/Ask、監視変更時の追加の実機確認、ドキュメントと実装の整合チェックの自動化、フェーズDの詳細仕様は各案件で確定する。
+- **承認済み**。拡張B方式（統括・UI/UX・開発・独立レビューの分離）。ドラフトPRと利用者による対象HEADの最終承認、Pixel 7a実機受入。
+- **C-3開発中**：既存4パネルのコンパクト表示、タッチパンとピンチ、従来の代替操作を維持。v1.28.0候補。詳細は[市場チャート](market-chart.md)。
+- **非対象**：Funding・Bid/Askは利用者判断により追加しない。フェーズDは未着手。監視・データ形式変更なし。

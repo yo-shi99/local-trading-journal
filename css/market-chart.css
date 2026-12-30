@@ -37,3 +37,25 @@
 .market-flow-plot text {font-size:10px;fill:var(--text-muted);}
 .market-flow-plot .market-chart-grid {stroke:var(--border);}
 #market-chart-selection {white-space:pre-line;}
+/* C-3: aligned small multiples; keep all controls available in Details. */
+#market-chart-dialog {width:min(960px,calc(100% - 8px));max-width:calc(100% - 8px);max-height:calc(100% - 8px);padding:6px 7px;}
+.market-chart-header {margin-bottom:4px}
+.market-chart-header h2 {font-size:16px}
+.market-chart-primary {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.85fr) minmax(0,.9fr);gap:4px;align-items:stretch}
+.market-chart-primary label {display:flex;flex-direction:column;gap:0;min-width:0;font-size:11px;color:var(--text-muted)}
+#market-chart-dialog .market-chart-primary select {width:100%;font-size:12px;padding:3px 4px}
+#market-chart-dialog .market-chart-primary button {font-size:12px;align-self:end;padding:3px}
+.market-chart-strip {display:flex;flex-wrap:wrap;justify-content:space-between;font-size:11px;color:var(--text-muted);min-height:17px;margin-top:3px;}
+.market-chart-panel {border-top:1px solid var(--border);padding:2px 0 0;margin:2px 0 0}
+.market-chart-panel-title {display:flex;align-items:baseline;justify-content:space-between;gap:4px;min-height:18px}
+#market-chart-dialog .market-chart-panel-title h3 {font-size:12px;margin:0;line-height:1.4}
+.market-chart-value {font-size:11px;font-variant-numeric:tabular-nums}
+.market-chart-short {color:var(--text-muted);font-size:11px;line-height:1.2;overflow-wrap:anywhere;}
+.market-chart-short:empty {display:none}
+#market-chart-time-axis svg {display:block;max-width:100%}
+#market-chart-time-axis text {font-size:10px;fill:var(--text-muted)}
+#market-chart-details {border-top:1px solid var(--border);margin-top:4px;padding-top:4px}
+#market-chart-dialog [hidden] {display:none!important}
+.market-chart-gesturing [data-chart-cursor] {visibility:hidden}
+#market-chart-plot svg:focus-visible,.market-flow-plot svg:focus-visible {outline:2px solid var(--text-muted);outline-offset:-2px}
+#market-chart-selected-time {min-height:13px;text-align:center}

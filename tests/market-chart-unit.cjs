@@ -100,5 +100,21 @@ await test('latest async request cancellation',async()=>{
  fixture('grvt-trade',[[1,[100,110,95,105,1]]]);ctx.range=range(1);
  assert.equal(await run("marketChartRead('grvt-trade',range,()=>false)"),null);
 });
+await test('gesture midpoint, pan direction and aligned odd-count bounds',async()=>{
+ const original=range(80), now=day+1000*min;
+ const zoom=await call('marketChartGestureWindow',original,.25,.5,2,now);
+ assert.equal(zoom.count,40);assert.equal(zoom.from,day);
+ const pan=await call('marketChartGestureWindow',original,.5,.75,1,now);
+ assert.equal(pan.from,day-20*min);assert.equal(pan.to-pan.from,80*min);
+ const odd=await call('marketChartGestureWindow',original,.25,.75,80/31,now);
+ assert.equal(odd.count,31);assert.equal(odd.to-odd.from,31*min);
+ assert.equal((await call('marketChartGestureWindow',original,.5,.5,100,now)).count,12);
+ assert.equal((await call('marketChartGestureWindow',original,.5,.5,.01,now)).count,160);
+ assert.equal((await call('marketChartGestureWindow',{from:0,to:80*min,step:min},0,1,1,now)).from,0);
+ assert.equal((await call('marketChartGestureWindow',original,1,-100,1,now)).to,now);
+ assert.equal(await call('marketChartShortNumber',-1234567),'-1.235M');
+ assert.equal(await call('marketChartShortNumber',0),'0');
+ assert.equal(await call('marketChartShortNumber',null),'—');
+});
 console.log(passed+' tests passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
