@@ -44,12 +44,33 @@ try{
  for(const width of [360,393,480]){
    await page.setViewportSize({width,height:740});
    await page.waitForFunction(()=>document.querySelector('#market-chart-plot svg')?.viewBox.baseVal.width===document.querySelector('#market-chart-plot').clientWidth);
-   const boxes=await dialog.evaluate(el=>({overflow:el.scrollWidth>el.clientWidth+1,axis:el.querySelector('#market-chart-time-axis').getBoundingClientRect().bottom,viewport:innerHeight,details:el.querySelector('#market-chart-details').hidden,cursors:[...el.querySelectorAll('[data-chart-cursor]')].map(x=>x.getAttribute('x1'))}));
+   const boxes=await dialog.evaluate(el=>({overflow:el.scrollWidth>el.clientWidth+1,axis:el.querySelector('#market-chart-time-axis').getBoundingClientRect().bottom,viewport:innerHeight,details:el.querySelector('#market-chart-details').hidden,controls:[...el.querySelectorAll('.market-chart-primary select,.market-chart-primary button,#market-chart-close')].map(x=>({id:x.id,height:x.getBoundingClientRect().height})),cursors:[...el.querySelectorAll('[data-chart-cursor]')].map(x=>x.getAttribute('x1'))}));
    if(process.env.JOURNAL_CHART_SCREENSHOTS){fs.mkdirSync(process.env.JOURNAL_CHART_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.JOURNAL_CHART_SCREENSHOTS+'/'+width+'.png'});}
-   assert.equal(boxes.overflow,false);assert.equal(boxes.details,true);assert.ok(boxes.axis<=boxes.viewport,JSON.stringify(boxes));assert.equal(new Set(boxes.cursors).size,1);
+   assert.equal(boxes.overflow,false);assert.equal(boxes.details,true);assert.ok(boxes.axis<=boxes.viewport,JSON.stringify(boxes));assert.equal(new Set(boxes.cursors).size,1);assert.ok(boxes.controls.every(c=>c.height>=44),JSON.stringify(boxes.controls));
  }
  await page.setViewportSize({width:360,height:740});await page.waitForTimeout(100);
- console.log('PASS compact initial viewport 360/393/480, synchronized time axis and cursor, no overflow');
+ console.log('PASS compact initial viewport 360/393/480, synchronized time axis and cursor, no overflow, 44px controls');
+ // Inject extreme values into the in-memory render result only, then restore.
+ const axisGeometry=await page.evaluate(()=>{
+   const v=marketChartView,flow=v.result.flow;
+   const original=Object.fromEntries(MARKET_FLOW_IDS.map(id=>[id,flow[id].bars.map(b=>b.value)]));
+   try{
+     flow['binance-futures'].bars.forEach((b,i)=>b.value=99999999999.999-i*.001);
+     flow['binance-spot'].bars.forEach((b,i)=>b.value=-1e100+i*1e86);
+     flow['binance-oi'].bars.forEach((b,i)=>b.value=1e-100+i*1e-112);
+     renderMarketChart(v);
+     const svgs=[...document.querySelectorAll('#market-chart-plot svg,.market-flow-plot svg')];
+     return {rights:svgs.map(s=>s.dataset.chartRight),labels:svgs.flatMap(s=>[...s.querySelectorAll('[data-chart-axis-label]')].map(t=>{const b=t.getBBox();return {label:t.firstChild.textContent,exact:t.querySelector('title').textContent,right:b.x+b.width,width:s.viewBox.baseVal.width};}))};
+   }finally{
+     for(const id of MARKET_FLOW_IDS)flow[id].bars.forEach((b,i)=>b.value=original[id][i]);
+     renderMarketChart(v);
+   }
+ });
+ assert.equal(new Set(axisGeometry.rights).size,1);
+ assert.equal(axisGeometry.labels.length,11);assert.ok(axisGeometry.labels.every(l=>l.right<=l.width+0.1),JSON.stringify(axisGeometry.labels));
+ for(let i=5;i<11;i+=2)assert.notEqual(axisGeometry.labels[i].label,axisGeometry.labels[i+1].label);
+ console.log('PASS long / narrow axis labels remain distinguishable, aligned and inside SVG');
+
  let p=await bounds(),before=await state();
  await dispatch('touchStart',[touch(p.x,p.y,1)]);await dispatch('touchMove',[touch(p.x+40,p.y,1)]);await dispatch('touchMove',[touch(p.x+70,p.y,1)]);
  await page.waitForFunction(()=>document.querySelectorAll('[data-chart-preview][transform]').length===4);
@@ -134,7 +155,7 @@ try{
  assert.equal(await dialog.locator('#market-chart-details').isVisible(),true);
  await dialog.locator('#market-chart-density').selectOption('standard');assert.equal((await state()).request,before.request);
  await dialog.locator('#market-chart-density').selectOption('compact');await dialog.locator('#market-chart-detail-close').click();
- assert.equal(await dialog.locator('#market-chart-details').isVisible(),false);
+ assert.equal(await dialog.locator('#market-chart-details').isVisible(),false);assert.equal(await dialog.evaluate(el=>el.scrollTop),0);
  assert.deepEqual(await page.evaluate(async()=>({trades:JSON.stringify(await dbSnapshot()),market:await Promise.all(Object.keys(MARKET_SERIES).map(async id=>JSON.stringify(await marketRead('days',[id,Date.UTC(2026,10,11)]))))})),snapshot);
  assert.equal(await page.evaluate(()=>c3Writes),0);assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
  console.log('PASS cancellation, details and density toggle without new reads, offline unchanged data and no requests');
@@ -161,6 +182,6 @@ try{
  assert.equal(await page.evaluate(()=>marketChartView.selectedTime===null&&marketChartView.compact&&marketChartView.gesture===null),true);
  assert.equal(await page.evaluate(()=>c3ReadCalls),before.reads+4);
  console.log('PASS close during active gesture cancels without reads; reopening starts fresh');
- console.log('9 tests passed');
+ console.log('10 tests passed');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

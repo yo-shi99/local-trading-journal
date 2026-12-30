@@ -153,7 +153,7 @@ function marketFlowRender(view,width,left,right){
       prev={b,x:xx,y:yy};
     }
     const ticks=[hi,lo],labels=marketChartAxisLabels(ticks);
-    const axis=ticks.map((n,i)=>`<text x="${right+3}" y="${i?bottom:top+8}">${labels[i]}<title>${marketChartNumber(n)}</title></text>`).join('');
+    const axis=ticks.map((n,i)=>marketChartAxisText(labels[i],n,right+3,i?bottom:top+8,width)).join('');
     plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${id}"><path class="market-chart-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/><defs><clipPath id="market-chart-clip-${id}"><rect x="${left}" y="0" width="${w}" height="${height}"/></clipPath></defs><g clip-path="url(#market-chart-clip-${id})"><g data-chart-preview>${html}</g></g>${axis}</svg>`;
     marketChartBindPlot(plot.querySelector('svg'),view,width,left,right);
   }

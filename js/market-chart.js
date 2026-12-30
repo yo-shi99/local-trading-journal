@@ -133,6 +133,21 @@ function marketChartAxisLabels(values){
   }
   return values.map(marketChartNumber);
 }
+// Give all plots the same wider axis gutter only when unusual precision requires it.
+function marketChartAxisRight(width,priceTicks,flow){
+  const labels=marketChartAxisLabels(priceTicks);
+  for(const id of MARKET_FLOW_IDS){
+    const vals=flow?.[id]?.bars?.map(b=>b.value).filter(Number.isFinite)||[];
+    if(vals.length)labels.push(...marketChartAxisLabels([Math.max(...vals),Math.min(...vals)]));
+  }
+  return width-Math.min(width-100,Math.max(62,...labels.map(label=>label.length*7+10)));
+}
+// The normal 10px numeric font fits the allocated gutter. At very narrow
+// widths only, constrain an exceptional precision label rather than clip it.
+function marketChartAxisText(label,exact,x,y,width){
+  const available=width-x-2;
+  return `<text data-chart-axis-label="" x="${x}" y="${y}"${label.length*7>available?' textLength="'+available+'" lengthAdjust="spacingAndGlyphs"':''}>${escHtml(label)}<title>${marketChartNumber(exact)}</title></text>`;
+}
 function marketChartSummary(counts,unit){
   return counts.map((n,i)=>n&&i!==1&&i!==2?MARKET_CHART_LABELS[i]+' '+n+unit:null).filter(Boolean).join(' / ');
 }
@@ -242,9 +257,8 @@ function renderMarketChart(view){
     (bars.some(b=>b.open!==null)?'':' / 表示可能な価格足なし')+(hasVolume?'':' / マーク価格は出来高非対応');
   marketChartElement('range').textContent=marketChartDate(from,view.zone).slice(5)+' ～ '+marketChartDate(to,view.zone).slice(5)+' '+(view.zone==='UTC'?'UTC':'JST');
   marketChartElement('price-short').textContent=[view.result.error?'価格読取失敗':'',marketChartSummary(counts,'分'),bars.some(b=>b.open!==null)?'':'価格足なし',hasVolume?'':'出来高非対応'].filter(Boolean).join(' / ');
-  const plot=marketChartElement('plot'),width=Math.max(220,Math.floor(plot.clientWidth||320)),height=view.compact?176:300,left=5,right=width-62,top=view.compact?12:30,bottom=view.compact?124:232,
-    volumeBottom=height-6,volumeHeight=view.compact?27:35,
-    w=right-left, slot=w/Math.max(1,bars.length), priceWidth=Math.max(1,Math.min(slot*.68,15));
+  const plot=marketChartElement('plot'),width=Math.max(220,Math.floor(plot.clientWidth||320)),height=view.compact?176:300,left=5,top=view.compact?12:30,bottom=view.compact?124:232,
+    volumeBottom=height-6,volumeHeight=view.compact?27:35;
   const plotted=plan.markers.filter(m=>marketChartBarFor(m,range,bars));
   const levels=[];
   for(const b of bars)if(b.open!==null)levels.push(b.low,b.high);
@@ -255,14 +269,15 @@ function renderMarketChart(view){
   const pad=Math.max((hi-lo)*.09, Math.abs(hi)*.0005,Number.EPSILON);
   lo-=pad;hi+=pad;
   // Defensive check for damaged/extreme stored prices: never generate invalid SVG coordinates.
-  if(!Number.isFinite(hi-lo)||hi<=lo){marketChartElement('status').textContent+=' / 価格範囲が不正です';marketChartElement('price-short').textContent='価格範囲が不正です';plot.replaceChildren();marketFlowRender(view,width,left,right);renderMarketChartFills(view);return;}
+  if(!Number.isFinite(hi-lo)||hi<=lo){marketChartElement('status').textContent+=' / 価格範囲が不正です';marketChartElement('price-short').textContent='価格範囲が不正です';plot.replaceChildren();marketFlowRender(view,width,left,marketChartAxisRight(width,[],view.result.flow));renderMarketChartFills(view);return;}
+  const ticks=Array.from({length:5},(_,i)=>hi-(hi-lo)*i/4),labels=marketChartAxisLabels(ticks),right=marketChartAxisRight(width,ticks,view.result.flow),
+    w=right-left,slot=w/Math.max(1,bars.length),priceWidth=Math.max(1,Math.min(slot*.68,15));
   const y=p=>top+(hi-p)/(hi-lo)*(bottom-top);
   const x=t=>left+Math.max(0,Math.min(1,(t-from)/Math.max(step,to-from)))*w;
   const cx=b=>x(b.time)+slot/2;
-  const ticks=Array.from({length:5},(_,i)=>hi-(hi-lo)*i/4),labels=marketChartAxisLabels(ticks);
   const axis=ticks.map((p,i)=>{
     const yy=y(p),txt=labels[i];
-    return `<path class="market-chart-grid" d="M${left} ${yy}H${right}"/><text x="${right+3}" y="${yy+3}">${escHtml(txt)}<title>${marketChartNumber(p)}</title></text>`;
+    return `<path class="market-chart-grid" d="M${left} ${yy}H${right}"/>${marketChartAxisText(txt,p,right+3,yy+3,width)}`;
   }).join('');
   const bgColor=plan.status==='Open'?'#2563eb':({Win:'#22c55e',Loss:'#ef4444',BE:'#9ca3af'})[plan.result];
   const bg=bgColor&&plan.end!==null&&plan.start<to&&plan.end>=from
@@ -287,13 +302,13 @@ function renderMarketChart(view){
     const bar=marketChartBarFor(m,range,bars),xx=cx(bar),color=MARKET_CHART_COLORS[m.label],key=bar.time+':'+m.side,
       index=stack.get(key)||0;
     stack.set(key,index+1);
-    const yy=m.side==='Buy'?Math.min(bottom+10,y(bar.low)+14+index*14):Math.max(10,y(bar.high)-7-index*14);
-    return `<g data-chart-marker="${m.index}" fill="${color}" aria-label="${m.type} ${marketChartDate(m.time,view.zone,true)} ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}"><circle cx="${xx}" cy="${y(m.price)}" r="3" fill="#fff" stroke="${color}"/>${m.side==='Unknown'?'':`<text x="${xx}" y="${yy}" text-anchor="middle" class="market-chart-marker" fill="${color}">${m.label}</text>`}<title>${m.type} ${marketChartDate(m.time,view.zone,true)} · ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}</title></g>`;
+    const yy=m.side==='Buy'?Math.min(bottom+10,y(bar.low)+14+index*14):Math.max(10,y(bar.high)-7-index*14), labelX=Math.max(left+10,Math.min(right-10,xx));
+    return `<g data-chart-marker="${m.index}" fill="${color}" aria-label="${m.type} ${marketChartDate(m.time,view.zone,true)} ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}"><circle cx="${xx}" cy="${y(m.price)}" r="3" fill="#fff" stroke="${color}"/>${m.side==='Unknown'?'':`<text x="${labelX}" y="${yy}" text-anchor="middle" class="market-chart-marker" fill="${color}">${m.label}</text>`}<title>${m.type} ${marketChartDate(m.time,view.zone,true)} · ${escHtml(marketChartRegisteredPrice(m.price,plan.symbol))}</title></g>`;
   }).join('');
-  const timeAxis=[0,.5,1].map((r,i)=>{
+  const timeAxis=(w<180?[0,1]:[0,.5,1]).map(r=>{
     const t=from+(to-from)*r;
     const txt=marketChartDate(marketFloor(t,MARKET_MINUTE),view.zone).slice(5);
-    return `<text x="${left+w*r}" y="13" text-anchor="${['start','middle','end'][i]}">${txt}</text>`;
+    return `<text x="${left+w*r}" y="13" text-anchor="${r===0?'start':r===1?'end':'middle'}">${txt}</text>`;
   }).join('');
   plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="BTCローソク足・出来高・約定チャート">${axis}<defs><clipPath id="market-chart-clip-price"><rect x="${left}" y="0" width="${w}" height="${height}"/></clipPath></defs><g clip-path="url(#market-chart-clip-price)"><g data-chart-preview>${bg}${candles}${volumes}${averages}${marks}</g></g><text x="${left}" y="${bottom+15}">${hasVolume?'出来高 BTC':'出来高非対応'}</text></svg>`;
   marketChartElement('time-axis').innerHTML=`<svg viewBox="0 0 ${width} 18" width="100%" aria-label="共通時間軸">${timeAxis}</svg>`;
