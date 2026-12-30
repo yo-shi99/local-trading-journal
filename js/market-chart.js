@@ -141,11 +141,11 @@ const marketChartDialog=document.createElement('dialog');
 marketChartDialog.id='market-chart-dialog';
 marketChartDialog.setAttribute('aria-labelledby','market-chart-title');
 marketChartDialog.innerHTML=`<header class="market-chart-header"><h2 id="market-chart-title">BTC 市場チャート</h2><button type="button" id="market-chart-close">閉じる</button></header>
-  <div class="market-chart-primary"><label>価格系列<select id="market-chart-series">${MARKET_CHART_SERIES.map(id=>'<option value="'+id+'">'+MARKET_SERIES[id].label+'</option>').join('')}</select></label>
-    <label>時間足<select id="market-chart-interval">${MARKET_CHART_INTERVALS.map(n=>'<option value="'+n+'"'+(n===15?' selected':'')+'>'+(n<60?n+'m':n/60+'H')+'</option>').join('')}</select></label>
-    <button type="button" id="market-chart-detail-toggle" aria-expanded="false" aria-controls="market-chart-details">詳細・操作</button><label>CVD累積起点<select id="market-chart-anchor"><option value="view">画面左端</option><option value="daily">Daily UTC 0時</option><option value="weekly">Weekly UTC 月曜</option><option value="first">最古読込</option></select></label>
-    <label>CVD単位<select id="market-chart-cvd-unit"><option>USDT</option><option>BTC</option></select></label>
-    <label>OI単位<select id="market-chart-oi-unit"><option>BTC</option><option>USDT</option></select></label>
+  <div class="market-chart-primary"><label><span>価格系列</span><select id="market-chart-series">${MARKET_CHART_SERIES.map(id=>'<option value="'+id+'">'+MARKET_SERIES[id].label+'</option>').join('')}</select></label>
+    <label><span>時間足</span><select id="market-chart-interval">${MARKET_CHART_INTERVALS.map(n=>'<option value="'+n+'"'+(n===15?' selected':'')+'>'+(n<60?n+'m':n/60+'H')+'</option>').join('')}</select></label>
+    <button type="button" id="market-chart-detail-toggle" aria-expanded="false" aria-controls="market-chart-details">詳細・操作</button><label><span>CVD累積起点</span><select id="market-chart-anchor"><option value="view">画面左端</option><option value="daily">Daily UTC 0時</option><option value="weekly">Weekly UTC 月曜</option><option value="first">最古読込</option></select></label>
+    <label><span>CVD単位</span><select id="market-chart-cvd-unit"><option>USDT</option><option>BTC</option></select></label>
+    <label><span>OI単位</span><select id="market-chart-oi-unit"><option>BTC</option><option>USDT</option></select></label>
   </div>
 <div class="market-chart-strip"><span id="market-chart-range"></span><span id="market-chart-gesture-note"></span></div>
 <section class="market-chart-panel"><div class="market-chart-panel-title"><h3>価格・出来高</h3><span id="market-chart-price-value" class="market-chart-value"></span></div><div id="market-chart-price-short" class="market-chart-short" role="status"></div><div id="market-chart-plot"></div></section>
@@ -161,6 +161,8 @@ ${MARKET_FLOW_IDS.map((id,i)=>'<section class="market-chart-panel market-flow-pa
   <section><h3>約定・登録価格</h3><p id="market-chart-fill-summary"></p><ol id="market-chart-fills"></ol></section><button type="button" id="market-chart-detail-close">チャートへ戻る</button></section>`;
 document.body.append(marketChartDialog);
 const marketChartElement=id=>document.getElementById('market-chart-'+id);
+marketChartDialog.addEventListener('keydown',()=>marketChartDialog.classList.add('market-chart-keyboard'),true);
+marketChartDialog.addEventListener('pointerdown',e=>{marketChartDialog.classList.remove('market-chart-keyboard');const g=marketChartView?.gesture;if(g&&!e.target.closest('#market-chart-plot svg,.market-flow-plot svg')){g.mode='cancelled';marketChartClearPreview(g);}},true);
 
 async function openMarketChart(trade){
   if(marketChartDialog.open)return;
@@ -240,7 +242,7 @@ function renderMarketChart(view){
     (bars.some(b=>b.open!==null)?'':' / 表示可能な価格足なし')+(hasVolume?'':' / マーク価格は出来高非対応');
   marketChartElement('range').textContent=marketChartDate(from,view.zone).slice(5)+' ～ '+marketChartDate(to,view.zone).slice(5)+' '+(view.zone==='UTC'?'UTC':'JST');
   marketChartElement('price-short').textContent=[view.result.error?'価格読取失敗':'',marketChartSummary(counts,'分'),bars.some(b=>b.open!==null)?'':'価格足なし',hasVolume?'':'出来高非対応'].filter(Boolean).join(' / ');
-  const plot=marketChartElement('plot'),width=Math.max(220,Math.floor(plot.clientWidth||320)),height=view.compact?184:300,left=5,right=width-62,top=view.compact?12:30,bottom=view.compact?132:232,
+  const plot=marketChartElement('plot'),width=Math.max(220,Math.floor(plot.clientWidth||320)),height=view.compact?176:300,left=5,right=width-62,top=view.compact?12:30,bottom=view.compact?124:232,
     volumeBottom=height-6,volumeHeight=view.compact?27:35,
     w=right-left, slot=w/Math.max(1,bars.length), priceWidth=Math.max(1,Math.min(slot*.68,15));
   const plotted=plan.markers.filter(m=>marketChartBarFor(m,range,bars));
@@ -403,7 +405,9 @@ function marketChartUpdateSelection(view){
   const b=view.selectedTime===null?null:bars[index];
   for(const svg of marketChartDialog.querySelectorAll('#market-chart-plot svg,.market-flow-plot svg')){
     svg.querySelector('[data-chart-cursor]')?.remove();
+    svg.querySelector('[data-chart-selected]')?.removeAttribute('data-chart-selected');
     if(!b)continue;
+    svg.querySelector('[data-flow-point="'+index+'"]')?.setAttribute('data-chart-selected','');
     const left=Number(svg.dataset.chartLeft),right=Number(svg.dataset.chartRight),slot=(right-left)/bars.length,x=left+(index+.5)*slot;
     const line=document.createElementNS('http://www.w3.org/2000/svg','line');
     for(const [k,v] of Object.entries({'data-chart-cursor':'',x1:x,x2:x,y1:0,y2:svg.viewBox.baseVal.height,stroke:'#94a3b8','stroke-dasharray':'3 3','pointer-events':'none'}))line.setAttribute(k,v);

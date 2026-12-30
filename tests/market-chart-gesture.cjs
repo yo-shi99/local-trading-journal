@@ -27,13 +27,13 @@ try{
    await _initStorageCore();
    return {trades:JSON.stringify(await dbSnapshot()),market:await Promise.all(Object.keys(MARKET_SERIES).map(async id=>JSON.stringify(await marketRead('days',[id,day]))))};
  });
- await context.setOffline(true);await page.reload();await page.waitForFunction(()=>load().length===1);
+ await context.setOffline(true);await page.reload();await page.waitForFunction(()=>load().length===1&&!marketSyncController);
  await page.evaluate(()=>openTradeDetail('touch-fixture'));await page.getByRole('button',{name:'BTC 市場チャート'}).click();
  const dialog=page.locator('#market-chart-dialog'),plot=page.locator('#market-chart-plot svg');
  await plot.waitFor();
- await page.evaluate(()=>{window.c3ReadCalls=0;const original=marketReadRange;marketReadRange=async function*(...args){window.c3ReadCalls++;yield* original(...args);};});
+ await page.evaluate(()=>{window.c3ReadCalls=0;window.c3DayReads=0;window.c3Writes=0;const original=marketReadRange,read=marketRead,tx=marketTransaction;marketReadRange=async function*(...args){window.c3ReadCalls++;yield* original(...args);};marketRead=(...args)=>{window.c3DayReads++;return read(...args);};marketTransaction=(stores,mode,...args)=>{if(mode==='readwrite')window.c3Writes++;return tx(stores,mode,...args);};});
  page.on('request',r=>network.push(r.url()));
- const state=()=>page.evaluate(()=>({range:marketChartView.result?.range,count:marketChartView.count,request:marketChartView.request,selected:marketChartView.selectedTime,reads:c3ReadCalls}));
+ const state=()=>page.evaluate(()=>({range:marketChartView.result?.range,count:marketChartView.count,request:marketChartView.request,selected:marketChartView.selectedTime,reads:c3ReadCalls,dayReads:c3DayReads,writes:c3Writes}));
  const cdp=await context.newCDPSession(page);
  const dispatch=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
  const touch=(x,y,id)=>({x:Math.round(x),y:Math.round(y),id});
@@ -55,7 +55,8 @@ try{
  await page.waitForFunction(()=>document.querySelectorAll('[data-chart-preview][transform]').length===4);
  assert.deepEqual(await state(),before);
  await dispatch('touchEnd');await page.waitForFunction(n=>marketChartView.result&&marketChartView.request===n,before.request+1);
- let after=await state();assert.ok(after.range.from<before.range.from);assert.equal(after.selected,selected);assert.equal(after.reads-before.reads,4);
+ let after=await state();assert.ok(after.range.from<before.range.from);assert.equal(after.selected,selected);assert.equal(after.reads-before.reads,4);assert.ok(after.dayReads>before.dayReads);assert.equal(after.writes,0);
+ console.log('MEASURE pan reads',after.dayReads-before.dayReads,'range readers',after.reads-before.reads);
  console.log('PASS native horizontal pan preview no reads; final one refresh / four series; selection preserved');
  p=await bounds();before=await state();
  await dispatch('touchStart',[touch(p.x+40,p.y,1),touch(p.x+120,p.y,2)]);
@@ -123,8 +124,12 @@ try{
  await dialog.locator('#market-chart-density').selectOption('compact');await dialog.locator('#market-chart-detail-close').click();
  assert.equal(await dialog.locator('#market-chart-details').isVisible(),false);
  assert.deepEqual(await page.evaluate(async()=>({trades:JSON.stringify(await dbSnapshot()),market:await Promise.all(Object.keys(MARKET_SERIES).map(async id=>JSON.stringify(await marketRead('days',[id,Date.UTC(2026,10,11)]))))})),snapshot);
- assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
+ assert.equal(await page.evaluate(()=>c3Writes),0);assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
  console.log('PASS cancellation, details and density toggle without new reads, offline unchanged data and no requests');
- console.log('7 tests passed');
+ // Close while a gesture preview is active; reopening starts fresh without a stray commit.
+ p=await bounds();before=await state();await dispatch('touchStart',[touch(p.x,p.y,1)]);await dispatch('touchMove',[touch(p.x+40,p.y,1)]);await page.waitForFunction(()=>document.querySelector('[data-chart-preview][transform]'));
+ await page.evaluate(closeMarketChart);await dispatch('touchEnd');assert.equal(await dialog.isVisible(),false);assert.equal(await page.evaluate(()=>c3ReadCalls),before.reads);
+ console.log('PASS close during active gesture cancels without reads');
+ console.log('8 tests passed');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
