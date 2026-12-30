@@ -343,8 +343,8 @@ function marketChartBindPlot(svg,view,width,left,right){
       if(!m)return;view.selectedTime=m.time;view.selectedMarker=m.index;
     }else{
       const rect=svg.getBoundingClientRect(),pos=(clientX-rect.left)/rect.width*width;
-      const point=target.closest('[data-flow-point]');
-      const b=bars[point?Number(point.dataset.flowPoint):Math.floor((pos-left)/slot)];if(!b)return;
+      // Resolve by position, not the hit area of a nearby/selected indicator point.
+      const b=bars[Math.floor((pos-left)/slot)];if(!b)return;
       view.selectedTime=b.time;view.selectedMarker=null;
     }
     marketChartUpdateSelection(view);
