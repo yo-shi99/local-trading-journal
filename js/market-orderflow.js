@@ -113,18 +113,19 @@ function marketFlowSelection(view,index){
 function marketFlowRender(view,width,left,right){
   const {range,flow}=view.result;
   if(!flow)return;
-  const w=right-left,slot=w/Math.max(1,(range.to-range.from)/range.step),height=124,top=12,bottom=95;
+  const w=right-left,slot=w/Math.max(1,(range.to-range.from)/range.step),height=view.compact?70:124,top=10,bottom=height-12;
   for(const id of MARKET_FLOW_IDS){
-    const section=marketChartElement(id),plot=section.querySelector('.market-flow-plot'),note=section.querySelector('.market-flow-status');
+    const section=marketChartElement(id),plot=section.querySelector('.market-flow-plot'),note=marketChartElement('status-'+id),short=section.querySelector('.market-chart-short');
     section.hidden=!view.visible[id];
-    const r=flow[id],oi=id==='binance-oi',unit=oi?view.oiUnit:view.cvdUnit;
+    const r=flow[id],oi=id==='binance-oi',unit=oi?view.oiUnit:view.cvdUnit,label=oi?'Binance USD-M OI':id==='binance-futures'?'Binance USD-M 先物 CVD':'Binance 現物 CVD';
     const startLabel=({view:'画面左端',first:'最古読込起点',daily:'Daily UTC 00:00',weekly:'Weekly UTC 月曜 00:00'})[view.anchor]+
       ' · 読込起点 '+marketChartDate(r?.from,view.zone)+(r?.from<range.from?'（表示範囲外）':'');
     if(r?.error||!r||r.overLimit){
-      plot.replaceChildren();note.textContent=r?.error?'読取失敗：'+r.error:r?.overLimit?'累積読込上限90日を超えました。起点を保持しています。別の起点を選ぶかチャートを開き直してください。':'表示不可';continue;
+      plot.replaceChildren();short.textContent=r?.error?'読取失敗':r?.overLimit?'累積読込上限90日':'表示不可';note.textContent=label+' · '+(r?.error?'読取失敗：'+r.error:r?.overLimit?'累積読込上限90日を超えました。起点を保持しています。別の起点を選ぶかチャートを開き直してください。':'表示不可');continue;
     }
     const bars=r.bars,counts=bars.reduce((a,b)=>a.map((n,i)=>n+b.counts[i]),[0,0,0,0,0,0]);
-    note.textContent=unit+' · '+marketFlowCountText(counts,oi?'件':'分')+(oi?' · 5分実測、足終了時点の最新期待観測（1mは観測時刻のみ）':
+    short.textContent=[marketChartSummary(counts,oi?'件':'分'),bars.some(b=>b.value!==null)?'':'表示可能な値なし'].filter(Boolean).join(' / ');
+    note.textContent=label+' · '+unit+' · '+marketFlowCountText(counts,oi?'件':'分')+(oi?' · 5分実測、足終了時点の最新期待観測（1mは観測時刻のみ）':
       ' · '+startLabel+' · 表示範囲内の累積起点・再起点は橙破線')+
       (bars.some(b=>b.value!==null)?'':' · 表示可能な値なし');
     const vals=bars.filter(b=>Number.isFinite(b.value)).map(b=>b.value);
@@ -136,10 +137,10 @@ function marketFlowRender(view,width,left,right){
     if(Number.isFinite(span))for(let i=0;i<bars.length;i++){
       const b=bars[i],xx=x(b,i);
       const gap=b.counts.slice(3).some(Boolean)||b.counts[0]>0;
-      if(gap)html+=`<rect x="${left+slot*i}" y="${top}" width="${slot}" height="${bottom-top}" fill="#f59e0b" opacity=".13"/>`;
+      if(gap)html+=`<rect x="${left+slot*i}" y="${top}" width="${slot}" height="${bottom-top}" fill="#f59e0b" opacity=".13" pointer-events="none"/>`;
       if(b.value===null){prev=null;continue;}
-      const yy=y(b.value),join=prev&&(oi?range.step>=5*MARKET_MINUTE:b.segment===prev.b.segment);
-      if(join)html+=`<line x1="${prev.x}" y1="${prev.y}" x2="${xx}" y2="${yy}" stroke="currentColor"/>`;
+      const yy=y(b.value),join=prev&&(oi?range.step>=5*MARKET_MINUTE:b.segment===prev.b.segment),next=bars[i+1],nextJoin=next?.value!=null&&(oi?range.step>=5*MARKET_MINUTE:b.segment===next.segment);
+      if(join)html+=`<line x1="${prev.x}" y1="${prev.y}" x2="${xx}" y2="${yy}" stroke="currentColor" pointer-events="none"/>`;
       // A clipped continuous segment does not restart at the viewport edge. A true
       // origin may be inside a preceding incomplete aggregate, so place the marker
       // at its actual minute rather than the first rendered aggregate's center.
@@ -148,11 +149,12 @@ function marketFlowRender(view,width,left,right){
         const originX=left+w*(b.origin-range.from)/(range.to-range.from);
         html+=`<path data-flow-origin="${b.origin}" d="M${originX} ${top}V${bottom}" stroke="#f59e0b" stroke-dasharray="3 3"><title>${escHtml(marketChartDate(b.origin,view.zone)+' · '+b.reason)}</title></path>`;
       }
-      html+=`<circle data-flow-point="${i}" cx="${xx}" cy="${yy}" r="2.2" fill="currentColor"><title>${escHtml(marketChartDate(b.time,view.zone)+' · '+b.value+' '+unit+(oi?' · 観測 '+marketChartDate(b.sample,view.zone)+' / 利用可 '+marketChartDate(b.available,view.zone):' · '+b.reason))}</title></circle>`;
+      html+=`<circle data-flow-point="${i}" cx="${xx}" cy="${yy}" r="${view.compact?Math.max(.8,Math.min(2.2,slot*.45)):2.2}" fill="${view.compact&&!oi&&join&&nextJoin?'transparent':'currentColor'}"><title>${escHtml(marketChartDate(b.time,view.zone)+' · '+b.value+' '+unit+(oi?' · 観測 '+marketChartDate(b.sample,view.zone)+' / 利用可 '+marketChartDate(b.available,view.zone):' · '+b.reason))}</title></circle>`;
       prev={b,x:xx,y:yy};
     }
-    const axis=[hi,lo].map((n,i)=>`<text x="${right+3}" y="${i?bottom:top+8}">${Number(n.toPrecision(6))}</text>`).join('');
-    plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${id}"><path class="market-chart-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/>${html}${axis}</svg>`;
+    const ticks=[hi,lo],labels=marketChartAxisLabels(ticks);
+    const axis=ticks.map((n,i)=>marketChartAxisText(labels[i],n,right+3,i?bottom:top+8,width)).join('');
+    plot.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${id}"><path class="market-chart-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/><defs><clipPath id="market-chart-clip-${id}"><rect x="${left}" y="0" width="${w}" height="${height}"/></clipPath></defs><g clip-path="url(#market-chart-clip-${id})"><g data-chart-preview>${html}</g></g>${axis}</svg>`;
     marketChartBindPlot(plot.querySelector('svg'),view,width,left,right);
   }
 }
