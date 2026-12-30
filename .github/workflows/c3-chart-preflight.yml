@@ -1,0 +1,103 @@
+name: C3 fixed-HEAD chart preflight
+
+on:
+  push:
+    branches:
+      - test/c3-ui-0724367
+
+permissions:
+  contents: read
+
+jobs:
+  verify-c3-full-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0724367e658667e284288c2fcd3da2e76938a28e
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "0724367e658667e284288c2fcd3da2e76938a28e"
+          git status --porcelain=v1
+          node -v
+          date -u
+      - name: Install official Playwright Chromium (runner only)
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/c3-playwright"
+          npm install --prefix "$deps" --ignore-scripts --no-save playwright@1.62.1
+          node "$deps/node_modules/playwright/cli.js" install --with-deps chromium
+          export NODE_PATH="$deps/node_modules"
+          browser="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$browser"
+          echo "NODE_PATH=$NODE_PATH" >> "$GITHUB_ENV"
+          echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
+          # Existing PWA release test uses the fixed path /usr/bin/chromium.
+          # This runner is ephemeral; no production or repo setting is changed.
+          sudo ln -sfn "$browser" /usr/bin/chromium
+          node -p "require('playwright/package.json').version"
+          "$browser" --version
+      - name: Execute all tracked regression suites
+        run: |
+          set -euo pipefail
+          export JOURNAL_TEST_URL=http://127.0.0.1:8088
+          results="$RUNNER_TEMP/c3-chart-preflight"
+          export JOURNAL_CHART_SCREENSHOTS="$RUNNER_TEMP/c3-screen"
+          mkdir -p "$results"
+          python3 -m http.server 8088 --bind 127.0.0.1 >"$RUNNER_TEMP/c3-http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS "$JOURNAL_TEST_URL/" >/dev/null && break; sleep 1; done
+          curl -fsS "$JOURNAL_TEST_URL/" >/dev/null
+          printf '%s\n' tests/market-chart-gesture.cjs tests/market-chart.cjs > "$results/suites.txt"
+          test -s "$results/suites.txt"
+          cat "$results/suites.txt"
+          printf 'SUITE_COUNT=%s\n' "$(wc -l < "$results/suites.txt")"
+          test "$(wc -l < "$results/suites.txt")" -eq 2
+          {
+            git rev-parse HEAD
+            node --version
+            node -p "require('playwright/package.json').version"
+            /usr/bin/chromium --version
+            date -u +%FT%TZ
+          } | tee "$results/environment.txt"
+          failed=0
+          started="$(date +%s)"
+          while IFS= read -r suite; do
+            code=0
+            t0="$(date +%s)"
+            echo "::group::$suite"
+            timeout --kill-after=10s 240s node "$suite" > "$results/$(basename "$suite").log" 2>&1 || code=$?
+            cat "$results/$(basename "$suite").log"
+            printf 'REGRESSION_RESULT\t%s\t%s\t%s\n' "$code" "$suite" "$(( $(date +%s) - t0 ))" | tee -a "$results/status.tsv"
+            echo "::endgroup::"
+            if (( code != 0 )); then failed=1; fi
+          done < "$results/suites.txt"
+          printf 'REGRESSION_TOTAL_SECONDS=%s\n' "$(( $(date +%s) - started ))"
+          cat "$results/status.tsv"
+          test "$(wc -l < "$results/status.tsv")" -eq 2
+          test -z "$(git status --porcelain=v1)"
+          exit "$failed"
+      - name: Synthetic screenshot evidence
+        if: always()
+        run: |
+          for p in "$RUNNER_TEMP/c3-screen/"*.png; do
+            test -f "$p" || continue
+            echo "C3_SCREENSHOT_BEGIN $(basename "$p")"
+            base64 -w 120 "$p"
+            echo "C3_SCREENSHOT_END $(basename "$p")"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c3-chart-preflight
+          path: |
+            ${{ runner.temp }}/c3-chart-preflight/
+            ${{ runner.temp }}/c3-screen/
