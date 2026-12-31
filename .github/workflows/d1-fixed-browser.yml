@@ -81,7 +81,8 @@ jobs:
           done < "$results/suites.txt"
           printf 'REGRESSION_TOTAL_SECONDS=%s\n' "$(( $(date +%s) - started ))"
           cat "$results/status.tsv"
-          test "$(wc -l < "$results/status.tsv")" -eq 46
+          test "$(wc -l < "$results/status.tsv")" -eq "$(wc -l < "$results/suites.txt")"
+          cut -f2 "$results/status.tsv" | diff - "$results/suites.txt"
           test -z "$(git status --porcelain=v1)"
           exit "$failed"
   verify-d1-chart-preflight:
