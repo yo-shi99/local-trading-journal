@@ -29,3 +29,30 @@
 #excursion-details{border-top:1px solid var(--border);margin-top:8px;padding-top:8px}#excursion-details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#excursion-details dl>div{background:var(--surface);border-radius:6px;padding:4px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:11px}#excursion-details dt{color:var(--exc-muted)}#excursion-details dd{margin:0;font-variant-numeric:tabular-nums}
 #excursion-confirm button{width:100%;margin:4px 0}
 .journal-detail-card.excursion-launch{display:grid;gap:6px}.journal-detail-card.excursion-launch button{min-height:44px}
+.excursion-tabbar,#excursion-time-mode{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:4px 0}
+#trade-excursion-dialog button[aria-pressed=true]{border-color:#38bdf8;background:#0ea5e920;font-weight:700}
+#excursion-panel-time{min-width:0}
+.excursion-time-card{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:6px;margin:4px 0}
+.excursion-time-card header{display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+.excursion-time-card small,.excursion-time-explain{color:var(--exc-muted);font-size:11px}
+.excursion-time-row{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(90px,max-content);align-items:center;gap:6px;min-height:27px;font-size:12px}
+.excursion-time-row>strong{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}
+.excursion-time-row .excursion-time-missing{font-size:11px;color:var(--exc-muted)}
+.excursion-time-track{position:relative;height:14px;min-width:0}
+.excursion-time-track:before{content:"";position:absolute;left:50%;height:100%;border-left:1px solid var(--border)}
+.excursion-time-bar{position:absolute;top:2px;height:10px;border-radius:2px}
+.excursion-time-bar.pos{left:50%;background:#4ade80}.excursion-time-bar.neg{right:50%;background:#f87171}
+#excursion-time-choice{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:4px 0}
+#excursion-time-choice button{padding:4px 2px}
+.excursion-time-decision{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px;font-size:12px;margin:6px 0}
+.excursion-time-decision>strong{text-align:right;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.excursion-time-decision>small{grid-column:1/-1;text-align:right}
+.excursion-time-state[data-state="triggered"],.excursion-time-state[data-state="unavailable"]{color:#fbbf24}
+.excursion-time-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.excursion-time-values>div{display:grid;gap:2px;align-content:start;min-width:0;border:1px solid var(--border);background:var(--surface2);border-radius:7px;padding:5px 6px}
+.excursion-time-values>div:last-child{grid-column:1/-1}
+.excursion-time-values span{font-size:11px;color:var(--exc-muted)}
+.excursion-time-values strong{font-size:clamp(14px,4vw,19px);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+#excursion-details .excursion-time-details{grid-template-columns:minmax(0,1fr)}
+#excursion-details .excursion-time-details dd{text-align:right}
+.excursion-time-row>strong,.excursion-time-decision>strong{line-height:1.2}
