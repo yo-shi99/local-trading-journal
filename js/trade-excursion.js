@@ -1,4 +1,5 @@
 // D-1: read-only retrospective estimates, never used to change registered accounting.
+const EXCURSION_CHECKPOINTS=Object.freeze([5,15,30,60,120,240]);
 const EXCURSION_SERIES='grvt-trade', EXCURSION_DAYS=90, EXCURSION_BINS=180, EXCURSION_EVENT_LIMIT=2000;
 function excursionCompatibility(trade) {
   if(!isCryptoTrade(trade)||tradeSymbolKey(trade)!=='crypto:BTC')return {kind:'unsupported',reason:'BTCの暗号資産取引のみ対応しています。'};
@@ -65,6 +66,33 @@ function excursionValue(position,price,direction){
   if(!Number.isFinite(value))throw new Error('損益が数値表現範囲を超えています。');
   return value;
 }
+// D-2: only the immediately preceding completed candle; never backfill a missing
+// checkpoint with an older close or evaluate an execution-contaminated interval.
+function excursionCheckpoints(plan){
+  return EXCURSION_CHECKPOINTS.map(minutes=>{
+    const time=plan.start+minutes*MARKET_MINUTE;
+    const barStart=marketFloor(time,MARKET_MINUTE)-MARKET_MINUTE;
+    const point={minutes,time,barStart,referenceTime:null,referencePrice:null,status:'unavailable',reason:'pending',value:null};
+    if(plan.status==='Closed'&&plan.end<=time)return {...point,status:'closed',reason:null};
+    if(time>plan.end)return {...point,status:'future',reason:null};
+    // Inclusive of the candle start, the close boundary and the checkpoint.
+    // Even a fill at the reference close makes the old position/price ambiguous.
+    if(plan.events.some(e=>e.time>=barStart&&e.time<=time))point.reason='execution';
+    return point;
+  });
+}
+function excursionSimulate(plan,point,mode){
+  if(!['loss','all'].includes(mode)||!point)throw new Error('時間判定の条件が不正です。');
+  const actual=plan.status==='Closed'&&Number.isFinite(plan.gross)?plan.gross:null;
+  let status=point.status,simulated=null;
+  if(status==='estimated'){
+    const triggered=mode==='all'||point.value<=0;
+    status=triggered?'triggered':'not-triggered';
+    simulated=triggered?point.value:actual;
+  }else if(status==='closed')simulated=actual;
+  const delta=actual!==null&&simulated!==null?simulated-actual:null;
+  return {status,actual,simulated,difference:Number.isFinite(delta)?delta:null};
+}
 async function excursionAnalyze(plan,{current=()=>true,progress=()=>{},read=marketReadRange}={}){
   if(plan.reason)return null;
   const {start,end,events,direction}=plan,minute=MARKET_MINUTE;
@@ -91,25 +119,31 @@ async function excursionAnalyze(plan,{current=()=>true,progress=()=>{},read=mark
     observe(a,e.time,'execution');observe(b,e.time,'execution');close(b,e.time,e.time,1);binFor(e.time).eventCount++;
   }
   if(end>to){counts.partial++;binFor(end).gap=true;}
+  const checkpoints=excursionCheckpoints(plan);
+  const checkpointBars=new Map(checkpoints.filter(p=>p.status==='unavailable'&&p.reason==='pending').map(p=>[p.barStart,p]));
   let pointer=0,position={quantity:0,average:null,gross:0},cursor=from;
   function process(time,status,values){
     while(pointer<events.length&&events[pointer].time<=time)position=events[pointer++].after;
-    const b=binFor(time);
-    if(changed.has(time)){counts.execution++;b.gap=true;return;}
-    if(time<start){counts.partial++;b.gap=true;return;}
-    if(position.quantity===0){counts.flat++;b.gap=true;return;} // no market observation during a flat interval
+    const b=binFor(time),point=checkpointBars.get(time);
+    const reject=reason=>{if(point)point.reason=reason;};
+    if(changed.has(time)){reject('execution');counts.execution++;b.gap=true;return;}
+    if(time<start){reject('partial');counts.partial++;b.gap=true;return;}
+    if(position.quantity===0){reject('flat');counts.flat++;b.gap=true;return;} // no market observation during a flat interval
     counts.eligible++;
-    if(position.gross===null){counts.unknownGross++;b.gap=true;return;}
+    if(position.gross===null){reject('unknownGross');counts.unknownGross++;b.gap=true;return;}
     if(status===MARKET_STATUS.zero){counts.zero++;}
     if(![MARKET_STATUS.valid,MARKET_STATUS.zero].includes(status)){
-      counts[({0:'pending',3:'missing',4:'expired',5:'invalid'})[status]??'invalid']++;b.gap=true;return;
+      const reason=({0:'pending',3:'missing',4:'expired',5:'invalid'})[status]??'invalid';
+      reject(reason);counts[reason]++;b.gap=true;return;
     }
     const [o,h,l,c]=values??[];
-    if(status===MARKET_STATUS.zero&&o===0&&h===0&&l===0&&c===0){counts.zeroNoPrice++;b.gap=true;return;}
-    if(![o,h,l,c].every(v=>Number.isFinite(v)&&v>0)||l>o||l>c||h<o||h<c){counts.invalid++;b.gap=true;return;}
+    if(status===MARKET_STATUS.zero&&o===0&&h===0&&l===0&&c===0){reject('zeroNoPrice');counts.zeroNoPrice++;b.gap=true;return;}
+    if(![o,h,l,c].every(v=>Number.isFinite(v)&&v>0)||l>o||l>c||h<o||h<c){reject('invalid');counts.invalid++;b.gap=true;return;}
     counts.price++;b.barCount++;
     observe(excursionValue(position,h,direction),time,'minute');observe(excursionValue(position,l,direction),time,'minute');
-    close(excursionValue(position,c,direction),time+minute,time);
+    const closeValue=excursionValue(position,c,direction);
+    close(closeValue,time+minute,time);
+    if(point)Object.assign(point,{status:'estimated',reason:null,value:closeValue,referenceTime:time+minute,referencePrice:c});
   }
   if(to>from)for await(const chunk of read(EXCURSION_SERIES,from,to)){
     if(!current())return null;
@@ -133,5 +167,5 @@ async function excursionAnalyze(plan,{current=()=>true,progress=()=>{},read=mark
   const comparable=lost===0&&!plan.unknownGross&&counts.price>0;
   let ratio=null;
   if(comparable&&plan.status==='Closed'&&plan.gross!==null&&plan.gross>=0&&mfe?.value>0){const candidate=plan.gross/mfe.value*100;if(Number.isFinite(candidate)&&candidate<=100)ratio=candidate;}
-  return {mfe,mae,counts,bins,binMs,ratio,comparable};
+  return {mfe,mae,counts,bins,binMs,ratio,comparable,checkpoints};
 }
